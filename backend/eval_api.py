@@ -81,6 +81,20 @@ def reattempt_details(entities, previous):
     return details, None
 
 
+def action_summary(action, payload):
+    """Safe audit fields for the Ops timeline."""
+    summary = {"action": action}
+    if action == "reattempt":
+        summary.update({field: payload[field] for field in ("date", "slot") if field in payload})
+    elif action == "address_update":
+        summary["fields_present"] = [field for field in ("line1", "landmark", "city", "pincode") if payload.get(field)]
+    return summary
+
+
+def audit_event(kind, **fields):
+    return {"type": kind, "at": datetime.now(timezone.utc).isoformat(), **fields}
+
+
 class WriteSuppressed(Exception):
     pass
 
@@ -359,11 +373,15 @@ async def process_message(identifier: str, request: MessageRequest):
                 if not session.get(Outbox, operation):
                     session.add(Outbox(key=operation, conversation_id=identifier, action=action, payload=seal(payload)))
                 conversation.state = "WRITING_TO_TMS"
+                conversation.events = [*conversation.events, audit_event("customer_confirmation",
+                    operation=operation[:12], **action_summary(action, payload))]
                 session.commit()
                 outcome = await execute_outbox(session, client, conversation, operation, action, payload)
                 session.refresh(conversation)
                 if conversation.suppressed:
                     return {"messages": []}
+                conversation.events = [*conversation.events, audit_event("write_result",
+                    operation=operation[:12], status=outcome, action=action)]
                 conversation.pending = None
                 if outcome == "NEEDS_REVIEW":
                     conversation.state = "HUMAN_TAKEOVER"
@@ -457,6 +475,8 @@ async def process_message(identifier: str, request: MessageRequest):
                     if payload is not None:
                         conversation.pending = {"action": action, "payload": seal(payload)}
                         conversation.state = "AWAITING_CONFIRMATION"
+                        conversation.events = [*conversation.events, audit_event("action_proposed",
+                            **action_summary(action, payload))]
                         label = CONFIRM_TEMPLATES.get(language, CONFIRM_TEMPLATES["en"])
                         reply = f"{label}: {json.dumps(payload, ensure_ascii=False)}"
                     else:

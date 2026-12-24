@@ -12,7 +12,7 @@ The FastAPI application in `backend/main.py` serves the static console and the A
 
 ## Storage and recovery
 
-`store.py` defines SQLAlchemy tables for conversations, outbox operations and brand policy. Credentials and pending action payloads are encrypted with the configured Fernet key. The conversation timeline stores masked customer text, safe replies, state changes and usage metadata. The initial schema is created on startup, with additive upgrades for earlier demo databases.
+`store.py` defines SQLAlchemy tables for conversations, outbox operations and brand policy. Credentials and pending action payloads are encrypted with the configured Fernet key. The conversation timeline stores masked customer text, safe replies, proposals, confirmations, write outcomes, state changes and usage metadata. Address summaries contain field names only. The initial schema is created on startup, with additive upgrades for earlier demo databases.
 
 `recovery.py` checks incomplete outbox operations on startup and after transient failures. It reads the TMS before retrying, rechecks policy and date validity, and preserves the attempt budget. Exhausted or permanently rejected operations require operator review. The Ops console also provides a manual recovery action.
 

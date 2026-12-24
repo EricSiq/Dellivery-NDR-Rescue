@@ -58,6 +58,11 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
             await say(cid, "Yes, correct")
             address = demo_mock().shipments["DEMO0002"]["address"]
             assert address == {"line1": "12 Sample Road", "landmark": "School", "city": "Pune", "pincode": "411021"}
+            with sessions() as session:
+                events = session.get(Conversation, cid).events
+                assert {"action_proposed", "customer_confirmation", "write_result"} <= {e["type"] for e in events}
+                assert "12 Sample Road" not in str(events)
+                assert "411021" not in str(events)
     finally:
         reference_date.reset(token)
         demo_mock.cache_clear()

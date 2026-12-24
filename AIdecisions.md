@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Record proposed actions, customer confirmations and write outcomes in the Ops timeline. Include validated slot dates and action types, while retaining only field-presence indicators for addresses.
+
 - Reserve five of the 25 rolling TMS request slots for interactive traffic. Background sync and outcome refresh wait when the shared per-key window reaches 20 requests. This is process-local coordination.
 
 - Pin the container's uv version and verify the built image with a disposable synthetic container in CI. The local Docker build and readiness/UI/Ops/confirmed-write smoke passed. Use an IST-safe test date to avoid Sunday-dependent failures.
