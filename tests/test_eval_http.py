@@ -182,3 +182,28 @@ async def test_model_cannot_invent_an_address(fake_environment, monkeypatch):
         await client.post(path, json={"text": "Please change my address"})
         await client.post(path, json={"text": "Yes, correct"})
         assert fake_environment == []
+
+
+async def test_failed_read_cannot_leave_old_proposal_confirmable(fake_environment, monkeypatch):
+    from backend.store import Conversation
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        await client.post(path, json={"text": "Deliver today morning"})
+
+        async def unavailable(self, awb):
+            raise httpx.ReadTimeout("read unavailable")
+
+        original = eval_api.TMSClient.shipment
+        monkeypatch.setattr(eval_api.TMSClient, "shipment", unavailable)
+        failed = await client.post(path, json={"text": "Change that to tomorrow"})
+        assert failed.status_code == 502
+        with eval_api.Session() as session:
+            row = session.get(Conversation, cid)
+            assert row.pending is None
+            assert row.state == "COLLECTING_DETAILS"
+        monkeypatch.setattr(eval_api.TMSClient, "shipment", original)
+        await client.post(path, json={"text": "Yes, correct"})
+        assert fake_environment == []

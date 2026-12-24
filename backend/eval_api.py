@@ -392,6 +392,12 @@ async def process_message(identifier: str, request: MessageRequest):
                     conversation.state = "RESOLVED"
                     reply = REPLIES[previous_language]["recorded"]
             else:
+                # A new turn supersedes a proposal before any network call.
+                # Otherwise a failed read could leave the old action confirmable.
+                if (conversation.pending or {}).get("action"):
+                    conversation.pending = None
+                    conversation.state = "COLLECTING_DETAILS"
+                    session.commit()
                 shipment = await client.shipment(conversation.awb)
                 session.refresh(conversation)
                 if conversation.suppressed:

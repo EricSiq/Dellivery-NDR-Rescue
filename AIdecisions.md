@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Invalidate an outstanding proposal when a new customer turn supersedes it, before contacting TMS. A failed read must not leave the previous action confirmable.
+
 - After an ambiguous reattempt response, send an observed conflicting booking directly to human review. Avoid a second POST when a different slot is already scheduled.
 
 - Mask model-generated entity values and reply text in the authenticated inspector. The validated extraction remains available to local action validation.
