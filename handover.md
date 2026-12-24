@@ -2,6 +2,8 @@
 
 ## Public deployment access check
 
+Run `uv run python -m evals.live_models --provider gemini --execute-live` or select `groq` after securely configuring the corresponding API key. The command sends five synthetic requests and exits unsuccessfully if the provider or expected classifications fail. The local missing-key check returned the expected error.
+
 The current workspace has Docker and the existing Render Blueprint. No Render, Koyeb, Neon, PostgreSQL, Gemini or Groq credentials were found in process or Windows user and machine environment variables. No repository `.env` exists. Hosting CLIs are unavailable.
 
 To proceed, configure an authorized Render account with access to the private repository, a managed PostgreSQL URL, a disposable TMS key and model provider keys in the hosting secret store. Local model validation can use securely configured provider environment variables. After deployment, run the host probe and a synthetic model slice, then record the public URL, revision, latency and measured results here. Keep credentials out of Git and chat.

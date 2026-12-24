@@ -2,6 +2,8 @@
 
 ## Public deployment access review
 
+- Add an explicit live provider smoke command for synthetic English, Hinglish, Hindi and Tamil requests. It checks the actual provider, intent and language and fails when credentials are missing or inference fails.
+
 - Checked process and Windows user and machine environment variables for Render, Koyeb, Neon, PostgreSQL, Gemini and Groq access. None were configured. The repository has no private `.env` file. No secret values were printed.
 - Docker is available locally. Hosting CLIs were absent. Retain the Render Blueprint and managed PostgreSQL deployment path until account access is configured.
 - Live model quality and public latency remain unverified. Configure provider keys in the host secret store and use synthetic cases for validation.
