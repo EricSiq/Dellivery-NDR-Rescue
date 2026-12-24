@@ -91,7 +91,7 @@ async def recover_pending(tenant_id=None):
 
 
 async def recover_one(key):
-    from backend.eval_api import cipher, limiter, unseal
+    from backend.eval_api import WriteSuppressed, cipher, limiter, unseal
 
     with Session() as session:
         item = session.get(Outbox, key)
@@ -145,6 +145,10 @@ async def recover_one(key):
                     session.commit()
                     return "failed"
                 def record_attempt():
+                    if item.action != "opt_out":
+                        session.refresh(conversation, attribute_names=["suppressed", "state"])
+                        if conversation.suppressed or conversation.state == "HUMAN_TAKEOVER":
+                            raise WriteSuppressed()
                     item.attempts += 1
                     session.commit()
                 item.status = await reconcile_write(client, conversation.awb, item.action, payload, key,
@@ -160,6 +164,14 @@ async def recover_one(key):
             item.next_attempt_at = None
             session.commit()
             return "recovered"
+        except WriteSuppressed:
+            # A STOP can be persisted while a retry is waiting. Read again on
+            # recovery before cancelling a potentially landed operation.
+            item.status = "PENDING"
+            item.next_attempt_at = None
+            session.commit()
+            schedule(key, 0)
+            return "failed"
         except WriteDiscrepancy as error:
             item.status = "NEEDS_REVIEW"
             item.next_attempt_at = None

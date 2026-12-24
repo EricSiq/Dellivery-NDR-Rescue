@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Recheck suppression and takeover before every recovery POST, including retries after a backoff. Preserve the operation for a read-only reconciliation before cancellation.
+
 - Invalidate an outstanding proposal when a new customer turn supersedes it, before contacting TMS. A failed read must not leave the previous action confirmable.
 
 - After an ambiguous reattempt response, send an observed conflicting booking directly to human review. Avoid a second POST when a different slot is already scheduled.
