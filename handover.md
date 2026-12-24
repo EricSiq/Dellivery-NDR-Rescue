@@ -1,25 +1,32 @@
 # Handover
 
-## Current state
+## State on 24 December 2026
 
-Implementation is starting from the five-day plan. The documentation and sandbox probes are available in plan.md and docs. The repository contains uncommitted documentation changes from the previous session.
+The repository contains a working FastAPI conversation API, TMS adapter, encrypted outbox, recovery, local language rules, optional model adapters, Ops console, simulator, policy editor, reminders and browser voice input. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the actual boundaries and [AIdecisions.md](AIdecisions.md) for decisions.
 
-## Constraints
+The sibling pilot pack remains read-only. Keep raw fixtures, credentials and database files out of Git. Work only in this repository. The user requested a five-hour maximum and asked to avoid weekly usage. Account usage controls are managed by the host.
 
-Work in the rescue repository. The sibling pilot pack is read-only. Keep keys and raw fixtures out of Git. User requested a five-hour work limit and a separate AI decision log.
+## Evidence
 
-## Verification
+- `uv run pytest -q` passed 16 tests on Windows with Python 3.11.
+- `node --check frontend/app.js` passed.
+- The external 300-case replay passed 300 action/detail and limited safety/template checks using local rules and a fixed IST Monday. It tested 21 silence handoffs. Language/script detection matched 275 of 279 replies. This run used no model credentials and gives no evidence of live model quality or real delivery success.
+- The opt-in live integration suite passed 20 of 20 scenarios on a new disposable TMS tenant. All five write types landed once. The first reattempt used an injected lost acknowledgment after the real POST. Pagination and invalid-pincode handling were exercised.
+- The local server started and the health/application imports worked. Browser verification could not be completed because the browser connection to the local server timed out. No public deployment or cold-start measurement has been verified.
 
-The backend foundation, TMS client, initial encrypted conversation storage, eval routes and model adapter are in place. Dependencies installed with uv after network access was enabled. The import check hit an incompatible route introspection assumption, so endpoint tests remain pending.
+## Run
 
-Verification on 24 December 2026 ran four core pytest checks successfully. They cover script and STOP detection, date boundaries, address fallback and serviceability, operation keys and basic masking. The eval routes still need HTTP integration tests. Model calls and live deployment remain unverified.
+Follow [README.md](README.md) for local synthetic setup, environment variables, demo login and commands. For a hosted instance, use PostgreSQL, HTTPS, one worker and a disposable TMS tenant. Enable the anonymous eval hooks only on the intended sandbox deployment.
 
-Next implement and verify the conversation flow with mock TMS and model responses, add concurrency protection and durable outbox recovery, and finish Ops, simulator, voice and evaluation. Configure a real Fernet key and provider credentials through environment variables. Docker engine access was denied during the initial check. Deployment and live model calls remain pending.
+## Remaining work
 
-## Latest implementation
+1. Configure real Gemini and Groq credentials and verify model availability, multilingual quality, quotas, pricing and data terms. Run a fresh model-assisted slice before a full corpus run.
+2. Deploy to an authorized host and managed PostgreSQL, measure cold/warm latency, verify the public eval routes and Ops login in a fresh browser, and record the URL and revision in the README.
+3. Verify browser voice with explicit microphone consent. Speech recognition availability is browser dependent.
+4. Add a real messaging channel and delivery receipts for production outreach. Current reminders and operator replies are simulator events.
+5. Before multi-instance or production use, add distributed locks, shared quota coordination, leased outbox claims, versioned migrations, retention controls and a production security review.
+6. Validate the walkthrough with Ritu and record delivered-rescue costs from actual delivery and spend data.
 
-The HTTP tests, reconciliation fault tests and local mock transport pass with 10 pytest checks. The local eval runner accepts the external pilot JSONL and uses generated AWBs. A three-case smoke run without model credentials matched one case. The runner needs fuller scoring and fresh model runs.
+## Recovery
 
-Ops login, queue, takeover, sync, metrics endpoints and a static simulator shell are present. The browser uses the configured disposable DEMO_TMS_KEY and requires eval hooks enabled for the shared conversation path. The console inspector currently shows outbox status. Voice, full brand policy, automatic reminder scheduling, durable outbox recovery, migrations, deployment and full browser verification remain pending.
-
-Run `.venv/Scripts/python.exe -m pytest -q` from the repo. Set ENCRYPTION_KEY to a generated Fernet key, OPS_PASSWORD, DEMO_TMS_KEY and provider credentials in a local .env. Set ENABLE_EVAL_HOOKS=true for the demo. Start with `.venv/Scripts/python.exe -m uvicorn backend.main:app` and open /ui/.
+Use the authenticated Ops recovery button for pending operations. Recovery reads shipment state before any retry and retains the original key and attempt budget. Review dead letters and the remote timeline manually. Never replay a write with a new key just to clear an error. Preserve the encryption key for existing records.

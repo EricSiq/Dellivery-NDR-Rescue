@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
+import logging
+import httpx
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
@@ -10,13 +13,21 @@ from backend.config import get_settings
 from backend.store import engine, initialize
 from backend.eval_api import router as eval_router
 from backend.ops import router as ops_router
+from backend import reminders, recovery
 
 settings = get_settings()
+logging.getLogger("httpx").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(app):
     initialize()
-    yield
-    engine.dispose()
+    reminders.resume()
+    recovery.resume()
+    try:
+        yield
+    finally:
+        await reminders.stop()
+        await recovery.stop()
+        engine.dispose()
 
 
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
@@ -30,6 +41,11 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.exception_handler(httpx.HTTPError)
+async def upstream_error(request: Request, error: httpx.HTTPError):
+    return JSONResponse(status_code=502, content={"detail": "Upstream service unavailable"})
 
 
 @app.get("/health/live")

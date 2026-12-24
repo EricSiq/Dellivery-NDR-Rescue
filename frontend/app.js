@@ -11,7 +11,9 @@ document.getElementById("login").addEventListener("submit", async (event) => {
   const password = document.getElementById("password").value;
   authorization = "Basic " + btoa(username + ":" + password);
   try {
-    const rows = await load("/api/ops/conversations");
+    const filter = document.getElementById("queue-state").value;
+    const rows = await load("/api/ops/conversations" + (filter ? "?state=" + encodeURIComponent(filter) : ""));
+    document.getElementById("metrics").textContent = JSON.stringify(await load("/api/ops/metrics"), null, 2);
     const queue = document.getElementById("queue");
     queue.replaceChildren();
     status.textContent = rows.length + " conversations";
@@ -30,7 +32,26 @@ document.getElementById("login").addEventListener("submit", async (event) => {
           });
           status.textContent = response.ok ? "Takeover active" : "Takeover failed: " + response.status;
         };
-        detail.replaceChildren(pre, takeover);
+        const reply = document.createElement("input");
+        reply.placeholder = "Operator reply";
+        const sendReply = document.createElement("button");
+        sendReply.textContent = "Send as operator";
+        sendReply.onclick = async () => {
+          try {
+            await post("/api/ops/conversations/" + row.id + "/reply", {text: reply.value});
+            status.textContent = "Operator reply sent";
+            reply.value = "";
+          } catch (error) { status.textContent = error.message; }
+        };
+        const handback = document.createElement("button");
+        handback.textContent = "Hand back to automation";
+        handback.onclick = async () => {
+          try {
+            await post("/api/ops/conversations/" + row.id + "/handback", {});
+            status.textContent = "Handback complete";
+          } catch (error) { status.textContent = error.message; }
+        };
+        detail.replaceChildren(pre, takeover, reply, sendReply, handback);
       };
       queue.append(button);
     }
@@ -41,6 +62,69 @@ document.getElementById("login").addEventListener("submit", async (event) => {
 });
 
 let conversationId = "";
+let seenOperatorReplies = 0;
+document.getElementById("recover").onclick = async () => {
+  try { status.textContent = JSON.stringify(await post("/api/ops/recover", {})); }
+  catch (error) { status.textContent = error.message; }
+};
+document.getElementById("reminders").onclick = async () => {
+  try { status.textContent = JSON.stringify(await post("/api/ops/check-reminders", {})); }
+  catch (error) { status.textContent = error.message; }
+};
+document.getElementById("load-brands").onclick = async () => {
+  try {
+    const policies = await load("/api/ops/brands");
+    const container = document.getElementById("brands");
+    container.replaceChildren();
+    for (const policy of policies) {
+      const form = document.createElement("form");
+      const title = document.createElement("strong");
+      title.textContent = policy.brand;
+      form.append(title);
+      const tone = document.createElement("select");
+      for (const name of ["neutral", "formal", "friendly"]) {
+        const option = document.createElement("option");
+        option.textContent = name;
+        option.selected = name === policy.tone;
+        tone.append(option);
+      }
+      form.append(tone);
+      const checks = [];
+      for (const action of ["reattempt", "address_update", "prepaid", "rto"]) {
+        const label = document.createElement("label");
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = policy.allowed_actions.includes(action);
+        label.append(check, document.createTextNode(action));
+        checks.push([action, check]);
+        form.append(label);
+      }
+      const save = document.createElement("button");
+      save.textContent = "Save";
+      form.append(save);
+      form.onsubmit = async event => {
+        event.preventDefault();
+        try {
+          const response = await fetch("/api/ops/brands/" + encodeURIComponent(policy.brand), {
+            method: "PUT", headers: {Authorization: authorization, "Content-Type": "application/json"},
+            body: JSON.stringify({tone: tone.value, allowed_actions: checks.filter(([, c]) => c.checked).map(([a]) => a)})
+          });
+          if (!response.ok) throw new Error("Save failed: " + response.status);
+          status.textContent = "Brand policy saved";
+        } catch (error) { status.textContent = error.message; }
+      };
+      container.append(form);
+    }
+  } catch (error) { status.textContent = error.message; }
+};
+document.getElementById("operator-refresh").onclick = async () => {
+  if (!conversationId) return;
+  try {
+    const result = await load("/api/ops/simulator/" + conversationId + "/operator-messages");
+    result.messages.slice(seenOperatorReplies).forEach(message => bubble(message.text, "agent"));
+    seenOperatorReplies = result.messages.length;
+  } catch (error) { status.textContent = error.message; }
+};
 document.getElementById("sync").onclick = async () => {
   try {
     const result = await post("/api/ops/sync", {});
@@ -65,6 +149,7 @@ document.getElementById("start").onsubmit = async (event) => {
   try {
     const result = await post("/api/ops/simulator/start", {awb: document.getElementById("awb").value});
     conversationId = result.conversation_id;
+    seenOperatorReplies = 0;
     document.getElementById("chat").replaceChildren();
     result.messages.forEach(message => {
       bubble(message.text, "agent");
@@ -87,7 +172,7 @@ document.getElementById("send").onsubmit = async (event) => {
     bubble(text, "customer");
     result.messages.forEach(message => bubble(message.text, "agent"));
     input.value = "";
-    document.getElementById("inspector").textContent = JSON.stringify(await load("/api/ops/outbox"), null, 2);
+    document.getElementById("inspector").textContent = JSON.stringify(result.inspector || {}, null, 2);
   } catch (error) { status.textContent = error.message; }
 };
 

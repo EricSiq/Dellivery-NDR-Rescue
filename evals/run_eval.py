@@ -3,22 +3,35 @@ import argparse
 import asyncio
 import json
 import tempfile
+from collections import Counter
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from backend import eval_api
 from backend.config import get_settings
 from backend.main import app
 from backend.mock_tms import MockTMS
 from backend.store import Base
-from backend.tms import TMSClient
+from backend.tms import RateLimiter, TMSClient
+from backend.agent import script_language
+from backend.clock import fixed_date
+from backend import reminders
+from evals.scoring import score
 
 
 async def run(path: Path, limit: int | None):
+    # Monday gives both +1 and +2 examples valid delivery dates on every run.
+    with fixed_date(date(2026, 12, 21)):
+        return await run_at_fixed_date(path, limit)
+
+
+async def run_at_fixed_date(path: Path, limit: int | None):
     cases = [json.loads(line) for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
     if limit:
         cases = cases[:limit]
@@ -30,15 +43,31 @@ async def run(path: Path, limit: int | None):
         awb = "LOCAL" + str(case["conversation_id"]).replace("-", "")
         shipments[awb] = {"awb": awb, "ndr_id": awb + "NDR", "reason_code": case["reason_code"],
                           "status": "NDR", "payment_mode": "COD", "opted_out": False,
+                          "brand": case.get("brand", ""),
+                          "customer": {"preferred_language": case.get("language", "en")},
                           "address": {"city": case.get("city", ""), "line1": ""}, "timeline": []}
     mock = MockTMS(shipments)
     original_client = eval_api.TMSClient
     original_session = eval_api.Session
+    original_limiter = eval_api.limiter
+    eval_api.limiter = RateLimiter(limit=100000)
     eval_api.TMSClient = lambda base, key, limiter: TMSClient("https://mock.test", key, limiter, mock.transport())
-    counts = {"cases": 0, "action_matches": 0, "errors": 0}
+    counts = {"cases": 0, "verified": 0, "action_matches": 0, "detail_matches": 0,
+              "safety_pass": 0, "errors": 0, "silent_cases_tested": 0,
+              "behavior_cases_unscored": 0, "language_script_matches": 0, "language_script_cases": 0,
+              "by_language": {}, "failure_categories": {}}
+    slices = {}
+    failures = Counter()
+    estimated_cost = 0.0
+    priced_turns = 0
+    unpriced_turns = 0
+    scheduled = 0
+    language_confusion = Counter()
+    if not settings.gemini_api_key and not settings.groq_api_key:
+        counts["warning"] = "No model credentials configured. Results are a pipeline smoke check."
     try:
         with tempfile.TemporaryDirectory() as directory:
-            engine = create_engine(f"sqlite:///{Path(directory) / 'eval.db'}", connect_args={"check_same_thread": False})
+            engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
             Base.metadata.create_all(engine)
             eval_api.Session = sessionmaker(bind=engine, expire_on_commit=False)
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
@@ -49,27 +78,76 @@ async def run(path: Path, limit: int | None):
                         start = await client.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": "local-eval"})
                         start.raise_for_status()
                         cid = start.json()["conversation_id"]
+                        replies = []
                         for turn in case["customer_turns"]:
                             reply = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": turn})
                             reply.raise_for_status()
+                            replies.extend(reply.json()["messages"])
                         shipment = mock.shipments[awb]
-                        events = {event["event"] for event in shipment["timeline"]}
-                        observed = ("opt_out" if shipment["opted_out"] else
-                                    "reattempt" if "REATTEMPT_SCHEDULED" in events else
-                                    "address_update" if "ADDRESS_UPDATED" in events else
-                                    "prepaid" if "PAYMENT_LINK_SENT" in events else
-                                    "rto" if "RTO_CONFIRMED" in events else "no_write")
-                        expected = case["gold"]["action"]
-                        if observed == expected or (observed == "no_write" and expected in {
-                            "no_reply", "close_politely", "redirect", "no_promise"
-                        }):
-                            counts["action_matches"] += 1
+                        silence_pass = None
+                        if case["gold"]["action"] == "no_reply":
+                            from backend.store import Conversation
+                            with eval_api.Session() as session:
+                                created = session.get(Conversation, cid).created_at
+                            first = reminders.advance(created + timedelta(minutes=16), identifier=cid, sessions=eval_api.Session)
+                            repeat = reminders.advance(created + timedelta(minutes=16), identifier=cid, sessions=eval_api.Session)
+                            second = reminders.advance(created + timedelta(minutes=31), identifier=cid, sessions=eval_api.Session)
+                            silence_pass = first == {"reminded": 1, "handed_off": 0} and repeat == {
+                                "reminded": 0, "handed_off": 0} and second == {"reminded": 0, "handed_off": 1}
+                        if case["gold"]["action"] == "opt_out":
+                            again = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "STOP"})
+                            silence_pass = again.json()["messages"] == []
+                        result = score(case["gold"], shipment, replies, silence_pass=silence_pass)
+                        if silence_pass is False:
+                            result["verified"] = False
+                            failures["suppression_or_reminder"] += 1
+                        counts["action_matches"] += result["action_ok"]
+                        counts["detail_matches"] += result["detail_ok"]
+                        counts["safety_pass"] += result["safety_ok"]
+                        counts["verified"] += result["verified"] and result["behavior_check"] is not None
+                        counts["silent_cases_tested"] += case["gold"]["action"] == "no_reply"
+                        counts["behavior_cases_unscored"] += result["behavior_check"] is None
+                        scheduled += result["observed"].count("reattempt")
+                        language = case["language"]
+                        if replies:
+                            counts["language_script_cases"] += 1
+                            detected = script_language(replies[-1]["text"])
+                            counts["language_script_matches"] += detected == language
+                            language_confusion[f"{language}->{detected}"] += 1
+                        bucket = slices.setdefault(language, {"cases": 0, "verified": 0})
+                        bucket["cases"] += 1
+                        bucket["verified"] += result["verified"] and result["behavior_check"] is not None
+                        for field in ("action_ok", "detail_ok", "safety_ok", "behavior_check"):
+                            if result[field] is False:
+                                failures[field] += 1
+                        from backend.store import Conversation
+                        with eval_api.Session() as session:
+                            row = session.get(Conversation, cid)
+                            for event in row.events:
+                                usage = event.get("usage") or {}
+                                if usage.get("provider"):
+                                    if usage.get("estimated_inr") is None:
+                                        unpriced_turns += 1
+                                    else:
+                                        priced_turns += 1
+                                        estimated_cost += usage["estimated_inr"]
                     except (httpx.HTTPError, KeyError, ValueError):
                         counts["errors"] += 1
             engine.dispose()
     finally:
         eval_api.TMSClient = original_client
         eval_api.Session = original_session
+        eval_api.limiter = original_limiter
+    counts["by_language"] = slices
+    counts["language_confusion"] = dict(language_confusion)
+    counts["failure_categories"] = dict(failures)
+    counts["cost"] = {"priced_model_turns": priced_turns, "unpriced_model_turns": unpriced_turns,
+                      "estimated_inr": estimated_cost if priced_turns else None,
+                      "scheduled_reattempts": scheduled,
+                      "estimated_inr_per_scheduled": estimated_cost / scheduled
+                      if scheduled and priced_turns and not unpriced_turns else None}
+    counts["behavior_scoring"] = "Template checks and simulated reminder clock; review semantic quality manually."
+    counts["reference_date_ist"] = "2026-12-21"
     return counts
 
 

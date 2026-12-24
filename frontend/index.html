@@ -18,6 +18,21 @@
       </form>
       <p id="status" role="status"></p>
       <button id="sync" type="button">Sync NDRs</button>
+      <button id="recover" type="button">Recover pending writes</button>
+      <button id="reminders" type="button">Check reminders</button>
+      <label>Queue state
+        <select id="queue-state">
+          <option value="">All</option>
+          <option>QUEUED</option>
+          <option>AWAITING_CUSTOMER</option>
+          <option>COLLECTING_DETAILS</option>
+          <option>AWAITING_CONFIRMATION</option>
+          <option>HUMAN_TAKEOVER</option>
+          <option>RESOLVED</option>
+          <option>OPTED_OUT</option>
+        </select>
+      </label>
+      <pre id="metrics"></pre>
       <div id="queue"></div>
     </section>
     <section>
@@ -25,6 +40,7 @@
       <form id="start"><label>Sandbox AWB <input id="awb" required></label><button>Start chat</button></form>
       <div id="chat" aria-live="polite"></div>
       <form id="send"><label>Customer message <input id="message" required></label><button>Send</button></form>
+      <button id="operator-refresh" type="button">Check for operator replies</button>
       <details>
         <summary>Browser voice demo</summary>
         <label><input id="consent" type="checkbox"> I consent to microphone use for this demo</label>
@@ -45,6 +61,11 @@
       <h2>Conversation inspector</h2>
       <div id="detail">Select a conversation from the queue.</div>
       <details><summary>Outbox status</summary><pre id="outbox"></pre></details>
+      <details>
+        <summary>Brand policy</summary>
+        <button id="load-brands" type="button">Load policies</button>
+        <div id="brands"></div>
+      </details>
     </section>
   </main>
   <script src="/ui/app.js"></script>

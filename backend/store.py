@@ -1,13 +1,23 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, String, Text, create_engine
+from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, String, Text, create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from backend.config import get_settings
 
 Base = declarative_base()
-engine = create_engine(get_settings().database_url, pool_pre_ping=True,
-                       connect_args={"check_same_thread": False} if get_settings().database_url.startswith("sqlite") else {})
+
+
+def database_url(value):
+    if value.startswith("postgres://"):
+        return "postgresql+psycopg://" + value.removeprefix("postgres://")
+    if value.startswith("postgresql://"):
+        return "postgresql+psycopg://" + value.removeprefix("postgresql://")
+    return value
+
+
+url = database_url(get_settings().database_url)
+engine = create_engine(url, pool_pre_ping=True, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
 Session = sessionmaker(bind=engine, expire_on_commit=False)
 
 
@@ -17,6 +27,7 @@ class Conversation(Base):
     awb = Column(String, nullable=False)
     ndr_id = Column(String, nullable=False)
     credential = Column(Text, nullable=False)
+    tenant_id = Column(String, default="", nullable=False, index=True)
     state = Column(String, default="AWAITING_CUSTOMER", nullable=False)
     pending = Column(JSON, nullable=True)
     events = Column(JSON, default=list, nullable=False)
@@ -36,7 +47,26 @@ class Outbox(Base):
     action = Column(String, nullable=False)
     payload = Column(JSON, nullable=False)
     status = Column(String, default="PENDING", nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+
+
+class BrandConfig(Base):
+    __tablename__ = "brand_configs"
+    tenant_id = Column(String, primary_key=True)
+    brand = Column(String, primary_key=True)
+    tone = Column(String, default="neutral", nullable=False)
+    allowed_actions = Column(JSON, default=list, nullable=False)
 
 
 def initialize():
     Base.metadata.create_all(engine)
+    # Additive upgrades for early demo databases created before migrations existed.
+    with engine.begin() as connection:
+        inspector = inspect(connection)
+        for table, column, definition in (
+            ("conversations", "tenant_id", "VARCHAR NOT NULL DEFAULT ''"),
+            ("tms_outbox", "attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if column not in {entry["name"] for entry in inspector.get_columns(table)}:
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_tenant_id ON conversations (tenant_id)"))

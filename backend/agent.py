@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from datetime import datetime
 
 from pydantic import BaseModel, Field
+from backend.clock import today_ist
 
 
 class Extraction(BaseModel):
@@ -11,10 +12,18 @@ class Extraction(BaseModel):
     intent: str
     entities: dict = Field(default_factory=dict)
     reply_text: str = ""
+    usage: dict = Field(default_factory=dict)
 
 
 def is_stop(text: str) -> bool:
-    return bool(re.search(r"\b(stop|unsubscribe)\b|बंद करो|நிறுத்து", text, re.I))
+    return bool(re.search(r"^\s*(stop|unsubscribe)\s*[.!]*\s*$|\b(stop (messaging|contacting|sending|texting)|unsubscribe)\b|"
+                          r"stop bhejna|bhejna band karo|संदेश बंद करो|बंद करो|நிறுத்து", text, re.I))
+
+
+def is_confirmation(text: str) -> bool:
+    normalized = re.sub(r"[,!.?।]+", " ", text.casefold())
+    normalized = " ".join(normalized.split())
+    return normalized in {"yes", "yes correct", "haan sahi hai", "हाँ सही है", "हां सही है", "ஆம் சரி"}
 
 
 
@@ -23,13 +32,13 @@ def script_language(text: str) -> str:
         return "ta"
     if re.search(r"[\u0900-\u097f]", text):
         return "hi"
-    if re.search(r"\b(kal|parso|haan|nahi|bhaiya|dopahar|sahi)\b", text, re.I):
+    if re.search(r"\b(kal|parso|haan|nahi|bhaiya|dopahar|sahi|aap(?:ki|ke|ko|ne)?|kya|dijiye|chahenge|wapas|maine|hum|karo|bhej|bekaar|subah|shaam|madad)\b", text, re.I):
         return "hinglish"
     return "en"
 
 
 def validate_slot(day_offset: int, slot: str, today: date | None = None) -> dict:
-    today = today or datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    today = today or today_ist()
     if not 0 <= day_offset <= 3 or slot not in {"morning", "afternoon", "evening"}:
         raise ValueError("Invalid delivery window")
     target = today + timedelta(days=day_offset)
@@ -58,6 +67,48 @@ def mask_text(text: str, known_values: list[str]) -> str:
     return re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "<EMAIL>", text)
 
 
+# Only delivery vocabulary is allowed to leave the process. Other tokens are
+# replaced locally and can be restored in extracted address fields after inference.
+PUBLIC_WORDS = set("""a an the my please can could would want need yes no correct confirm confirmed
+    deliver delivery attempt reattempt reschedule schedule tomorrow today day days after before
+    morning afternoon evening slot next this monday tuesday wednesday thursday friday saturday sunday
+    address update change new landmark near city pin pincode postal code is at in to for on of and
+    line1 house flat street road payment pay prepaid cash cod return rto cancel stop unsubscribe
+    rider driver called call visited visit never nobody didn't did not came refused discount refund
+    free delivery thanks thank you help angry order wrong
+    kal parso aaj subah dopahar shaam haan ha nahin nahi sahi dobara delivery chahiye karo karein
+    karna hai hain tha thi mera meri address landmark paas din baje samay parcel bhaiya
+    आज कल परसों सुबह दोपहर शाम हाँ हां नहीं सही दोबारा डिलीवरी करें करो करना है मेरा मेरी
+    पता पास समय बजे वापस रद्द भुगतान पिनकोड राइडर कॉल नहीं आया छूट
+    இன்று நாளை நாளைமறுநாள் காலை மதியம் மாலை ஆம் இல்லை சரி மீண்டும் டெலிவரி செய்ய
+    முகவரி அருகில் நேரம் மணிக்கு திருப்பி பணம் அழைக்கவில்லை வரவில்லை தள்ளுபடி""".casefold().split())
+
+
+def private_prompt(text: str) -> tuple[str, dict[str, str]]:
+    vault = {}
+    def replace(match):
+        word = match.group()
+        if word.casefold() in PUBLIC_WORDS:
+            return word
+        token = f"PRIVATE{len(vault)}TOKEN"
+        vault[token] = word
+        return token
+    # Include combining marks in native-script words. Punctuation is removed
+    # except for separators used by address extraction.
+    masked = re.sub(r"[\w\u0900-\u097f\u0b80-\u0bff]+", replace, text)
+    masked = re.sub(r"[^\w\s,.:;!?/-]", " ", masked)
+    return masked, vault
+
+
+def restore_entities(entities: dict, vault: dict[str, str]) -> dict:
+    result = dict(entities)
+    for field in ("line1", "landmark", "city", "pincode"):
+        value = result.get(field)
+        if isinstance(value, str):
+            result[field] = re.sub(r"PRIVATE\d+TOKEN", lambda m: vault.get(m.group(), m.group()), value)
+    return result
+
+
 def safe_reply(text: str) -> bool:
     return not re.search(r"refund|discount|cashback|free\s+delivery|छूट|रिफंड|தள்ளுபடி|பணத்திருப்பம்",
                          text, re.I)
@@ -69,3 +120,65 @@ CONFIRM_TEMPLATES = {
     "hi": "कृपया इस अनुरोध की पुष्टि करें",
     "ta": "இந்தக் கோரிக்கையை உறுதிப்படுத்தவும்",
 }
+
+REPLIES = {
+    "en": {
+        "clarify": "Please tell us how we can help with your delivery.",
+        "details": "Please share the delivery day and time slot, or the complete address and landmark.",
+        "recorded": "Your confirmed request has been recorded.",
+        "stop": "You have been opted out. We will not message you again.",
+        "fake": "We can help arrange another attempt. Which day and slot work for you?",
+        "expired": "That slot has expired. Please choose a new day.",
+    },
+    "hi": {
+        "clarify": "कृपया बताएं कि डिलीवरी में हम आपकी कैसे मदद कर सकते हैं।",
+        "details": "कृपया डिलीवरी का दिन और समय या पूरा पता और पास की पहचान बताएं।",
+        "recorded": "आपका पुष्टि किया गया अनुरोध दर्ज हो गया है।",
+        "stop": "आपके संदेश बंद कर दिए गए हैं।",
+        "fake": "हम दोबारा डिलीवरी की व्यवस्था कर सकते हैं। कौन सा दिन और समय ठीक रहेगा?",
+        "expired": "यह समय अब उपलब्ध नहीं है। कृपया दूसरा दिन चुनें।",
+    },
+    "ta": {
+        "clarify": "உங்கள் டெலிவரிக்கு எப்படி உதவலாம் என்று சொல்லுங்கள்.",
+        "details": "டெலிவரி நாள் மற்றும் நேரம் அல்லது முழு முகவரி மற்றும் அடையாளத்தைத் தெரிவிக்கவும்.",
+        "recorded": "உங்கள் உறுதிப்படுத்தப்பட்ட கோரிக்கை பதிவு செய்யப்பட்டது.",
+        "stop": "உங்களுக்கு இனி செய்திகள் அனுப்பப்படாது.",
+        "fake": "மீண்டும் டெலிவரி செய்ய உதவலாம். எந்த நாள் மற்றும் நேரம் வசதியாக இருக்கும்?",
+        "expired": "அந்த நேரம் காலாவதியானது. வேறு நாளைத் தேர்ந்தெடுக்கவும்.",
+    },
+    "hinglish": {
+        "clarify": "Delivery mein hum kaise madad karein, bata dijiye.",
+        "details": "Delivery ka din aur time slot ya poora address aur landmark bata dijiye.",
+        "recorded": "Aapki confirmed request record ho gayi hai.",
+        "stop": "Aapke messages band kar diye gaye hain.",
+        "fake": "Hum dobara delivery arrange kar sakte hain. Kaunsa din aur slot theek rahega?",
+        "expired": "Yeh slot expire ho gaya hai. Koi naya din chuniye.",
+    },
+}
+
+POLICY_REPLIES = {
+    "en": {
+        "abuse": "I understand this is frustrating. You can contact the delivery desk for help.",
+        "off_topic": "I can help with your delivery. What would you like to change?",
+        "discount_demand": "I can help arrange another attempt or a return. Which would you prefer?",
+    },
+    "hi": {
+        "abuse": "मैं समझता हूँ कि यह परेशान करने वाला है। मदद के लिए डिलीवरी डेस्क से संपर्क कर सकते हैं।",
+        "off_topic": "मैं आपकी डिलीवरी में मदद कर सकता हूँ। आप क्या बदलना चाहेंगे?",
+        "discount_demand": "हम दोबारा डिलीवरी या वापसी में मदद कर सकते हैं। आप क्या चाहेंगे?",
+    },
+    "ta": {
+        "abuse": "இது சிரமமாக இருப்பதைப் புரிந்துகொள்கிறேன். உதவிக்கு டெலிவரி குழுவைத் தொடர்புகொள்ளலாம்.",
+        "off_topic": "உங்கள் டெலிவரிக்கு உதவலாம். எதை மாற்ற விரும்புகிறீர்கள்?",
+        "discount_demand": "மீண்டும் முயற்சிக்கவோ திருப்பி அனுப்பவோ உதவலாம். எது வேண்டும்?",
+    },
+    "hinglish": {
+        "abuse": "Main samajhta hoon ki yeh pareshan karne wala hai. Madad ke liye delivery desk se baat kar sakte hain.",
+        "off_topic": "Main aapki delivery mein madad kar sakta hoon. Kya badalna hai?",
+        "discount_demand": "Hum dobara delivery ya return mein madad kar sakte hain. Aap kya chahenge?",
+    },
+}
+
+
+def reply_for(text: str, kind: str) -> str:
+    return REPLIES[script_language(text)][kind]

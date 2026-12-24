@@ -1,25 +1,77 @@
 # Dellivery NDR Rescue
 
-An in-progress FastAPI application for multilingual delivery recovery. It includes a TMS adapter, conversation API, local sandbox substitute and an Ops console at `/ui/`.
+A FastAPI application for resolving non-delivery reports, confirming customer requests and recording outcomes in the Dellivery TMS. The Ops console and chat simulator are served at `/ui/`.
 
-## Local setup
+## Run locally
 
-1. Install Python 3.11+ and uv.
-2. Run `uv sync`.
-3. Copy `.env.example` to `.env`. Generate a Fernet key with `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and set `ENCRYPTION_KEY`.
-4. Set a disposable `OPS_PASSWORD`, `DEMO_TMS_KEY` and model provider credentials. Enable `ENABLE_EVAL_HOOKS=true` for the sandbox demo.
-5. Run `uv run uvicorn backend.main:app --reload` and open `http://127.0.0.1:8000/ui/`. Sign in using the configured Ops username and password.
+Install Python 3.11+ and uv, then run `uv sync --frozen`. Copy `.env.example` to `.env` and set a Fernet key using `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep the generated key and all credentials private.
 
-The default database is local SQLite. Set `DATABASE_URL` to a PostgreSQL SQLAlchemy connection URL for hosted use. Keep the environment file private. The current schema initializes on startup and needs migrations before a persistent deployment.
+For a fully local synthetic demo, set the following values in your private `.env`.
+
+| Variable | Local demo value |
+| --- | --- |
+| `ENABLE_EVAL_HOOKS` | `true` |
+| `DEMO_LOCAL_TMS` | `true` |
+| `DEMO_TMS_KEY` | `local-demo` |
+| `OPS_USERNAME` | `demo` |
+| `OPS_PASSWORD` | `demo-only-change-me` |
+| `ENCRYPTION_KEY` | Your generated Fernet key |
+
+Run `uv run uvicorn backend.main:app --reload` and open [the console](http://127.0.0.1:8000/ui/). Sign in with the local demo login above. Start a chat with `DEMO0001`, or sync the 20 synthetic NDRs first. Try “Deliver tomorrow morning”, review the proposed slot and reply “Yes, correct”. The date must be within the permitted window and cannot be Sunday. Try STOP, takeover, operator reply and handback in separate conversations. The in-memory synthetic TMS resets on restart, so use a fresh local database for each demo session.
+
+The local login is an example for a disposable environment. Change it before exposing the console. Do not use the local mock with real customer data.
+
+## Live sandbox and hosted configuration
+
+Set `DEMO_LOCAL_TMS=false` and use a disposable sandbox `DEMO_TMS_KEY` for Ops. Create a tenant through the documented TMS sandbox endpoint and keep its key in the secret store. Configure `DATABASE_URL` with a TLS-enabled PostgreSQL URL for durable hosting. SQLite is the local default. PostgreSQL URLs using `postgres://` or `postgresql://` are normalized to psycopg.
+
+Set `GEMINI_API_KEY` and optionally `GROQ_API_KEY` and `GROQ_MODEL` for model-assisted extraction. Verify the selected models and quotas on the actual accounts. Without credentials the application uses conservative local rules. The model receives a tokenized prompt, and confirmed address values are restored locally. Configure provider RPM, concurrency, timeout and cooldown through the variables in `.env.example`. Optional INR-per-million input/output rates enable estimated model-cost reporting. Confirm provider terms before using any non-synthetic data.
+
+The eval hooks are disabled by default. Enable them for the sandbox grader with `ENABLE_EVAL_HOOKS=true`. The exact anonymous requests are
+
+~~~json
+POST /api/eval/conversations
+{"awb":"AWB","tms_api_key":"sandbox-key"}
+~~~
+
+~~~json
+POST /api/eval/conversations/{conversation_id}/messages
+{"text":"Yes, correct"}
+~~~
+
+The first response contains `conversation_id` and `messages`. The second contains `messages`. Ops endpoints use HTTP Basic authentication. Serve the application over HTTPS and use a disposable demo login. The anonymous eval gate is intended for an isolated sandbox deployment.
 
 ## Verification
 
-Run `uv run pytest -q`. The external pilot JSONL can be evaluated with `uv run python -m evals.run_eval PATH_TO_SAMPLE_CONVERSATIONS`. Evaluation uses a local TMS and configured model credentials. Keep pilot data outside Git.
+Run `uv run pytest -q` and `node --check frontend/app.js`. To replay the external pilot corpus without TMS traffic, run `uv run python -m evals.run_eval PATH_TO_SAMPLE_CONVERSATIONS`. The corpus stays outside Git. The replay uses a fixed Monday in IST, a local mock TMS and the configured model or local rules. Its action, detail, safety and template checks are limited automated assertions. Review language quality and behavior manually.
 
-## Status
+The opt-in command `uv run python -m evals.live_integration --execute-live` creates a disposable sandbox tenant and performs 20 write scenarios. It tests pagination, all five mutations, repeated confirmations, invalid pincodes and an injected lost acknowledgment. It consumes TMS quota and can take several minutes.
 
-The API, initial conversation flow, TMS reconciliation, Ops shell and browser voice input are under development. The live model, full multilingual quality, durable recovery, scheduling and hosted deployment need further verification. See [handover](handover.md) and [AI decisions](AIdecisions.md) for current limitations.
+## Deployment
+
+Build the included Dockerfile or run `uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1`. Configure secrets through the host. Check `/health/live` and `/health/ready`, then measure cold and warm eval latency on the actual host. The limiter, locks and scheduler require one process. Shared coordination is needed before scaling to multiple workers or replicas.
+
+No public deployment URL has been verified. A hosting account, database and provider credentials are needed to complete the public release. See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [decisions](AIdecisions.md) and [handover](handover.md).
+
+## Feature status
+
+| Feature | Status |
+| --- | --- |
+| TMS reads, pagination and confirmed writes | Implemented and tested against disposable sandbox |
+| Idempotency and lost-ACK reconciliation | Implemented with persistent attempt counts and recovery |
+| English, Hinglish, Hindi and Tamil | Local rules and templates implemented; live model quality remains unverified |
+| Ops queue, takeover, handback, policy editor and inspector | Implemented; browser verification remains pending |
+| Reminder and silence handoff | Timed local events with restart recovery; external channel delivery remains unimplemented |
+| Browser voice | Consent-gated Web Speech input and optional speech synthesis; availability depends on browser |
+| Cost tracking | Estimated model cost when rates are configured; delivered-rescue cost requires delivery and spend data |
+| Public hosting | Container and CI prepared; live deployment pending |
+
+## Walkthrough
+
+1. Start a synthetic chat, propose a delivery slot and confirm it. Show the outbox and the masked inspector.
+2. For a wrong-reschedule discussion with Ritu, select the conversation, take over and explain the requested slot, confirmed write and observed TMS state. Hand back for a fresh confirmation before any correction.
+3. Explain on-demand sync and the separate local and live tests. For Week 1, track contacted and resolved NDRs, median resolution time, RTO rate, delivered reattempt success and INR per delivered rescue using explicit denominators.
 
 ## AI usage log
 
-Codex assisted with planning, implementation, test scaffolding and documentation. Review the decision log for the engineering choices and verification history.
+Codex assisted with planning, implementation, tests and documentation. Engineering choices and verification evidence are recorded in [AIdecisions.md](AIdecisions.md) and [handover.md](handover.md).

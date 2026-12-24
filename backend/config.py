@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./rescue.db"
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     demo_tms_key: str = ""
+    demo_local_tms: bool = False
     enable_eval_hooks: bool = False
     ops_username: str = "demo"
     ops_password: str = ""
@@ -16,6 +17,15 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
     groq_model: str = ""
+    gemini_rpm: int = 12
+    groq_rpm: int = 12
+    llm_concurrency: int = 4
+    llm_timeout_seconds: float = 8
+    llm_cooldown_seconds: int = 60
+    gemini_input_inr_per_million: float | None = None
+    gemini_output_inr_per_million: float | None = None
+    groq_input_inr_per_million: float | None = None
+    groq_output_inr_per_million: float | None = None
     frontend_origin: str = "http://localhost:5173"
 
 

@@ -1,0 +1,35 @@
+import pytest
+from cryptography.fernet import Fernet
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend import eval_api, recovery
+from backend.config import get_settings
+from backend.mock_tms import MockTMS
+from backend.store import Base, Conversation, Outbox
+from backend.tms import TMSClient
+
+
+@pytest.mark.asyncio
+async def test_recovery_reads_before_replaying_landed_action(monkeypatch, tmp_path):
+    monkeypatch.setattr(get_settings(), "encryption_key", Fernet.generate_key().decode())
+    engine = create_engine(f"sqlite:///{tmp_path / 'recovery.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(recovery, "Session", sessions)
+    mock = MockTMS({"AWB": {"status": "REATTEMPT_SCHEDULED", "next_attempt": {
+        "date": "2026-12-25", "slot": "morning"}}})
+    monkeypatch.setattr(recovery, "TMSClient",
+                        lambda base, key, limiter: TMSClient("https://mock.test", key, limiter, mock.transport()))
+    payload = {"date": "2026-12-25", "slot": "morning"}
+    with sessions.begin() as session:
+        session.add(Conversation(id="c", awb="AWB", ndr_id="n",
+                                 credential=eval_api.cipher().encrypt(b"test").decode(), state="WRITING_TO_TMS"))
+        session.add(Outbox(key="key", conversation_id="c", action="reattempt", payload=eval_api.seal(payload),
+                           status="IN_FLIGHT"))
+    assert await recovery.recover_pending() == {"recovered": 1, "failed": 0}
+    assert mock.requests == [("GET", "/v1/shipments/AWB")]
+    with sessions() as session:
+        assert session.get(Outbox, "key").status == "SUCCEEDED_RECONCILED"
+        assert session.get(Conversation, "c").state == "RESOLVED"
+    engine.dispose()

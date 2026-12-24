@@ -1,0 +1,82 @@
+"""Conservative local fallback for common delivery requests."""
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from backend.agent import Extraction, script_language
+from backend.clock import today_ist
+
+
+def parse_address(text: str) -> dict:
+    pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", text)
+    if not pin:
+        return {}
+    prefix = text[:pin.start()].rstrip(" ,:.-")
+    prefix = re.sub(r"(?:pincode|pin|postal code|पिनकोड|பின்கோடு)\s*[:=]?\s*$", "", prefix, flags=re.I).rstrip(" ,:")
+    prefix = re.split(r"[.!।]\s*", prefix)[-1].strip()
+    prefix = re.sub(r"^(?:full address\s*:\s*|it is\s+|address\s*[:=]\s*)", "", prefix, flags=re.I)
+    marked = re.search(r"[,;]\s*(?:near|landmark\s*[:=]?)\s+(.+)$", prefix, re.I)
+    if marked:
+        line1, landmark = prefix[:marked.start()].strip(), marked.group(1).strip()
+    else:
+        marked = re.search(r"[,;]\s*([^,;]+?)\s+(?:ke paas|के पास|அருகில்|அருகில் உள்ளது)$", prefix, re.I)
+        if not marked:
+            return {}
+        line1, landmark = prefix[:marked.start()].strip(), marked.group(1).strip()
+    return {"line1": line1, "landmark": landmark, "pincode": pin.group()}
+
+
+def classify(text: str) -> Extraction:
+    language = script_language(text)
+    lower = text.casefold()
+    def has(pattern):
+        return bool(re.search(pattern, lower, re.I))
+    intent = "unknown"
+    entities = {}
+    if has(r"discount|refund|cashback|छूट|रिफंड|தள்ளுபடி"):
+        intent = "discount_demand"
+    elif has(r"\b(fuck|shit|idiots?|stupid|useless|bastard|pagal|bekaar|hell)\b|बेवकूफ|बेकार|முட்டாள்|பயனற்றவர்|தொல்லை செய்யாதீர்கள்"):
+        intent = "abuse"
+    elif has(r"weather|cricket|politics|joke|recipe|मौसम|வானிலை"):
+        intent = "off_topic"
+    elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit)|राइडर.*(नहीं|नही)|ரider.*வரவில்லை"):
+        intent = "fake_attempt_claim"
+    elif has(r"\b(address|pincode|landmark)\b|पता|முகவரி"):
+        intent = "address_update"
+        entities = parse_address(text)
+        if entities:
+            return Extraction(detected_language=language, intent=intent, entities=entities)
+        pin = re.search(r"(?<!\d)[1-9]\d{5}(?!\d)", text)
+        fields = {}
+        for field, aliases in {"line1": "line1|address|पता|முகவரி", "landmark": "landmark|पास|அருகில்",
+                               "city": "city|शहर|நகரம்"}.items():
+            match = re.search(rf"(?:{aliases})\s*[:=]\s*([^,;\n]+)", text, re.I)
+            if match:
+                fields[field] = match.group(1).strip()
+        entities = {**fields, **({"pincode": pin.group()} if pin else {})}
+    elif has(r"\b(prepaid|pay online|online payment|online pay|upi)\b|ऑनलाइन भुगतान|ஆன்லைனில்"):
+        intent = "prepaid"
+    elif has(r"\b(rto|return (the |my |it|this)|send back|cancel (it|this|the order|karo)|never ordered|don't want it|dont want it|order hi nahi kiya|wapas le jao)\b|वापस|रद्द|திருப்பி அனுப்|ரத்து|திருப்பி அனுப்ப"):
+        intent = "rto"
+    elif has(r"\b(deliver|delivery|reattempt|retry|reschedule|tomorrow|today|kal|parso|aaj)\b|डिलीवरी|दोबारा|कल|परसों|நாளை|இன்று|மீண்டும்|டெலிவரி|காலை|மதியம்|மாலை"):
+        intent = "reattempt"
+        offset = None
+        if has(r"day after tomorrow|\bparso\b|परसों|நாளை\s*மறுநாள்"):
+            offset = 2
+        elif has(r"tomorrow|\bkal\b|कल|நாளை"):
+            offset = 1
+        elif has(r"today|\baaj\b|आज|இன்று"):
+            offset = 0
+        else:
+            weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+            today = today_ist()
+            for index, weekday in enumerate(weekdays):
+                if weekday in lower:
+                    offset = (index - today.weekday()) % 7
+                    break
+        slot = ("morning" if has(r"morning|subah|सुबह|காலை") else
+                "afternoon" if has(r"afternoon|dopahar|दोपहर|மதியம்") else
+                "evening" if has(r"evening|shaam|शाम|மாலை") else None)
+        if offset is not None and slot:
+            entities = {"day_offset": offset, "slot": slot}
+    return Extraction(detected_language=language, intent=intent, entities=entities)

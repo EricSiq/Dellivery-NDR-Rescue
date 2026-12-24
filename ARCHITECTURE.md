@@ -1,0 +1,35 @@
+# Implemented architecture
+
+## Request path
+
+The FastAPI application in `backend/main.py` serves the static console and the API. The anonymous eval routes are mounted only behind the `ENABLE_EVAL_HOOKS` check. Ops routes require HTTP Basic authentication and are scoped to the configured demo TMS key. The public eval response contains the documented message fields.
+
+1. `eval_api.start` reads the shipment and NDR, checks local suppression and the TMS opt-out flag, then creates or resumes a queued conversation.
+2. `eval_api.message` serializes turns by conversation and shipment within the process. STOP is handled first and persists suppression across conversations for the same tenant and AWB.
+3. `agent.py` supplies language hints, tokenization, deterministic validation and safe reply templates. `llm.py` makes at most one structured provider request per turn. Gemini is preferred and Groq is selected when capacity or cooldown requires it. Local rules handle missing or unavailable providers.
+4. Address updates require a valid, serviceable pincode and a city from the customer or shipment. A confirmed action is checked against the current brand policy. Reattempt dates are validated in IST, excluding Sundays.
+5. The application persists the confirmed payload and a stable operation key in the outbox before calling the TMS. An ambiguous write triggers a shipment read. A matching effect records `SUCCEEDED_RECONCILED`; otherwise the same key and payload can be retried up to four times.
+
+## Storage and recovery
+
+`store.py` defines SQLAlchemy tables for conversations, outbox operations and brand policy. Credentials and pending action payloads are encrypted with the configured Fernet key. The conversation timeline stores masked customer text, safe replies, state changes and usage metadata. The initial schema is created on startup, with additive upgrades for earlier demo databases.
+
+`recovery.py` checks incomplete outbox operations on startup and after transient failures. It reads the TMS before retrying, rechecks policy and date validity, and preserves the attempt budget. Exhausted or permanently rejected operations require operator review. The Ops console also provides a manual recovery action.
+
+`reminders.py` schedules one reminder after 15 minutes and a handoff after 30 minutes of silence. Timers resume from persisted timestamps on startup. These are local timeline events for the simulator. A production chat channel and delivery receipts are still required for real outreach.
+
+## Operations
+
+`ops.py` provides on-demand NDR sync, queue filtering, takeover, operator replies, handback, policy editing, metrics and the simulator. The authenticated simulator can inspect the masked prompt, validated output, pincode flags and outbox status. An unverified customer claim about a missed rider visit is flagged for review.
+
+The UI in `frontend/` uses static HTML, CSS and JavaScript. Browser speech recognition is opt-in and sends a reviewed transcript through the same chat path. Speech availability and language support depend on the browser.
+
+## Limits
+
+Run one application process. Locks, TMS rate limits, provider quotas and scheduled tasks are process-local. Multiple replicas need shared coordination and leased outbox claims. A suspended host can delay reminders and recovery until wake-up. The synthetic local TMS is in memory and resets on restart.
+
+Use PostgreSQL and managed secrets for hosted persistence. The additive startup upgrades serve this demo schema. A production deployment needs reviewed versioned migrations, retention and access controls, a real messaging integration, and provider/data-owner approval.
+
+## Verification
+
+The pytest suite covers API contracts, safety, tenant access, policy, reminders and reconciliation. `evals.run_eval` replays the external corpus against a local TMS using a fixed IST date. `evals.live_integration` creates a disposable tenant for opt-in live write verification. The two suites serve different purposes and their results must be reported separately.

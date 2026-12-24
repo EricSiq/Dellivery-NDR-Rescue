@@ -1,5 +1,24 @@
 # AI decisions
 
+## Implementation checkpoint, 24 December 2026
+
+- Keep eval hooks anonymous behind the explicit environment flag. Scope Ops access to the configured demo tenant and require Basic authentication.
+- Encrypt credentials and pending action payloads. Persist write attempts, reconcile with a shipment GET after ambiguous responses, and reuse the same key. Revalidate dates and brand policy before recovery writes.
+- Use a process-local shipment lock and rolling TMS limiter. Bound synchronous rate-limit waits; background sync may wait for quota. Run one worker until shared coordination is implemented.
+- Tokenize unrecognized input locally before provider calls. Restore address tokens locally and require extracted address values to appear in the customer text. Use deterministic safe replies and local rules if model capacity is unavailable.
+- Select one provider per turn using configurable limits and cooldowns. Record token usage and estimated INR only when pricing is configured. Model quality and pricing remain unverified without account credentials.
+- Implement synthetic local TMS mode for repeatable demos. Its state is in memory and resets on restart. The live integration suite requires an explicit flag and creates a disposable tenant.
+- Use event-based reminder timers with startup recovery. Local events support the simulator; external messaging and delivery receipts remain future integration work.
+- Use static UI, Web Speech and an authenticated inspector. Add brand policy controls, takeover and handback. Real browser and microphone verification remain open.
+- Use a fixed IST Monday for repeatable local corpus scoring. The 300/300 deterministic result is a fixture-level check using rules developed with the pilot corpus. It does not establish generalization or live model quality.
+- Verify all five write types against a disposable live sandbox. The 20/20 run included an injected dropped response after a successful real write. Keep this evidence separate from local scoring.
+- Prepare a single-worker Docker image and CI workflow. Public hosting and cold-start measurements need an authorized hosting account.
+
+## Earlier decisions
+
+- Use localized opening templates for Hindi, Tamil and Hinglish. Encrypt pending action payloads and recheck the IST date before dispatch.
+- Use browser speech recognition and optional speech synthesis for voice. Browser permission and language availability need live verification.
+
 - Work in the existing rescue repository. Preserve the sibling pilot pack as read-only.
 - Use FastAPI, SQLAlchemy and PostgreSQL as planned. Use SQLite for isolated local tests when PostgreSQL is unavailable.
 - Start with the TMS adapter and persisted action state. Keep the exact eval contract and gate it with ENABLE_EVAL_HOOKS.

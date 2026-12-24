@@ -16,8 +16,9 @@ class RateLimiter:
         self.windows: dict[str, deque] = {}
         self.lock = asyncio.Lock()
 
-    async def acquire(self, key: str):
+    async def acquire(self, key: str, max_wait: float | None = None):
         fingerprint = hashlib.sha256(key.encode()).hexdigest()
+        started = time.monotonic()
         while True:
             async with self.lock:
                 now = time.monotonic()
@@ -28,6 +29,8 @@ class RateLimiter:
                     window.append(now)
                     return
                 delay = 60 - (now - window[0])
+                if max_wait is not None and now - started + delay > max_wait:
+                    raise httpx.TransportError("TMS rate limit budget exhausted")
             await asyncio.sleep(delay)
 
 
@@ -38,20 +41,43 @@ def operation_key(tenant: str, awb: str, ndr_id: str, action: str, payload: dict
 
 class TMSClient:
     def __init__(self, base_url: str, key: str, limiter: RateLimiter, transport=None):
+        if transport is None:
+            from backend.config import get_settings
+            settings = get_settings()
+            if settings.demo_local_tms and settings.demo_tms_key and key == settings.demo_tms_key:
+                from backend.demo_tms import demo_mock
+                transport = demo_mock().transport()
         self.key = key
         self.limiter = limiter
+        self.max_rate_wait = 8
         self.http = httpx.AsyncClient(base_url=base_url, timeout=15, transport=transport)
 
     async def close(self):
         await self.http.aclose()
 
     async def request(self, method: str, path: str, **kwargs):
-        await self.limiter.acquire(self.key)
         headers = {"Authorization": f"Bearer {self.key}"}
         headers.update(kwargs.pop("headers", {}))
-        response = await self.http.request(method, path, headers=headers, **kwargs)
-        response.raise_for_status()
-        return response.json()
+        attempts = 4 if method == "GET" else 1
+        for attempt in range(attempts):
+            await self.limiter.acquire(self.key, self.max_rate_wait)
+            try:
+                response = await self.http.request(method, path, headers=headers, **kwargs)
+                response.raise_for_status()
+                return response.json()
+            except httpx.HTTPStatusError as error:
+                status = error.response.status_code
+                if status not in {429, 500, 502, 503, 504} or attempt == attempts - 1:
+                    raise
+                try:
+                    delay = float(error.response.headers.get("Retry-After", 0))
+                except ValueError:
+                    delay = 0
+            except httpx.TransportError:
+                if attempt == attempts - 1:
+                    raise
+                delay = 0
+            await asyncio.sleep(max(delay, min(2 ** attempt, 8)) + random.uniform(0, 0.25))
 
     async def shipment(self, awb: str):
         return await self.request("GET", f"/v1/shipments/{awb}")
@@ -90,9 +116,12 @@ def effect_landed(shipment: dict, action: str, payload: dict) -> bool:
     return False
 
 
-async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dict, key: str):
+async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dict, key: str,
+                          before_attempt=None, attempts_used: int = 0):
     """Read after ambiguous writes. The caller persists the key and operation first."""
-    for attempt in range(4):
+    for attempt in range(attempts_used, 4):
+        if before_attempt:
+            before_attempt()
         try:
             await client.write(awb, action, payload, key)
             return "SUCCEEDED"
@@ -105,3 +134,4 @@ async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dic
             if attempt == 3:
                 raise
             await asyncio.sleep(min(2 ** attempt, 8) + random.uniform(0, 0.25))
+    raise RuntimeError("Write attempt budget exhausted")

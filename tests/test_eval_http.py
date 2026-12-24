@@ -18,6 +18,7 @@ def fake_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(eval_api, "Session", sessionmaker(bind=engine, expire_on_commit=False))
     settings = get_settings()
     monkeypatch.setattr(settings, "enable_eval_hooks", True)
+    monkeypatch.setattr(settings, "gemini_api_key", "test-provider")
     monkeypatch.setattr(settings, "encryption_key", Fernet.generate_key().decode())
     writes = []
 
@@ -38,7 +39,9 @@ def fake_environment(monkeypatch, tmp_path):
         return Extraction(detected_language="en", intent="reattempt",
                           entities={"day_offset": 0, "slot": "morning"})
 
-    async def write(client, awb, action, payload, key):
+    async def write(client, awb, action, payload, key, before_attempt=None, attempts_used=0):
+        if before_attempt:
+            before_attempt()
         writes.append((awb, action, payload, key))
         return "SUCCEEDED"
 
