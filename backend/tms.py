@@ -30,7 +30,7 @@ class RateLimiter:
         self.windows: dict[str, deque] = {}
         self.lock = asyncio.Lock()
 
-    async def acquire(self, key: str, max_wait: float | None = None):
+    async def acquire(self, key: str, max_wait: float | None = None, background: bool = False):
         fingerprint = hashlib.sha256(key.encode()).hexdigest()
         started = time.monotonic()
         while True:
@@ -39,10 +39,12 @@ class RateLimiter:
                 window = self.windows.setdefault(fingerprint, deque())
                 while window and now - window[0] >= 60:
                     window.popleft()
-                if len(window) < self.limit:
+                # Leave capacity for customer requests and write reconciliation.
+                ceiling = max(1, self.limit - 5) if background else self.limit
+                if len(window) < ceiling:
                     window.append(now)
                     return
-                delay = 60 - (now - window[0])
+                delay = 60 - (now - window[len(window) - ceiling])
                 if max_wait is not None and now - started + delay > max_wait:
                     raise httpx.TransportError("TMS rate limit budget exhausted")
             await asyncio.sleep(delay)
@@ -64,6 +66,7 @@ class TMSClient:
         self.key = key
         self.limiter = limiter
         self.max_rate_wait = 8
+        self.background = False
         self.http = httpx.AsyncClient(base_url=base_url, timeout=15, transport=transport)
 
     async def close(self):
@@ -74,7 +77,7 @@ class TMSClient:
         headers.update(kwargs.pop("headers", {}))
         attempts = 4 if method == "GET" else 1
         for attempt in range(attempts):
-            await self.limiter.acquire(self.key, self.max_rate_wait)
+            await self.limiter.acquire(self.key, self.max_rate_wait, self.background)
             try:
                 response = await self.http.request(method, path, headers=headers, **kwargs)
                 response.raise_for_status()

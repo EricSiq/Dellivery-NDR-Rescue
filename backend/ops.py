@@ -254,6 +254,7 @@ async def refresh_outcomes():
     tenant = demo_tenant()
     client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.limiter)
     client.max_rate_wait = None
+    client.background = True
     try:
         with Session() as session:
             candidates = set(session.scalars(select(Conversation.awb).where(
@@ -334,6 +335,7 @@ async def sync_ndrs():
     tenant = demo_tenant()
     client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.limiter)
     client.max_rate_wait = None
+    client.background = True
     try:
         credential = eval_api.cipher().encrypt(settings.demo_tms_key.encode()).decode()
         with Session.begin() as session:

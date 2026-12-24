@@ -49,3 +49,15 @@ async def test_rolling_limit_is_per_key_and_bounded():
     await limiter.acquire("two", max_wait=0)
     with pytest.raises(httpx.TransportError):
         await limiter.acquire("one", max_wait=0)
+
+
+async def test_background_requests_leave_interactive_capacity():
+    limiter = RateLimiter(limit=8)
+    for _ in range(3):
+        await limiter.acquire("tenant", max_wait=0, background=True)
+    with pytest.raises(httpx.TransportError):
+        await limiter.acquire("tenant", max_wait=0, background=True)
+    for _ in range(5):
+        await limiter.acquire("tenant", max_wait=0)
+    with pytest.raises(httpx.TransportError):
+        await limiter.acquire("tenant", max_wait=0)

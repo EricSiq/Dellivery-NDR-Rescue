@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Reserve five of the 25 rolling TMS request slots for interactive traffic. Background sync and outcome refresh wait when the shared per-key window reaches 20 requests. This is process-local coordination.
+
 - Pin the container's uv version and verify the built image with a disposable synthetic container in CI. The local Docker build and readiness/UI/Ops/confirmed-write smoke passed. Use an IST-safe test date to avoid Sunday-dependent failures.
 
 - Recognize common explicit opt-out variants before classification, including “STOP please” and “do not contact me”. Expand the operator promise filter for free shipping and money-back language.
