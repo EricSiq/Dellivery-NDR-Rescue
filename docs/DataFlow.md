@@ -1,6 +1,6 @@
 # Data flow and layer contracts
 
-This is a proposed flow based on [discovery](discovery.md) and [system architecture](system_architecture.md). The public sandbox routes are documented. Their response details, serviceability behavior and idempotency guarantees still need contract tests. See [References](References.md) and [Security](Security.md).
+This flow combines the implemented demo with intended production boundaries. [Implemented architecture](../ARCHITECTURE.md) records the single-process limits. [References](References.md) records live sandbox observations and remaining idempotency questions. See also [Security](Security.md).
 
 ## Overview
 
@@ -33,21 +33,21 @@ flowchart LR
 2. Check STOP before terminal-state and takeover gates so it still works in those states. Persist local suppression, cancel pending outreach and make the documented TMS opt-out call through the gateway. Allow one acknowledgment, then suppress all further outreach, including ops and voice. Track an ambiguous TMS result separately while keeping local suppression active. A handover otherwise mutes automated conversation and moves control to ops.
 3. Mask structured and free-text PII before any third-party model call. Language and intent extraction return a schema with candidate intent and entities. The model output is untrusted. Schema failure, low confidence, missing fields or unsafe content lead to clarification or handoff.
 4. Apply brand policy and validate dates in Asia/Kolkata. Recheck today through +3 days and exclude Sunday before dispatch. For addresses, require six digits and both TMS flags. If omitted, use shipment `address.city` because the pincode API has no city. Ask if unavailable or known to conflict. Confirm the complete address. Use the fixed note and reason from [References](References.md).
-5. The customer receives a concise summary of the precise proposed action. Record the pending action and its version. A changed request replaces the pending action and requires a new confirmation. Refusal or abuse closes politely according to the agreed policy, and unsupported or off-topic requests never cause a mutation.
+5. The customer receives a summary of the precise proposed action. Store the encrypted pending payload. A changed request invalidates the pending action before upstream reads and requires a new confirmation. Abuse closes politely, and unsupported or off-topic requests never cause a mutation.
 
 ## 3. Confirm, write and reconcile
 
-1. An explicit confirmation applies only to the current version of the pending action. In a single database transaction lock the conversation, check takeover and suppression, record confirmation and timeline, transition to writing, and insert the unique outbox intent.
-2. A worker claims the intent and sends the confirmed payload and persisted `Idempotency-Key` through the shared high-priority limiter. Every write attempt carries that key.
-3. After timeout or 5xx, GET the shipment. If the confirmed effect landed, mark `SUCCEEDED_RECONCILED`. For reattempts check `next_attempt.date` and `next_attempt.slot`, with timeline corroboration. If absent, retry the exact payload and key with backoff, up to four POST attempts total. Retry failed reads within deadline before any new POST. Escalate exhausted or unresolved operations.
+1. An explicit confirmation applies only to the current pending action. Process-local locks serialize the conversation and shipment. The handler checks takeover and suppression, records confirmation and timeline, transitions to writing, and inserts the outbox intent in one commit.
+2. The confirmation handler sends the persisted intent through the shared limiter. Recovery handles interrupted or pending operations. Every write attempt carries the persisted `Idempotency-Key`. Claims and locks are process-local in this demo.
+3. After timeout or 5xx, GET the shipment. If the confirmed effect landed, mark `SUCCEEDED_RECONCILED`. For reattempts check status, `next_attempt.date` and `next_attempt.slot`. A conflicting booking goes to human review. If absent, retry the exact payload and key with backoff, up to four POST attempts total. Retry failed reads before another POST. Escalate exhausted or unresolved operations.
 4. Record the verified result, source and timestamps in the timeline, update conversation state and notify the customer. Never claim an unverified write succeeded. A reattempt scheduled is not a delivered shipment.
 5. The message evaluation endpoint returns its `messages` only after the action has finished, including synchronous write-back when applicable. A timeout or ambiguous outcome must not be represented as successful completion.
 
 ## 4. Background and operations
 
-Durable jobs send one reminder, then hand off to Ops. Day 4 adds a browser-callable Sarvam or Web Speech fallback for eligible non-responders. Recheck consent, STOP and takeover before dispatch. Persist jobs and leases for recovery and expose wake-up delays.
+The demo schedules one local reminder, then hands off to Ops. Timers resume from persisted conversation timestamps on startup. Browser Web Speech is available for eligible non-responders with consent. Recheck STOP and takeover before accepting a transcript. Distributed job leases remain a production requirement, and host suspension can delay timers.
 
-The ops console reads an authorized filtered queue, masked chat, timeline and defined metrics. Takeover and handback are transactional, audited state changes. Operator mutations go through the same validation and TMS gateway. Metrics derive from distinct events and verified outcomes with documented denominators. Retain provenance without exposing message bodies or secrets in telemetry.
+The ops console reads an authorized filtered queue, masked chat, timeline and defined metrics. Takeover and handback are audited state changes. Operators can send filtered simulator replies and verify externally corrected TMS state. Metrics derive from distinct events and observed outcomes with documented denominators. Retain provenance without exposing message bodies or secrets in telemetry.
 
 ## Failure boundaries
 
