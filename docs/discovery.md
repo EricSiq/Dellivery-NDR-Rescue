@@ -46,11 +46,11 @@ Dellivery ships for ~2,000 D2C brands (pilot cohort: Wakefit, Plum, boAt, Sugar 
 ## 4. Scope vs. Non-Scope (5-Day Pilot)
 
 ### In Scope (Delivering Friday)
-* **Resilient TMS Integration:** Paginated polling (50/page) to compensate for dropped webhooks, 25 RPM priority rate-limiter, exponential backoff, `Idempotency-Key` headers, and **Read-Before-Retry** reconciliation for dropped write responses.
+* **Resilient TMS Integration:** On-demand **Sync NDRs** at 50 records per page and targeted eval/demo fetches. An optional 60-second poller is off by default. Budget 25 RPM and reconcile timeouts or 5xx before same-key retries.
 * **Multilingual WhatsApp-Style AI Agent:** Reason-code-specific openings; native English, Hinglish, Hindi (Devanagari), and Tamil script replies; structured extraction for `reattempt` (today to +3 days, **no Sundays**, `morning`/`afternoon`/`evening`), `address_update` (house no., landmark, and **TMS pincode serviceability check**), `prepaid` switch (TMS sends payment link), and `rto` confirmation.
 * **Edge-Case & Safety Guardrails:** Mandatory customer confirmation before TMS write-back; pre-LLM PII tokenization vault (zero phone/address exposure in third-party AI logs); immediate `STOP` opt-out calling TMS opt-out endpoint; zero refund/discount/free-delivery promises; polite de-escalation on abuse (no TMS write-back); off-topic redirection; one reminder on non-reply then ops handoff.
 * **Live Ops Console & Eval Harness:** Filterable queue, full chat + per-shipment audit timeline, 1-click human takeover, per-brand tone/policy config, live ROI/cost-per-rescue tracker, and automated evaluation across all 300 gold conversations.
-* **Bonus Capabilities:** Live pincode serviceability check (TMS endpoint + India Post fallback), native Hindi & Tamil script support, and outbound vernacular voice call fallback for non-responders.
+* **Delivery milestones:** Day 2 includes TMS pincode serviceability and native Devanagari Hindi and Tamil in M3. Day 4 adds a browser-callable voice fallback for eligible non-responders.
 
 ### Explicit Non-Scope (Deferred to Phase 2)
 * Direct payment gateway processing or refund issuance (TMS owns payment link dispatch).
@@ -65,7 +65,7 @@ Dellivery ships for ~2,000 D2C brands (pilot cohort: Wakefit, Plum, boAt, Sugar 
 | Risk | Impact | Mitigation |
 | :--- | :--- | :--- |
 | **TMS drops HTTP response after executing a write** | Naive retry double-books courier (courier penalty) | Deterministic `Idempotency-Key` + **Read-Before-Retry** (`GET` shipment state before retrying any 5xx/timeout write). |
-| **Invalid or unserviceable pincode written to TMS** | TMS rejects address update; delivery fails again | Validate 6-digit format + call TMS pincode endpoint (and India Post sanity check) *in-chat* before confirmation. |
+| **Invalid or unserviceable pincode written to TMS** | Address rejected or delivery fails again | Require six digits and both TMS flags. For omitted city, use shipment `address.city` and confirm it before write-back. |
 | **LLM promises discount/refund or leaks PII** | Brand bills Dellivery (historical incident); Legal breach | Pre-LLM deterministic PII vault (`<PHONE_1>`, `<ADDR_1>`) + post-LLM promise-guardrail blocking discount/refund phrasing. |
 | **Sunday or >3-day slot booked by mistake** | Invalid courier dispatch; wrong reschedule | Deterministic date validator enforcing `today <= date <= today + 3 days` and auto-skipping Sundays before confirmation. |
 | **Background polling exhausts 30 RPM TMS quota** | Live customer write-backs & eval hooks stall | Dual-lane token bucket capped at 25 RPM where live writes (`HIGH`) strictly preempt background polling (`LOW`). |

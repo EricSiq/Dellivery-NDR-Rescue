@@ -4,7 +4,7 @@ Research snapshot. Check current documentation, pricing, availability, terms and
 
 ## Project contract and boundaries
 
-Read [discovery](discovery.md) and [system architecture](system_architecture.md) first. The supplied challenge requires `POST /api/eval/conversations` with `awb` and `tms_api_key`, returning `conversation_id` and a `messages` array of objects with `text`. `POST /api/eval/conversations/{id}/messages` accepts `text` and returns `messages` after any write-back finishes. Enable the hooks via a deployment flag. Treat exact error handling and authentication as implementation decisions without altering the required success contract.
+Read [discovery](discovery.md) and [architecture](system_architecture.md) first. With `ENABLE_EVAL_HOOKS=true`, `POST /api/eval/conversations` accepts `awb` and `tms_api_key` and returns `conversation_id` and `messages` containing `text`. `POST /api/eval/conversations/{id}/messages` accepts `text` and returns `messages` after write-back. Both accept the exact grader requests without app authentication.
 
 ## Mock TMS API
 
@@ -14,14 +14,20 @@ Verified against the sandbox's public reference on 24 December 2026. Obtain a te
 | --- | --- | --- |
 | List or find NDRs | `GET /v1/ndr` | `status=open\|closed`, `page`, `per_page=50`, or filter by `awb`. Follow `next_page` until null. |
 | Read shipment | `GET /v1/shipments/{awb}` | Shipment, status and timeline. Verify which fields prove each action applied. |
-| Reattempt | `POST /v1/shipments/{awb}/reattempt` | `date` as YYYY-MM-DD, `slot` as morning, afternoon or evening, and `note`. The date window uses IST. |
-| Address | `POST /v1/shipments/{awb}/address` | `line1`, `landmark`, `city`, `pincode`. |
+| Reattempt | `POST /v1/shipments/{awb}/reattempt` | `date` as YYYY-MM-DD, `slot` as morning, afternoon or evening, and fixed `note` of `Customer confirmed reattempt`. Date window uses IST. |
+| Address | `POST /v1/shipments/{awb}/address` | `line1`, `landmark`, `city`, `pincode`. Use explicit city or shipment `address.city`, and confirm it. Ask if unavailable or known to conflict. |
 | Prepaid | `POST /v1/shipments/{awb}/payment-mode` | `mode` set to `prepaid`. |
-| Return | `POST /v1/shipments/{awb}/rto` | `reason`. |
+| Return | `POST /v1/shipments/{awb}/rto` | Fixed `reason` of `Customer confirmed return` after confirmation. |
 | Opt-out | `POST /v1/shipments/{awb}/opt-out` | Empty JSON object. Verify the effect and its scope. |
-| Courier serviceability | `GET /v1/pincodes/{pincode}` | Verify response fields and handling of unknown pincodes. |
+| Courier serviceability | `GET /v1/pincodes/{pincode}` | Check `valid` and `serviceable` even on HTTP 200. |
 | Webhook registration | `POST /v1/webhooks` | `url`. The documented event is `ndr.created`. Verify delivery and authentication before use. |
 | Create test NDR | `POST /v1/sandbox/ndr` | `reason_code`, `language`, `customer_name`. Use synthetic values. |
+
+### Live sandbox observations
+
+- The feed returned `data` with 50 rows, `page: 1`, `per_page: 50`, `total: 2000`, and `next_page: 2`.
+- Shipment GET showed `next_attempt: null` before the write. Afterward, status was `REATTEMPT_SCHEDULED`, `next_attempt` contained the requested `date` and `slot`, and the timeline gained a `REATTEMPT_SCHEDULED` event. The POST acknowledgment arrived normally, so the probe did not verify deduplication or lost-ACK recovery.
+- Both pincode probes returned HTTP 200. `411021` returned `valid: true` and `serviceable: true`. The malformed `41102` returned both flags false. Neither response contained `city`. A well-formed but unserviceable pincode still needs a live probe.
 
 The supplied pilot pack README states that each sandbox key receives its own seeded copy of 2,000 events with distinct AWB and NDR prefixes and fresh attempt times. Its 300-conversation file contains `conversation_id`, `reason_code`, `language`, `city`, `brand`, `customer_turns` and `gold`. A read-only count found 21 empty customer-turn lists. Those cases represent non-response, according to the pack README. Confirm how source examples map to sandbox shipments before replay; do not assume identifiers match across tenants.
 
@@ -31,7 +37,7 @@ The supplied pilot pack README states that each sandbox key receives its own see
 2. Ingestion to orchestrator: persist shipment and NDR identifiers, reason and source timestamps. The orchestrator owns state and validates transitions.
 3. Channel to safety and agent: intercept opt-out, minimize and tokenize PII, classify customer intent into a validated schema. Treat all customer and courier text as untrusted.
 4. Agent to orchestrator: pass a candidate action and entities. Deterministic policy validates language-independent dates, brand permissions and serviceability. Confirm the exact action with the customer before writing.
-5. Orchestrator to TMS gateway: atomically store the confirmed action, audit event and outbox intent. An ambiguous response requires reconciliation; if the TMS cannot prove the outcome, stop and escalate instead of blindly retrying.
+5. Persist one key per outbox operation and attach it to every write. After timeout or 5xx, read shipment state. Mark a matching effect `SUCCEEDED_RECONCILED`. Retry an absent effect with the identical key and payload, up to four POST attempts total.
 6. Gateway to console: record attempted and verified outcomes with timestamps and correlation IDs. Human takeover must prevent concurrent automated actions. The eval endpoint waits for a verified result or returns an appropriate failure.
 
 ## Core implementation references

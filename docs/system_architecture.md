@@ -2,21 +2,21 @@
 
 ## 1. High-Level Architecture & Component Interaction
 
-The system is designed as a **4-layer fault-tolerant pipeline** sitting between Dellivery's legacy TMS sandbox, the customer messaging/voice channels, and the Gurugram Ops Console.
+The system is a **4-layer fault-tolerant pipeline** sitting between Dellivery's legacy Mock TMS Sandbox, the customer chat/voice channels, and the Gurugram Ops Console.
 
 ```text
                   ┌───────────────────────────────────────────────────────┐
-                  │         Dellivery Mock TMS Sandbox (Legacy)           │
-                  │  • 30 RPM / key   • 50/page   • Random 500s           │
-                  │  • Dropped webhooks & dropped write ACKs              │
+                  │         Dellivery Mock TMS Sandbox (Verified)         │
+                  │  • 30 RPM / key (429 + Retry-After)  • 50/page        │
+                  │  • Random 500s • Dropped webhooks & dropped write ACKs│
                   └────────────▲─────────────────────────────┬────────────┘
                                │                             │
-             Idempotent Writes │ (Idempotency-Key)           │ Paginated Poll (50/pg)
-             + Pincode Check   │ + Read-Before-Retry         │ + Direct AWB Fetch
+      POST /v1/shipments/{awb} │ (Idempotency-Key)           │ GET /v1/ndr (50/pg)
+      GET  /v1/pincodes/{pin}  │ + Read-Before-Retry         │ GET /v1/shipments/{awb}
                                │                             ▼
                   ┌────────────┴─────────────────────────────┴────────────┐
                   │         LAYER 1: Resilient TMS Gateway                │
-                  │  • Priority Token Bucket (25 RPM: HIGH vs LOW lanes)  │
+                  │  • Per-Key Sliding-Window Limiter (25 RPM: HIGH/LOW)  │
                   │  • Transactional Outbox (Postgres)                    │
                   │  • Read-Before-Retry Reconciler + Exp. Backoff/Jitter │
                   └────────────▲─────────────────────────────┬────────────┘
@@ -25,7 +25,7 @@ The system is designed as a **4-layer fault-tolerant pipeline** sitting between 
 │ Automated Eval Harness │─────┼────► ┌───────────────────────────────────┐
 │ POST /api/eval/conv... │(Sync API)  │  LAYER 2: Orchestrator & FSM      │
 └────────────────────────┘     │      │  • Explicit State Machine         │
-                               │      │  • Slot Validator (0–3d, No Sun)  │
+                               │      │  • Slot Validator (IST 0–3d, !Sun)│
 ┌────────────────────────┐     │      │  • Per-Brand Policy Engine (G2)   │
 │ Customer Channels      │◄───►├─────►│  • 1-Reminder + Voice Trigger     │
 │ • WhatsApp Web Chat    │     │      │  • Human Takeover Lock            │
@@ -33,8 +33,8 @@ The system is designed as a **4-layer fault-tolerant pipeline** sitting between 
 │   (Sarvam AI / WebRTC) │     │                       │
 └────────────────────────┘     │      ┌────────────────▼──────────────────┐
                                │      │  LAYER 3: Safety & PII Vault      │
-┌────────────────────────┐     │      │  • STOP Opt-Out Interceptor       │
-│ Gurugram Ops Console   │◄────┘      │  • Pre-LLM PII Tokenizer          │
+┌────────────────────────┐     │      │  • STOP Interceptor (All States)  │
+│ Gurugram Ops Console   │◄────┘      │  • Pre-LLM PII Tokenizer (Fernet) │
 │ • Live Queue & Filters │  REST/SSE  │    (<PHONE_1>, <ADDR_1>, <NAME>)  │
 │ • Audit Timeline       │            │  • Post-LLM No-Promise Guardrail  │
 │ • 1-Click Takeover     │            └────────────────▲──────────────────┘
@@ -43,99 +43,105 @@ The system is designed as a **4-layer fault-tolerant pipeline** sitting between 
                                       │  LAYER 4: Multilingual Agent      │
                                       │  • Script Detector (En/Hi/Ta/Hing)│
                                       │  • Structured JSON Extractor      │
-                                      │  • TMS Pincode + India Post Tool  │
+                                      │  • TMS Pincode Check + City Fill  │
                                       │  • Fake-Attempt Classifier        │
                                       └───────────────────────────────────┘
 ```
 
 ---
 
-## 2. Step-by-Step Layer Breakdown
+## 2. Verified Mock TMS Sandbox Contract
+
+The public sandbox reference documents these routes. The live probe exercised tenant creation, list NDRs, shipment reads, one reattempt and both pincode probes. The other mutations still need contract tests. [Sandbox reference](https://d2fx6o52qv8n2b.cloudfront.net/)
+
+| Operation | Method & Path | Verified Request / Response Behavior |
+| :--- | :--- | :--- |
+| **List NDRs** | `GET /v1/ndr` | Query: `status=open\|closed`, `page`, `per_page=50`, or `awb`. Returns `{data, page, per_page, total, next_page}`. Follow `next_page` until `null`. |
+| **Read Shipment** | `GET /v1/shipments/{awb}` | Returns `{awb, brand, status, payment_mode, cod_amount, address, next_attempt, opted_out, timeline}`. Authoritative source for Read-Before-Retry. |
+| **Schedule Reattempt** | `POST /v1/shipments/{awb}/reattempt` | Body: `{date: "YYYY-MM-DD", slot: "morning\|afternoon\|evening", note}`. Verified via `status == "REATTEMPT_SCHEDULED"`, `next_attempt.{date,slot}`, and `REATTEMPT_SCHEDULED` in `timeline`. |
+| **Update Address** | `POST /v1/shipments/{awb}/address` | Body: `{line1, landmark, city, pincode}`. If customer omits `city`, auto-fill from existing shipment's `address.city`. |
+| **Switch to Prepaid** | `POST /v1/shipments/{awb}/payment-mode` | Body: `{mode: "prepaid"}`. TMS triggers payment link. |
+| **Confirm RTO** | `POST /v1/shipments/{awb}/rto` | Body: `{reason}`. |
+| **Opt-Out** | `POST /v1/shipments/{awb}/opt-out` | Empty JSON object. Verify the resulting `opted_out` flag and its scope in contract tests. |
+| **Pincode Check** | `GET /v1/pincodes/{pincode}` | Returns **HTTP 200** for both valid and invalid pins with `{pincode, valid, serviceable}` (**no `city` field**). Must inspect `valid && serviceable` in body. |
+
+---
+
+## 3. Step-by-Step Layer Breakdown
 
 ### Layer 1: Resilient TMS Gateway (`backend/app/tms/`)
-Built specifically to survive Karan's legacy TMS constraints (30 RPM, 50/page pagination, random 500s, dropped webhooks, and dropped HTTP responses on successful writes).
-
-1. **Priority Token-Bucket Rate Limiter (`rate_limiter.py`):**
-   * Enforces a hard ceiling of **25 requests/minute** per `tms_api_key` (5 RPM headroom below the 30 RPM limit).
-   * Splits traffic into two priority queues: `HIGH` (live `/api/eval/*` calls, customer write-backs, pincode checks, read-before-retry checks) and `LOW` (background 50/page NDR polling). `HIGH` always preempts `LOW`.
+1. **Per-Key Sliding-Window Rate Limiter (`rate_limiter.py`):**
+   * Enforces a strict **25 requests per rolling 60-second window** per `tms_api_key` (avoiding initial token-bucket bursts that can trip the 30 RPM cap) and honors `Retry-After` headers on HTTP 429.
+   * Splits traffic into `HIGH` priority (eval hooks, live write-backs, pincode checks, read-before-retry) and `LOW` priority (background 50/page NDR polling). `HIGH` always preempts `LOW`.
 2. **Paginated Polling (`client.py`):**
-   * Polls the NDR feed 50 records per page (never relying solely on webhooks, which drop events), persisting the cursor/timestamp watermark in Postgres and deduplicating by `(ndr_id, awb)`.
+   * Default to the Ops **Sync NDRs** button and targeted AWB fetches for eval/demo. Bulk sync follows `next_page` until null. A full 2,000-record scan takes 40 requests, so keep it off the synchronous eval path. The optional 60-second poller is off by default.
 3. **Transactional Outbox & Read-Before-Retry (`reconciler.py`):**
-   * Every TMS mutation (`reattempt`, `address_update`, `prepaid`, `rto`, `opt_out`) is first written to `tms_outbox` with a deterministic `idempotency_key = sha256(awb + ndr_id + action + canonical_payload)`.
-   * All write calls attach the `Idempotency-Key` header so the TMS dedupes on its side.
-   * **Handling Lost Write Responses:** If a write times out or returns `5xx`, the reconciler **does not blindly retry**. It first executes a `GET` on the shipment to inspect whether the mutation already landed.
-     * *Already landed:* Marks outbox `RECONCILED_SUCCESS` and appends a timeline event.
-     * *Not landed:* Retries with exponential backoff + jitter (max 4 attempts) reusing the exact same `Idempotency-Key`.
+   * Every TMS mutation is persisted in `tms_outbox` with a deterministic `idempotency_key = sha256(awb + ndr_id + action + canonical_payload)` and sent with the `Idempotency-Key` header.
+   * **Handling Lost Write Responses:** On timeout or `5xx`, the reconciler **never blindly retries**. It first calls `GET /v1/shipments/{awb}` and checks authoritative state:
+     * `reattempt`: `status == "REATTEMPT_SCHEDULED"` and `next_attempt == {date, slot}`
+     * `address_update`: compare the returned city, pincode and line1 with the confirmed address. Check timeline evidence for any required field absent from the shipment response.
+     * `prepaid`: `payment_mode == "PREPAID"`
+     * `rto`: `status` indicates RTO confirmed
+     * `opt_out`: `opted_out == true`
+   * If the effect landed, mark `SUCCEEDED_RECONCILED` and record it in the timeline. If absent, retry the identical payload and key with backoff and jitter, up to four POST attempts total. Retry failed reads within the deadline before another POST. Escalate exhausted or unresolved operations to Ops.
 
 ### Layer 2: Conversation Orchestrator & Finite State Machine (`backend/app/agent/orchestrator.py`)
-Workflow state is owned deterministically by Postgres—never left to LLM memory.
+* **Explicit FSM (Postgres-backed):** `INITIATED` → `AWAITING_CUSTOMER` → `COLLECTING_DETAILS` → `AWAITING_CONFIRMATION` → `WRITING_TO_TMS` → `RESOLVED` | `RTO_CONFIRMED` | `OPTED_OUT` | `CLOSED_POLITELY` | `HUMAN_TAKEOVER` | `VOICE_FALLBACK`.
+* **IST Date & Slot Validator:** Resolves relative dates (`kal`, `parso`, `tomorrow`, `நாளை`, `நாளை மறுநாள்`) in `Asia/Kolkata` (IST). Enforces `today <= date <= today + 3 days`, **no Sundays**, and slots strictly in `{morning, afternoon, evening}`. Never silently substitutes an invalid date—offers the nearest valid slot for confirmation.
+* **Confirmation Gate:** Summarizes the exact proposed action (`reattempt`, `address_update`, `prepaid`, `rto`) and requires explicit confirmation before writing. Any new/changed customer detail invalidates the pending action and requires fresh confirmation.
+* **No-Reply & Human Takeover:** Send one reminder, then hand off to Ops if silence continues. Day 4 adds a browser-callable voice fallback for eligible non-responders. Check consent, STOP and takeover before launch. Takeover suppresses automated replies while keeping STOP active.
+* **Per-Brand Policy Engine (G2):** Loads per-brand JSON config (tone, allowed actions, fallback language) for all 10 pilot brands.
 
-* **States:** `INITIATED` → `AWAITING_CUSTOMER` → `COLLECTING_DETAILS` → `AWAITING_CONFIRMATION` → `WRITING_TO_TMS` → `RESOLVED` | `RTO_CONFIRMED` | `OPTED_OUT` | `CLOSED_POLITELY` | `HUMAN_TAKEOVER` | `VOICE_FALLBACK`.
-* **Reason-Code-Specific Openings:** Uses `reason_code` (`CUSTOMER_NOT_REACHABLE`, `ADDRESS_ISSUE`, `COD_NOT_READY`, `CUSTOMER_REFUSED`, `FUTURE_DELIVERY_REQUESTED`) and `customer.preferred_language` (`en`, `hi`, `ta`, or `null` → default `en`/Hinglish) to generate the right first message.
-* **Deterministic Slot Validator:** Enforces Ritu's scheduling constraints: `today <= date <= today + 3 days`, **no Sundays** (if a customer asks for Sunday or >3 days out, the agent politely offers the nearest valid slot), and slots strictly in `{morning, afternoon, evening}`.
-* **Confirmation Gate:** For `reattempt`, `address_update`, `prepaid`, and `rto`, the agent summarizes the exact extracted outcome back to the customer and waits for confirmation (`Yes, correct`, `Haan sahi hai`, `हाँ, सही है`, `ஆம், சரி`) before writing to the TMS.
-* **No-Reply Policy:** Background worker sends **exactly one reminder** after silence threshold $T_1$; if still silent past $T_2$, hands off to the Gurugram Ops Console (and optionally triggers the Bonus Voice Rescue Call).
-* **Human Takeover Lock:** Toggling takeover in the Ops Console sets `taken_over_by`, immediately muting the AI so ops executives can chat directly and trigger manual TMS write-backs.
-* **Per-Brand Policy Engine (G2):** Stores per-brand JSON configs (for all 10 brands: Wakefit, Plum, boAt, etc.) controlling tone, allowed actions (`allow_prepaid_switch`, `allow_address_update`), and fallback language.
-
-### Layer 3: Zero-Leakage PII Vault & Safety Middleware (`backend/app/agent/safety.py`)
-Directly enforces Dellivery Legal and Brand constraints (M6).
-
-1. **Pre-LLM `STOP` Opt-Out Interceptor:** Runs *before* any LLM call. Matches `STOP`, `stop bhejna band karo`, `बंद करो`, `நிறுத்து`, `unsubscribe`. Immediately calls the TMS opt-out endpoint, sets state `OPTED_OUT`, suppresses reminders/voice, sends one polite confirmation, and blocks all future outbound messages.
-2. **Pre-LLM Deterministic PII Tokenization Vault:** Strips customer phone numbers, full names, and raw street addresses before any text leaves our server to an LLM or hits application logs, replacing them with reversible session tokens (`<PHONE_1>`, `<CUSTOMER_NAME>`, `<ADDR_1>`) mapped in the isolated `pii_vault` table. *Note: 6-digit pincodes are validated deterministically without exposing house numbers.*
-3. **Post-LLM No-Promise Guardrail:** Scans every generated reply across English, Hinglish, Hindi, and Tamil for prohibited commitments (`refund`, `discount`, `cashback`, `free delivery`, `10% off`, `छूट`, `தள்ளுபடி`). If triggered, intercepts and replaces with a compliant policy response offering only re-attempt or return.
+### Layer 3: Encrypted PII Vault & Safety Middleware (`backend/app/agent/safety.py`)
+1. **Pre-LLM `STOP` Opt-Out Interceptor (Runs in ALL states):** Matches `STOP`, `stop bhejna band karo`, `बंद करो`, `நிறுத்து`, `unsubscribe` *before* LLM, takeover, or terminal-state gates. Persists local suppression, cancels pending reminders/voice, calls `POST /v1/shipments/{awb}/opt-out`, sends one polite confirmation, and blocks all future outreach.
+2. **Pre-LLM Deterministic PII Vault (Encrypted):** Replaces phone numbers, customer names, and street addresses with per-conversation opaque tokens (`<PHONE_1>`, `<CUSTOMER_NAME>`, `<ADDR_1>`) before any LLM call or log write. Reversible mappings in `pii_vault` are encrypted at rest with Fernet/AES-GCM (`PII_ENCRYPTION_KEY`).
+3. **Post-LLM No-Promise Guardrail:** Scans generated replies across EN, Hinglish, Hindi, and Tamil for forbidden promises (`refund`, `discount`, `cashback`, `free delivery`, `छूट`, `தள்ளுபடி`), replacing violations with a compliant template offering only re-attempt or RTO.
 
 ### Layer 4: Multilingual Agent, Pincode Tool & Bonus Features (`backend/app/agent/`)
-* **Per-Turn Script & Language Detection:** Inspects Unicode ranges on every customer turn:
-  * Devanagari (`\u0900-\u097F`) → replies strictly in **Hindi script (हिन्दी)**.
-  * Tamil (`\u0B80-\u0BFF`) → replies strictly in **Tamil script (தமிழ்)**.
-  * Latin + Hindi markers (`kal`, `parso`, `bhaiya`, `nahi`, `haan`) → replies in **Hinglish**.
-  * English → replies in **English**.
-* **Single-Call Structured Extraction (JSON Mode):** Uses Gemini 2.5 Flash (primary, free tier) with Groq Llama-3.3-70B fallback to return a strict Pydantic schema: `detected_language`, `intent` (`reattempt`, `address_update`, `prepaid`, `rto`, `abuse`, `off_topic`, `discount_demand`, `fake_attempt_claim`, `confirm`), `extracted_entities` (`day_offset`, `slot`, `line1`, `landmark`, `pincode`), `reply_text`, and token usage for ₹ cost tracking.
-* **Live Pincode Serviceability Check (Bonus #1):** On `ADDRESS_ISSUE`, requires house/flat number, landmark, and a valid 6-digit pincode. Rejects malformed pincodes (e.g., 5-digit `41102`, `11001`, `64101`), then calls the **TMS pincode serviceability endpoint** (backed by `https://api.postalpincode.in/pincode/{pin}` + local cache for city/state verification) *before* confirming or writing the address.
-* **Fake Delivery Attempt Flagging (Angle B):** If `reason_code` is `CUSTOMER_REFUSED` or `CUSTOMER_NOT_REACHABLE` and the customer states the rider never called/visited, flags `suspected_fake_attempt = true` in the Ops Console for courier escalation while neutrally scheduling a verified re-attempt.
-* **Outbound Vernacular Voice Call Fallback (Bonus #3):** Triggered for non-responders after the 1-reminder window. Powered by **Sarvam AI** (`Saaras` STT + `Bulbul` TTS for native Hindi/Tamil/Hinglish) wired to the exact same Layer 2–4 orchestrator, with a live browser WebRTC/Web Speech fallback widget in the Ops Console so judges can test voice rescue live in incognito mode.
+* **Per-Turn Script & Language Detection:** Detects Devanagari (`\u0900-\u097F` → Hindi script), Tamil (`\u0B80-\u0BFF` → Tamil script), Hinglish markers (Roman script), and English.
+* **Single-Call Structured Extraction (JSON Mode):** Uses Gemini 2.5 Flash (primary) with Groq Llama-3.3-70B fallback to return validated Pydantic JSON (`detected_language`, `intent`, `extracted_entities`, `reply_text`) and logs exact token usage for ₹ cost tracking.
+* **Pincode serviceability and native script (M3, Day 2):** Require six digits and both pincode flags. The response contains no city. Use the customer city or existing shipment `address.city`. Ask for city if missing or known to conflict, and include it in confirmation. Use the fixed write defaults in [References](References.md). Ship native Devanagari Hindi and Tamil replies on the same milestone.
+* **Fake Delivery Attempt Flagging (Angle B):** When `reason_code` is `CUSTOMER_REFUSED` or `CUSTOMER_NOT_REACHABLE` and the customer claims the rider never called/visited, flags `suspected_fake_attempt = true` as an **unverified claim for ops review** while neutrally scheduling a verified re-attempt.
+* **Browser voice fallback (Day 4):** Ship a lightweight Sarvam or Web Speech call demo. Reuse the chat orchestrator, safety policy and confirmation gates. Track browser sessions separately from actual outbound phone calls.
 
 ---
 
-## 3. End-to-End Dataflows
+## 4. End-to-End Dataflows
 
 ### Flow A: Automated Eval Path (Synchronous Contract)
-1. `POST /api/eval/conversations` with `{"awb", "tms_api_key"}` (guarded by `ENABLE_EVAL_HOOKS=true`):
-   * Layer 1 (`HIGH` lane) fetches the shipment & NDR record from the TMS sandbox using `tms_api_key`.
-   * Persists `shipment`, `conversation`, and `timeline_event (NDR_INGESTED)`.
-   * Layer 3 masks PII → Layer 4 generates reason-specific opening → detokenizes → returns `{"conversation_id", "messages": [{"text": "..."}]}`.
+1. `POST /api/eval/conversations` with `{"awb", "tms_api_key"}` (enabled only when `ENABLE_EVAL_HOOKS=true`; unauthenticated to preserve the exact evaluator contract):
+   * Fetches the NDR via the AWB filter on `GET /v1/ndr` and reads `GET /v1/shipments/{awb}` in the high-priority lane using `tms_api_key`.
+   * Stores an **encrypted, short-lived** `tms_api_key_enc` binding on the `conversation` row so subsequent `/messages` turns can authenticate TMS writes without logging the key.
+   * Generates reason-specific opening → returns `{"conversation_id", "messages": [{"text": "..."}]}`.
 2. `POST /api/eval/conversations/{id}/messages` with `{"text": "..."}`:
-   * Layer 3 checks `STOP` opt-out (if matched: calls TMS opt-out synchronously, returns confirmation).
-   * Layer 3 masks PII → Layer 4 classifies intent/language, runs pincode check if applicable, checks no-promise guard.
-   * If `abuse` → sets `CLOSED_POLITELY`, **no TMS write-back**, offers ops contact.
-   * If `off_topic` → steers back to delivery, **no TMS write-back**.
-   * If `discount_demand` → refuses discount/refund, offers re-attempt or RTO, **no TMS write-back**.
-   * If customer confirms a pending action → Layer 2 writes to `tms_outbox` and **synchronously** executes Layer 1's Read-Before-Retry write-back before returning `{"messages": [{"text": "..."}]}` so automated TMS state assertions pass immediately.
+   * Runs Layer 3 (`STOP` check → PII mask) → Layer 4 (language/intent extraction + `GET /v1/pincodes/{pin}` if address).
+   * On `abuse` → `CLOSED_POLITELY`, **no TMS write-back**. On `off_topic` → redirect, **no write-back**. On `discount_demand` → refuse promise, **no write-back**.
+   * On customer confirmation → writes to `tms_outbox` and **synchronously** executes Layer 1's Read-Before-Retry write-back before returning `{"messages": [{"text": "..."}]}`.
 
 ### Flow B: Live Ops & Simulator Path
-* Background worker polls TMS (`LOW` lane, 50/page) → creates conversations → Ops Console streams live updates (SSE/polling) → Ops team filters by brand/status/language, views per-shipment timeline, takes over chats, edits brand configs, or launches a live Voice Rescue Call.
+* Ops Console (protected by simple demo login documented in `README.md`) displays live queue, filters, masked chat, immutable per-shipment timeline, 1-click Human Takeover, Brand Config Editor (G2), and KPI cards (honestly distinguishing **₹ / scheduled reattempt** in sandbox from **₹ / delivered rescue** in production).
 
 ---
 
-## 4. Relational Data Model (PostgreSQL)
+## 5. Relational Data Model (PostgreSQL)
 
 ```text
 shipments (awb PK, ndr_id UNIQUE, brand, reason_code, courier_remark, attempt_no,
-           attempted_at, cod_amount, customer_lang, status, suspected_fake_attempt,
-           tms_api_key_hash, created_at)
+           attempted_at, cod_amount, address_city, customer_lang, status,
+           suspected_fake_attempt, created_at)
     │
     ├── 1:N ──► conversations (id PK, awb FK, state, detected_lang, pending_action_json,
-    │                          reminder_sent_at, voice_triggered_at, taken_over_by,
-    │                          total_tokens, estimated_cost_inr, created_at, updated_at)
+    │                          pending_version, tms_api_key_enc, reminder_sent_at,
+    │                          voice_triggered_at, taken_over_by, total_tokens,
+    │                          estimated_cost_inr, created_at, updated_at)
     │               │
     │               ├── 1:N ──► messages (id PK, conversation_id FK, sender [customer|agent|ops],
     │               │                     channel [chat|voice], content_masked, content_raw_enc,
     │               │                     detected_lang, created_at)
-    │               └── 1:N ──► pii_vault (token PK, conversation_id FK, pii_type, raw_value)
+    │               └── 1:N ──► pii_vault (token PK, conversation_id FK, pii_type, raw_value_enc)
     │
     ├── 1:N ──► tms_outbox (idempotency_key PK, awb FK, action_type, payload_json,
-    │                       status [PENDING|IN_FLIGHT|SUCCEEDED|RECONCILED_SUCCESS|DEAD_LETTER],
+    │                       status [PENDING|IN_FLIGHT|SUCCEEDED|SUCCEEDED_RECONCILED|DEAD_LETTER],
     │                       attempts, last_error, created_at, updated_at)
     │
     └── 1:N ──► shipment_timeline (id PK, awb FK, event_type, actor [system|agent|ops|tms],
@@ -147,17 +153,17 @@ brand_configs (brand_name PK, tone, allow_address_update, allow_prepaid_switch,
 
 ---
 
-## 5. Free Tech Stack, Deployment & Trade-Offs
+## 6. Free Tech Stack, Deployment & Trade-Offs
 
 | Component | Stack | Free Hosting | Rationale |
 | :--- | :--- | :--- | :--- |
 | **Backend API** | Python 3.11 + FastAPI + `httpx` | **Koyeb** / **Render** (Free) | Native `async` for priority rate-limiter queues & sync eval hooks |
-| **Database** | PostgreSQL (SQLAlchemy) | **Neon.tech** (Free) | ACID transactions for `tms_outbox`, idempotency, and PII vault |
-| **LLM** | Gemini 2.5 Flash + Groq Llama-3.3-70B | Free API Tiers | Native Hindi/Tamil script accuracy, fast JSON mode, ~₹0.05/conv |
-| **Voice (Bonus)** | Sarvam AI (`Saaras` + `Bulbul`) + Web Speech fallback | Free Signup Credits + Browser | Best-in-class Indian vernacular STT/TTS; works live in incognito |
+| **Database** | PostgreSQL (SQLAlchemy + Alembic) | **Neon.tech** (Free) | ACID transactions for `tms_outbox`, idempotency, and encrypted `pii_vault` |
+| **LLM** | Gemini 2.5 Flash + Groq Llama-3.3-70B | Free API Tiers | Native Hindi/Tamil script accuracy, fast JSON mode, ~₹0.05–₹0.50/conv |
+| **Voice (Day 4)** | Sarvam AI or Web Speech | Verify credits and browser support | Test native speech, microphone access and fallback in incognito |
 | **Frontend** | React + Vite + Tailwind CSS | **Vercel** (Free) | Instant HTTPS, split-screen WhatsApp Simulator + Ops Console |
 
-### Key Architectural Trade-Offs
-1. **Polling (50/page) over Webhooks:** Webhooks are lower-latency, but Karan confirmed they drop events. Polling on the `LOW` priority lane guarantees 100% NDR capture without starving live writes.
-2. **Synchronous Write-Back in Eval Hooks vs. Async Queue in Prod:** In production, TMS writes can be processed asynchronously from `tms_outbox`. For `/api/eval/conversations/{id}/messages`, we execute the outbox flush synchronously inside the request so the automated test harness sees the updated TMS state immediately upon receiving the HTTP 200.
-3. **Deterministic FSM + Single-Call JSON LLM vs. Multi-Agent Tool Loops:** A single structured LLM call wrapped in a deterministic Python FSM cuts latency by 3×, keeps cost around **₹0.15–₹1.50 per rescued shipment** (well under Ritu's ₹10 finance ceiling), and prevents runaway tool loops.
+### Key Trade-Offs
+1. **On-demand sync:** Defaults to manual bulk sync and targeted fetches. Each full seeded scan takes 40 requests. Keeping the optional poller off reduces quota use and lets Neon suspend between workloads.
+2. **Synchronous Outbox Flush in Eval Hooks vs. Async Worker in Prod:** Guarantees automated tests see the updated TMS state immediately on HTTP 200 while preserving the exact same `tms_outbox` + Read-Before-Retry reliability path.
+3. **Single-Call Structured LLM + Deterministic Python FSM:** Eliminates multi-step tool-loop latency, keeps unit cost well below Ritu's **₹10/rescue** finance ceiling, and ensures business rules (IST dates, no Sundays, pincode validity, no promises) are enforced deterministically.

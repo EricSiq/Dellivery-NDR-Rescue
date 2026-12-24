@@ -12,15 +12,15 @@ No implementation or test results exist yet. The goal is evidence for M1–M6, G
 
 | Layer | Cases and expected evidence |
 | --- | --- |
-| Ingestion | Multi-page, empty page, duplicates, changing order, page insertion, failed page, restart and checkpoint persistence. Compare ingested identifiers with a controlled feed; prove no duplicate conversation and expose any gaps. |
+| Ingestion | Verify manual sync pagination and targeted eval/demo fetches. Assert zero idle polling by default and a 60-second cadence when enabled. Test duplicates, empty pages, pagination shifts, restart and checkpoint recovery. |
 | Limiter and client | Across concurrent workers, track every actual request in rolling windows including retries and reconciliation. Assert priority, bounded wait, 429 and `Retry-After`, timeouts, 500s and pagination. Verify no process-local bypass. |
-| Outbox and writes | Transaction rollback, duplicate action, simultaneous confirmations, worker crash before/after send, lease expiry and stale worker. Simulate a write applied with lost response, delayed read consistency, safe retry and unresolvable ambiguity. Assert exact remote mutation count and timeline outcome; no blind retry. |
+| Outbox and writes | Simulate an applied write with lost ACK. Assert `SUCCEEDED_RECONCILED` without another POST. For an unapplied timeout or 5xx, verify a shipment GET before each retry, identical key and payload and four total POST attempts. Test concurrent confirmations, crashes, failed reads, exhaustion and timeline evidence. |
 | Orchestrator | All allowed transitions and rejection of stale confirmation, concurrent turns, takeover and handback. Test each reason code, required entity, invalid or changed detail, refusal, abuse, off-topic and discount request. Assert no mutation without current confirmation. |
-| Dates and address | Asia/Kolkata midnight, boundary today/+3, Sunday, invalid or ambiguous relative date, no valid alternative, invalid and unknown pincode, serviceability failure and complete address. Assert exact confirmation and never silently substitute. |
+| Dates and address | Test IST rollover, today/+3 and Sunday. Exercise both flags even on HTTP 200. Verify missing city uses shipment `address.city`, ask if missing or known to conflict, and assert the confirmed city reaches the POST. Assert fixed reattempt note and RTO reason. |
 | Safety and PII | Known and free-text names, addresses and phone variants in all supported scripts, malformed token and cross-session substitution, model/exception/log/trace capture, prompt injection, forbidden promises, STOP before model and during queued sends. Assert no raw fixture values in outbound prompts or telemetry and no unauthorized action. This measures a corpus, not universal leakage prevention. |
 | LLM adapter | Strict schema, missing/extra fields, invalid JSON, timeout, quota exhaustion, unsafe reply and fallback model. Validate business rules separately from JSON parsing. Compare language and outcome quality for each enabled provider. |
-| Scheduler and voice | One reminder despite duplicate jobs, silence boundary, STOP or takeover before dispatch, crash/restart and overdue work. If voice is included, test consent, no-answer, provider failure, script output and same action rules. |
-| API and console | Exact eval fields, response shape and synchronous TMS result; flag off; invalid IDs and cross-tenant access. Verify queue filters, chat, event ordering, takeover, accessibility, small screen and metrics against fixtures. |
+| Scheduler and voice | Verify one reminder then Ops handoff. Exercise the Day 4 browser-callable voice fallback, consent, STOP, takeover and provider failure. Verify Day 2 Devanagari Hindi and Tamil replies. |
+| API and console | Send exact grader payloads with no app auth header or cookie. Verify the flag, success shapes and synchronous write-back. Test separate Ops login and cold/warm grader latency. Check queue, timeline, filters, access and metrics. |
 
 ## Dataset evaluation
 

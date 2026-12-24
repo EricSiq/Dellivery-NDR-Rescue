@@ -5,8 +5,8 @@ This plan targets a free hackathon demonstration. Provider plans, regional avail
 ## 1. Select and budget services
 
 1. Verify a free static frontend, API web service and managed PostgreSQL fit the project and account terms. Candidate references are [Vercel Hobby](https://vercel.com/docs/plans/hobby), [Render free services](https://render.com/docs/free) and [Neon plans](https://neon.com/docs/introduction/plans). Confirm permitted use, limits, expected usage and whether a payment method or overage billing applies. Alternative providers require the same review.
-2. Render documents spin-down after 15 minutes without inbound traffic and a wake-up of about one minute. Budget that separately from the synchronous eval deadline. Render also offers free static hosting if the selected frontend plan is unsuitable. Neon documents free scale-to-zero and usage limits. Estimate the 300-conversation evaluation load, including retries and model quotas, and reserve headroom. [Render free services](https://render.com/docs/free) · [Neon plans](https://neon.com/docs/introduction/plans)
-3. Choose a durable scheduler or demonstrate a single process with durable database jobs, leases, restart recovery and visible missed-job handling. A sleeping web service cannot guarantee timely background reminders. If no free always-on worker is available, disclose the limitation and exercise recovery during the walkthrough.
+2. Render documents about one minute to wake after idle spin-down. Measure cold and warm synchronous eval latency against the grader deadline before grading. Compare Koyeb with the same checks if Render misses the deadline, and pre-warm before grading if permitted. Koyeb also supports scale-to-zero. [Render free services](https://render.com/docs/free) · [Koyeb instances](https://www.koyeb.com/docs/reference/instances)
+3. Default to **Sync NDRs** and targeted eval/demo fetches. Leave the optional 60-second poller off to conserve TMS requests and let Neon suspend. Keep reminders durable and recover overdue jobs after wake-up. [Neon plans](https://neon.com/docs/introduction/plans)
 
 ## 2. Prepare build and configuration
 
@@ -18,9 +18,9 @@ This plan targets a free hackathon demonstration. Provider plans, regional avail
 ## 3. Release and verify
 
 1. Deploy the backend, verify health and a sanitized dependency check, then deploy the frontend pointing at the correct HTTPS origin. Verify CORS, authentication and object-level access from a fresh browser session.
-2. Enable eval hooks only for the intended demo, confirm evaluator access without breaking the required payloads, and use an isolated sandbox key. Test both exact routes and synchronous write-back against the mock TMS, including a lost response.
+2. Enable the grader routes solely with `ENABLE_EVAL_HOOKS=true`. Run both exact payloads without app login, cookie or auth header. Verify synchronous write-back with a dropped acknowledgment and a transient write failure. Apply simple demo authentication only to Ops Console routes.
 3. Run a complete synthetic conversation, valid confirmation, TMS verification, timeline, takeover, opt-out and dashboard check. Test a cold start, restart during a pending job, reconnect to Postgres, and restore from a backup or documented reset. Confirm frontend in an incognito window without disclosing secrets.
-4. Record deployment URL, revision, migration version, environment, tested model, test timestamp, known limitations, quota remaining and a safe demo account procedure in the eventual README. Ensure access credentials are shared securely rather than embedded publicly.
+4. Record the deployment URL, revision, test results, limits and disposable Ops demo login in the README once configured. Keep TMS keys, real account credentials and infrastructure secrets in secret storage.
 
 ## 4. Operate and recover
 
