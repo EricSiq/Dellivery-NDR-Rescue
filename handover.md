@@ -27,7 +27,7 @@ The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial
 
 ## Run
 
-GitHub Verify passed on commit `3e84118`, including PostgreSQL, Chrome, Docker and hosted restart smoke. The local 300-case deterministic replay also passed its limited checks after the encrypted transcript change. The latest documentation-only commit can be checked in GitHub Actions.
+GitHub Verify passed on commits `3e84118` and `3712e6f`, including PostgreSQL, Chrome, Docker and hosted restart smoke. The local 300-case deterministic replay also passed its limited checks after the encrypted transcript change. The final live integration evidence is recorded above.
 
 Follow [README.md](README.md) for local synthetic setup, environment variables, demo login and commands. For a hosted instance, use PostgreSQL, HTTPS, one worker and a disposable TMS tenant. Enable the anonymous eval hooks only on the intended sandbox deployment.
 
