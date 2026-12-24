@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Configure pytest's repository root on its import path. The GitHub runner's `pytest` entry point could not import `backend` during collection, although local module invocation worked.
+
 - Use localized opening templates for Hindi, Tamil and Hinglish. Encrypt pending action payloads and recheck the IST date before dispatch.
 - Use browser speech recognition and optional speech synthesis for voice. Browser permission and language availability need live verification.
 
