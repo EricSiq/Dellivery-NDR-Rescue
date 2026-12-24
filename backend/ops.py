@@ -20,6 +20,7 @@ from backend.agent import safe_reply, private_prompt
 from backend.policy import ALL_ACTIONS, PILOT_BRANDS, get_policy
 from backend.metrics import calculate
 from backend.tms import effect_landed
+from backend.clock import source_timestamp
 
 router = APIRouter(prefix="/api/ops")
 security = HTTPBasic()
@@ -266,8 +267,10 @@ async def refresh_outcomes():
     client.background = True
     try:
         with Session() as session:
-            candidates = set(session.scalars(select(Conversation.awb).where(
-                Conversation.tenant_id == tenant, Conversation.state == "RESOLVED")))
+            candidates = set(session.scalars(select(Conversation.awb).join(
+                Outbox, Outbox.conversation_id == Conversation.id).where(
+                Conversation.tenant_id == tenant, Outbox.status.like("SUCCEEDED%"),
+                Outbox.action.in_(["reattempt", "address_update", "prepaid", "rto"]))))
             existing = {r.awb: r.observed_at for r in session.scalars(select(ShipmentObservation).where(
                 ShipmentObservation.tenant_id == tenant))}
             awbs = sorted(candidates, key=lambda awb: (awb in existing, str(existing.get(awb, ""))))[:50]
@@ -377,6 +380,7 @@ async def sync_ndrs():
                         session.add(Conversation(id=str(uuid.uuid4()), awb=row["awb"], ndr_id=row["ndr_id"],
                                                  credential=credential, tenant_id=tenant, brand=row.get("brand", ""),
                                                  state="OPTED_OUT" if row["awb"] in suppressed else "QUEUED",
+                                                 ndr_at=source_timestamp(row.get("attempted_at")),
                                                  suppressed=row["awb"] in suppressed,
                                                  reason_code=row["reason_code"],
                                                  events=[{"type": "ndr_ingested"}]))

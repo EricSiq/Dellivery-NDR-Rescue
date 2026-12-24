@@ -25,7 +25,8 @@ class MockTMS:
                                              "serviceable": valid and pin != "999999"})
         if parts[:2] == ["v1", "ndr"]:
             rows = [{"awb": awb, "ndr_id": row["ndr_id"], "reason_code": row["reason_code"],
-                     "brand": row.get("brand", ""), "customer": row.get("customer", {})}
+                     "brand": row.get("brand", ""), "customer": row.get("customer", {}),
+                     "attempted_at": row.get("attempted_at")}
                     for awb, row in self.shipments.items()]
             awb = request.url.params.get("awb")
             if awb:

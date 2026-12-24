@@ -20,7 +20,7 @@ from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed,
 from backend.llm import extract
 from backend.diagnostics import trace
 from backend.policy import action_allowed, get_policy, opening_tone
-from backend.clock import today_ist
+from backend.clock import source_timestamp, today_ist
 
 router = APIRouter(prefix="/api/eval")
 limiter = RateLimiter()
@@ -249,14 +249,16 @@ async def start(request: StartRequest):
             queued.state = "OPTED_OUT" if suppressed else "AWAITING_CUSTOMER"
             queued.created_at = datetime.now(timezone.utc)
             queued.brand = brand
+            queued.ndr_at = source_timestamp(row.get("attempted_at"))
             if not suppressed:
-                queued.events = [*queued.events, {"type": "opening", "text": opening, "language": language}]
+                queued.events = [*queued.events, audit_event("opening", text=opening, language=language)]
         else:
             session.add(Conversation(id=identifier, awb=request.awb, ndr_id=row["ndr_id"],
                                      credential=encrypted, tenant_id=tenant, suppressed=suppressed,
                                      state="OPTED_OUT" if suppressed else "AWAITING_CUSTOMER",
                                      reason_code=row.get("reason_code", ""), brand=brand,
-                                     events=[] if suppressed else [{"type": "opening", "text": opening, "language": language}]))
+                                     ndr_at=source_timestamp(row.get("attempted_at")),
+                                     events=[] if suppressed else [audit_event("opening", text=opening, language=language)]))
     if not suppressed:
         from backend import reminders
         reminders.schedule(identifier, datetime.now(timezone.utc))

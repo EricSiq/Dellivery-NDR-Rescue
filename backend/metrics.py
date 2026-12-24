@@ -27,13 +27,29 @@ def calculate(session, tenant):
                      if r.action in {"reattempt", "address_update", "prepaid"}
                      and r.status.startswith("SUCCEEDED") and r.conversation_id in awbs}
     delivered = {awb for awb in interventions if observations.get(awb) == "DELIVERED"}
-    confirmed_rto = {awb for awb in resolved if observations.get(awb) == "RTO_CONFIRMED"}
+    observed_scheduled = {awb for awb in scheduled if awb in observations}
+    terminal_scheduled = {awb for awb in observed_scheduled if observations[awb] in {"DELIVERED", "RTO_CONFIRMED"}}
+    delivered_scheduled = {awb for awb in terminal_scheduled if observations[awb] == "DELIVERED"}
+    rto_awbs = {awbs[r.conversation_id] for r in operations if r.action == "rto"
+                and r.status.startswith("SUCCEEDED") and r.conversation_id in awbs}
+    confirmed_rto = {awb for awb in rto_awbs if observations.get(awb) == "RTO_CONFIRMED"}
     elapsed = []
+    contact_minutes = {}
     message_count = 0
     model_cost = 0.0
     unpriced = False
     for row in rows:
         for event in row.events:
+            if event.get("type") == "opening" and event.get("at") and row.ndr_at:
+                try:
+                    contacted_at = aware(datetime.fromisoformat(event["at"]))
+                    minutes = (contacted_at - aware(row.ndr_at)).total_seconds() / 60
+                    if minutes >= 0:
+                        prior = contact_minutes.get(row.awb)
+                        if not prior or contacted_at < prior[0]:
+                            contact_minutes[row.awb] = (contacted_at, minutes)
+                except (ValueError, TypeError):
+                    pass
             if event.get("type") in {"opening", "reminder", "operator_reply", "turn"}:
                 message_count += 1
             usage = event.get("usage") or {}
@@ -49,6 +65,7 @@ def calculate(session, tenant):
                 except (ValueError, TypeError):
                     pass
     settings = get_settings()
+    contact_values = [minutes for _, minutes in contact_minutes.values()]
     total = None
     if not unpriced and settings.chat_message_cost_inr is not None and settings.pilot_fixed_cost_inr is not None:
         total = model_cost + message_count * settings.chat_message_cost_inr + settings.pilot_fixed_cost_inr
@@ -56,11 +73,20 @@ def calculate(session, tenant):
         "contacted": len(contacted), "resolved": len(resolved),
         "opted_out": len({r.awb for r in rows if r.suppressed}), "scheduled": len(scheduled),
         "observed_delivered_rescues": len(delivered), "observed_rto_confirmed": len(confirmed_rto),
+        "scheduled_with_observed_status": len(observed_scheduled),
+        "scheduled_with_terminal_outcome": len(terminal_scheduled),
+        "observed_scheduled_delivery_rate": len(delivered_scheduled) / len(terminal_scheduled) if terminal_scheduled else None,
+        "first_contact_samples": len(contact_minutes),
+        "median_first_contact_minutes": median(contact_values) if contact_values else None,
+        "first_contact_under_2min": sum(value < 2 for value in contact_values),
+        "first_contact_under_30min": sum(value < 30 for value in contact_values),
         "resolved_with_observed_status": sum(awb in observations for awb in resolved),
         "median_resolution_minutes": median(elapsed) if elapsed else None,
         "estimated_model_inr": None if unpriced else model_cost,
         "estimated_total_inr": total,
         "estimated_inr_per_delivered_rescue": total / len(delivered) if total is not None and delivered else None,
-        "scope": "Distinct AWBs in this demo tenant; delivered requires an observed DELIVERED status.",
+        "scope": "Distinct AWBs in this demo tenant. Contact means an opening was generated; delivery requires an observed DELIVERED status.",
+        "sla_basis": "First generated opening minus timezone-aware TMS attempted_at; missing or negative intervals are excluded.",
+        "delivery_rate_basis": "Observed DELIVERED divided by observed DELIVERED or RTO_CONFIRMED among scheduled AWBs; pending outcomes excluded.",
         "cost_basis": "Configured chat and fixed costs plus model estimates; excludes untracked voice costs.",
     }

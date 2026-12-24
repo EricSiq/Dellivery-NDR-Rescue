@@ -12,6 +12,6 @@ def test_additive_demo_schema_upgrade(monkeypatch):
     store.initialize()
     store.initialize()
     schema = inspect(engine)
-    assert "tenant_id" in {c["name"] for c in schema.get_columns("conversations")}
+    assert {"tenant_id", "ndr_at"} <= {c["name"] for c in schema.get_columns("conversations")}
     assert {"attempts", "next_attempt_at"} <= {c["name"] for c in schema.get_columns("tms_outbox")}
     engine.dispose()

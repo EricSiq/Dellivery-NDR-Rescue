@@ -34,6 +34,7 @@ class Conversation(Base):
     suppressed = Column(Boolean, default=False, nullable=False)
     version = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    ndr_at = Column(DateTime(timezone=True), nullable=True)
     reminder_sent = Column(Boolean, default=False, nullable=False)
     suspected_fake_attempt = Column(Boolean, default=False, nullable=False)
     reason_code = Column(String, default="", nullable=False)
@@ -82,6 +83,7 @@ def initialize():
         inspector = inspect(connection)
         for table, column, definition in (
             ("conversations", "tenant_id", "VARCHAR NOT NULL DEFAULT ''"),
+            ("conversations", "ndr_at", "TIMESTAMP WITH TIME ZONE NULL"),
             ("tms_outbox", "attempts", "INTEGER NOT NULL DEFAULT 0"),
             ("tms_outbox", "next_attempt_at", "TIMESTAMP WITH TIME ZONE NULL"),
         ):

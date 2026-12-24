@@ -48,6 +48,13 @@ async def test_local_console_workflow(monkeypatch):
             metrics = (await client.get("/api/ops/metrics")).json()
             assert metrics["scheduled"] == 1
             assert metrics["observed_delivered_rescues"] == 0
+            await client.post(path, json={"text": "STOP"})
+            demo_mock().shipments["DEMO0001"]["status"] = "DELIVERED"
+            await ops.refresh_outcomes()
+            metrics = (await client.get("/api/ops/metrics")).json()
+            assert metrics["observed_delivered_rescues"] == 1
+            assert metrics["observed_scheduled_delivery_rate"] == 1
+            assert metrics["first_contact_samples"] >= 1
             await client.post("/api/ops/demo/fault", json={"fault": "wrong_slot"})
             start = await client.post("/api/ops/simulator/start", json={"awb": "DEMO0006"})
             cid = start.json()["conversation_id"]

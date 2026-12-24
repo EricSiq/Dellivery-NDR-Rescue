@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.config import get_settings
 from backend.metrics import calculate
 from backend.store import Base, Conversation, Outbox, ShipmentObservation
+from backend.clock import source_timestamp
 
 
 def test_delivered_cost_requires_observed_status_and_prices(monkeypatch):
@@ -31,4 +32,25 @@ def test_delivered_cost_requires_observed_status_and_prices(monkeypatch):
         assert result["observed_delivered_rescues"] == 1
         assert result["estimated_inr_per_delivered_rescue"] == 4.0
         assert calculate(session, "other")["contacted"] == 0
+    engine.dispose()
+
+
+def test_contact_sla_uses_aware_source_and_observed_delivery_denominator():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    source = source_timestamp("2026-12-24T10:00:00+05:30")
+    assert source == datetime(2026, 12, 24, 4, 30, tzinfo=timezone.utc)
+    assert source_timestamp("2026-12-24T10:00:00") is None
+    with sessions.begin() as session:
+        session.add(Conversation(id="c", awb="a", ndr_id="n", credential="x", tenant_id="t",
+            ndr_at=source, events=[{"type": "opening", "at": "2026-12-24T04:31:00+00:00"}]))
+        session.add(Outbox(key="k", conversation_id="c", action="reattempt", payload={}, status="SUCCEEDED"))
+        session.add(ShipmentObservation(tenant_id="t", awb="a", status="DELIVERED"))
+    with sessions() as session:
+        result = calculate(session, "t")
+        assert result["first_contact_samples"] == 1
+        assert result["median_first_contact_minutes"] == 1
+        assert result["first_contact_under_2min"] == 1
+        assert result["observed_scheduled_delivery_rate"] == 1
     engine.dispose()
