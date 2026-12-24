@@ -57,6 +57,8 @@ Build the included Dockerfile or run `uv run uvicorn backend.main:app --host 0.0
 
 For a local image smoke, run `docker build -t dellivery-ndr-rescue:local-check .` followed by `uv run python -m evals.container_smoke`. The test starts and removes its own synthetic container.
 
+Run `uv run python -m evals.hosted_smoke` to verify hosted-mode startup and restart persistence against a disposable PostgreSQL container. Docker may need to pull `postgres:16`.
+
 No public deployment URL has been verified. A hosting account, database and provider credentials are needed to complete the public release. See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [decisions](AIdecisions.md) and [handover](handover.md).
 
 An optional [Render Blueprint](render.yaml) is included for an isolated sandbox deployment. The deployment guide covers required secrets and the cold-start probe.

@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Add a disposable PostgreSQL container smoke for hosted-mode startup and restart persistence. Fix Docker command parsing to separate pull progress on stderr from resource IDs on stdout.
+
 - Normalize Devanagari and Tamil decimal pincode digits to ASCII before TMS lookup. Verify the original value came from the customer and keep the resolved address subject to confirmation.
 
 - Release process-local conversation and shipment locks when no caller holds them. Bound active TMS credential windows to 1,024 and reclaim expired windows without evicting active quota history.

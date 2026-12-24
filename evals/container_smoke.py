@@ -16,7 +16,11 @@ from evals.host_probe import probe
 
 
 def docker(*args):
-    return subprocess.check_output(["docker", *args], text=True, stderr=subprocess.STDOUT).strip()
+    result = subprocess.run(["docker", *args], text=True, capture_output=True)
+    if result.returncode:
+        # Arguments can contain ephemeral credentials.
+        raise RuntimeError("Docker command failed: " + args[0])
+    return result.stdout.strip()
 
 
 def run(image):
