@@ -13,6 +13,7 @@ document.getElementById("login").addEventListener("submit", async (event) => {
   try {
     const filter = document.getElementById("queue-state").value;
     const rows = await load("/api/ops/conversations" + (filter ? "?state=" + encodeURIComponent(filter) : ""));
+    document.getElementById("poller").checked = (await load("/api/ops/poller")).enabled;
     document.getElementById("metrics").textContent = JSON.stringify(await load("/api/ops/metrics"), null, 2);
     const queue = document.getElementById("queue");
     queue.replaceChildren();
@@ -51,7 +52,22 @@ document.getElementById("login").addEventListener("submit", async (event) => {
             status.textContent = "Handback complete";
           } catch (error) { status.textContent = error.message; }
         };
-        detail.replaceChildren(pre, takeover, reply, sendReply, handback);
+        const repair = document.createElement("button");
+        repair.textContent = "Correct local synthetic booking";
+        repair.onclick = async () => {
+          try {
+            status.textContent = (await post("/api/ops/conversations/" + row.id + "/repair-demo", {})).state;
+          } catch (error) { status.textContent = error.message; }
+        };
+        const verify = document.createElement("button");
+        verify.textContent = "Verify corrected TMS state";
+        verify.onclick = async () => {
+          try {
+            status.textContent = "Correction verified: " + (await post(
+              "/api/ops/conversations/" + row.id + "/verify-correction", {})).state;
+          } catch (error) { status.textContent = error.message; }
+        };
+        detail.replaceChildren(pre, takeover, reply, sendReply, handback, repair, verify);
       };
       queue.append(button);
     }
@@ -63,6 +79,24 @@ document.getElementById("login").addEventListener("submit", async (event) => {
 
 let conversationId = "";
 let seenOperatorReplies = 0;
+for (const [id, fault] of [["wrong-slot", "wrong_slot"], ["lost-ack", "lost_ack"], ["clear-fault", "none"]]) {
+  document.getElementById(id).onclick = async () => {
+    try {
+      await post("/api/ops/demo/fault", {fault});
+      status.textContent = "Local fault: " + fault;
+    } catch (error) { status.textContent = error.message; }
+  };
+}
+document.getElementById("poller").onchange = async event => {
+  try {
+    const result = await post("/api/ops/poller", {enabled: event.target.checked});
+    event.target.checked = result.enabled;
+    status.textContent = result.enabled ? "60-second polling enabled" : "Polling disabled";
+  } catch (error) {
+    event.target.checked = !event.target.checked;
+    status.textContent = error.message;
+  }
+};
 document.getElementById("recover").onclick = async () => {
   try { status.textContent = JSON.stringify(await post("/api/ops/recover", {})); }
   catch (error) { status.textContent = error.message; }
@@ -70,6 +104,12 @@ document.getElementById("recover").onclick = async () => {
 document.getElementById("reminders").onclick = async () => {
   try { status.textContent = JSON.stringify(await post("/api/ops/check-reminders", {})); }
   catch (error) { status.textContent = error.message; }
+};
+document.getElementById("refresh-outcomes").onclick = async () => {
+  try {
+    const result = await post("/api/ops/refresh-outcomes", {});
+    status.textContent = "Outcome refresh " + result.state + ". Reload metrics after it completes.";
+  } catch (error) { status.textContent = error.message; }
 };
 document.getElementById("load-brands").onclick = async () => {
   try {

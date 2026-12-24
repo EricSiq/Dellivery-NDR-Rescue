@@ -4,19 +4,19 @@ import uuid
 import asyncio
 import httpx
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
-from backend.agent import (CONFIRM_TEMPLATES, is_stop, is_confirmation, private_prompt, restore_entities,
+from backend.agent import (CONFIRM_TEMPLATES, is_stop, is_confirmation, private_prompt, restore_entities, masked_extraction,
                            resolve_address, script_language, validate_slot, REPLIES, POLICY_REPLIES, reply_for)
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, Session
-from backend.tms import RateLimiter, TMSClient, effect_landed, operation_key, reconcile_write
+from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed, operation_key, reconcile_write, retry_after_seconds
 from backend.llm import extract
 from backend.diagnostics import trace
 from backend.policy import action_allowed, get_policy, opening_tone
@@ -56,37 +56,81 @@ def unseal(value: dict) -> dict:
     return json.loads(cipher().decrypt(value["encrypted"].encode()))
 
 
+class WriteSuppressed(Exception):
+    pass
+
+
 async def execute_outbox(session, client, conversation, operation, action, payload):
     item = session.get(Outbox, operation)
     if item.status.startswith("SUCCEEDED"):
         return item.status
+    if item.status in {"DEAD_LETTER", "CANCELLED", "NEEDS_REVIEW"}:
+        raise HTTPException(503, "TMS write requires operator review")
+    due = item.next_attempt_at
+    if due and due.tzinfo is None:
+        due = due.replace(tzinfo=timezone.utc)
+    if due and due > datetime.now(timezone.utc):
+        raise HTTPException(503, "TMS write is waiting for reconciliation")
     item.status = "IN_FLIGHT"
     session.commit()
     def record_attempt():
+        if action != "opt_out":
+            session.refresh(conversation, attribute_names=["suppressed", "state"])
+            if conversation.suppressed or conversation.state == "HUMAN_TAKEOVER":
+                raise WriteSuppressed()
         item.attempts += 1
         session.commit()
     try:
-        if item.attempts:
+        if item.attempts or action == "reattempt":
             shipment = await client.shipment(conversation.awb)
             if effect_landed(shipment, action, payload):
                 item.status = "SUCCEEDED_RECONCILED"
+                item.next_attempt_at = None
                 session.commit()
                 return item.status
+            if action == "reattempt" and (shipment.get("status") == "REATTEMPT_SCHEDULED" or shipment.get("next_attempt")):
+                raise WriteDiscrepancy(action, payload, shipment)
         result = await reconcile_write(client, conversation.awb, action, payload, operation,
                                        record_attempt, item.attempts)
     except RuntimeError:
         item.status = "DEAD_LETTER"
         session.commit()
         raise HTTPException(503, "TMS write requires operator review") from None
+    except WriteDiscrepancy as error:
+        item.status = "NEEDS_REVIEW"
+        session.refresh(conversation)
+        conversation.pending = None
+        if not conversation.suppressed:
+            conversation.state = "HUMAN_TAKEOVER"
+        conversation.events = [*conversation.events, {"type": "write_discrepancy", **error.evidence,
+            "at": datetime.now(timezone.utc).isoformat()}]
+        session.commit()
+        return item.status
+    except asyncio.CancelledError:
+        item.status = "PENDING"
+        item.next_attempt_at = datetime.now(timezone.utc) + timedelta(seconds=30)
+        session.commit()
+        from backend.recovery import schedule
+        schedule(operation)
+        raise
+    except WriteSuppressed:
+        item.status = "PENDING"
+        session.commit()
+        from backend.recovery import schedule
+        schedule(operation)
+        raise HTTPException(409, "Automation stopped") from None
     except httpx.HTTPError as error:
         permanent = isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500 and error.response.status_code != 429
         item.status = "DEAD_LETTER" if permanent else "PENDING"
+        delay = max(30, retry_after_seconds(error.response)) if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429 else 30
+        item.next_attempt_at = None if permanent else datetime.now(timezone.utc) + timedelta(seconds=delay)
         session.commit()
         if not permanent:
             from backend.recovery import schedule
-            schedule(operation)
+            schedule(operation, delay)
         raise HTTPException(503, "TMS outcome pending reconciliation") from None
     item.status = result
+    item.next_attempt_at = None
     session.commit()
     return result
 
@@ -182,6 +226,9 @@ async def start(request: StartRequest):
 
 @router.post("/conversations/{identifier}/messages")
 async def message(identifier: str, request: MessageRequest):
+    enabled()
+    if is_stop(request.text):
+        return await stop_conversation(identifier, request.text)
     async with conversation_locks[identifier]:
         with Session() as session:
             row = session.get(Conversation, identifier)
@@ -190,6 +237,50 @@ async def message(identifier: str, request: MessageRequest):
             scope = (row.tenant_id, row.awb)
         async with shipment_locks[scope]:
             return await process_message(identifier, request)
+
+
+async def stop_conversation(identifier, text):
+    # Persist suppression before waiting for any in-flight turn or TMS request.
+    with Session.begin() as session:
+        row = session.get(Conversation, identifier)
+        if not row:
+            raise HTTPException(404, "Conversation not found")
+        if row.suppressed:
+            return {"messages": []}
+        encrypted_key = row.credential
+        language = next((e["language"] for e in reversed(row.events) if "language" in e), "en")
+        if script_language(text) != "en":
+            language = script_language(text)
+        scope = (row.tenant_id, row.awb)
+        operation = operation_key(row.tenant_id, row.awb, row.ndr_id, "opt_out", {})
+        peers = select(Conversation.id).where(Conversation.tenant_id == row.tenant_id, Conversation.awb == row.awb)
+        session.execute(update(Conversation).where(Conversation.id.in_(peers)).values(
+            suppressed=True, state="OPTED_OUT", pending=None))
+        session.execute(update(Outbox).where(Outbox.conversation_id.in_(peers),
+            Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
+        row.events = [*row.events, {"type": "opt_out_requested", "state": "OPTED_OUT",
+                                    "language": language, "at": datetime.now(timezone.utc).isoformat()}]
+        if not session.get(Outbox, operation):
+            session.add(Outbox(key=operation, conversation_id=identifier, action="opt_out", payload={}))
+    async with conversation_locks[identifier]:
+        async with shipment_locks[scope]:
+            with Session() as session:
+                row = session.get(Conversation, identifier)
+                try:
+                    key = cipher().decrypt(encrypted_key.encode()).decode()
+                except (InvalidToken, ValueError, HTTPException):
+                    item = session.get(Outbox, operation)
+                    item.status = "DEAD_LETTER"
+                    session.commit()
+                    return {"messages": [{"text": REPLIES.get(language, REPLIES["en"])["stop"]}]}
+                client = TMSClient(get_settings().tms_base_url, key, limiter)
+                try:
+                    await execute_outbox(session, client, row, operation, "opt_out", {})
+                except HTTPException:
+                    pass
+                finally:
+                    await client.close()
+    return {"messages": [{"text": REPLIES.get(language, REPLIES["en"])["stop"]}]}
 
 
 async def process_message(identifier: str, request: MessageRequest):
@@ -206,26 +297,7 @@ async def process_message(identifier: str, request: MessageRequest):
         if language == "en" and previous_language == "hinglish":
             language = "hinglish"
         try:
-            if is_stop(request.text):
-                if conversation.suppressed:
-                    return {"messages": []}
-                conversation.suppressed = True
-                conversation.state = "OPTED_OUT"
-                peers = select(Conversation.id).where(Conversation.tenant_id == conversation.tenant_id,
-                                                      Conversation.awb == conversation.awb)
-                session.execute(update(Conversation).where(Conversation.id.in_(peers)).values(
-                    suppressed=True, state="OPTED_OUT", pending=None))
-                session.execute(update(Outbox).where(Outbox.conversation_id.in_(peers),
-                    Outbox.action != "opt_out", Outbox.status == "PENDING").values(status="CANCELLED"))
-                operation = operation_key(key, conversation.awb, conversation.ndr_id, "opt_out", {})
-                session.add(Outbox(key=operation, conversation_id=identifier, action="opt_out", payload={}))
-                session.commit()
-                try:
-                    await execute_outbox(session, client, conversation, operation, "opt_out", {})
-                except HTTPException:
-                    pass
-                reply = REPLIES[previous_language]["stop"] if script_language(request.text) == "en" else reply_for(request.text, "stop")
-            elif conversation.state == "HUMAN_TAKEOVER" and not conversation.suppressed:
+            if conversation.state == "HUMAN_TAKEOVER" and not conversation.suppressed:
                 masked, _ = private_prompt(request.text)
                 conversation.events = [*conversation.events, {"type": "customer_during_takeover",
                     "customer": masked, "at": datetime.now(timezone.utc).isoformat()}]
@@ -250,16 +322,35 @@ async def process_message(identifier: str, request: MessageRequest):
                         session.commit()
                         return {"messages": [{"text": REPLIES[previous_language]["expired"]}]}
                 operation = operation_key(key, conversation.awb, conversation.ndr_id, action, payload)
+                unresolved = session.scalars(select(Outbox.key).join(Conversation,
+                    Outbox.conversation_id == Conversation.id).where(
+                    Conversation.tenant_id == conversation.tenant_id, Conversation.awb == conversation.awb,
+                    Outbox.status.in_(["PENDING", "IN_FLIGHT", "NEEDS_REVIEW"]))).first()
+                if unresolved:
+                    conversation.pending = None
+                    conversation.state = "HUMAN_TAKEOVER"
+                    session.commit()
+                    return {"messages": [{"text": REPLIES[previous_language]["review"]}]}
                 if not session.get(Outbox, operation):
                     session.add(Outbox(key=operation, conversation_id=identifier, action=action, payload=seal(payload)))
                 conversation.state = "WRITING_TO_TMS"
                 session.commit()
-                await execute_outbox(session, client, conversation, operation, action, payload)
+                outcome = await execute_outbox(session, client, conversation, operation, action, payload)
+                session.refresh(conversation)
+                if conversation.suppressed:
+                    return {"messages": []}
                 conversation.pending = None
-                conversation.state = "RESOLVED"
-                reply = REPLIES[previous_language]["recorded"]
+                if outcome == "NEEDS_REVIEW":
+                    conversation.state = "HUMAN_TAKEOVER"
+                    reply = REPLIES[previous_language]["review"]
+                else:
+                    conversation.state = "RESOLVED"
+                    reply = REPLIES[previous_language]["recorded"]
             else:
                 shipment = await client.shipment(conversation.awb)
+                session.refresh(conversation)
+                if conversation.suppressed:
+                    return {"messages": []}
                 address = shipment.get("address") or {}
                 safe, vault = private_prompt(request.text)
                 try:
@@ -268,7 +359,7 @@ async def process_message(identifier: str, request: MessageRequest):
                         from backend.rules import classify
                         result = classify(request.text)
                         trace("masked_input", safe)
-                        trace("structured_output", {"intent": result.intent, "detected_language": result.detected_language})
+                        trace("structured_output", masked_extraction(result))
                         trace("provider", "local rules")
                     else:
                         try:
@@ -277,8 +368,10 @@ async def process_message(identifier: str, request: MessageRequest):
                             from backend.rules import classify
                             result = classify(request.text)
                             trace("provider", "local rules after model unavailable")
-                            trace("structured_output", {"intent": result.intent,
-                                                        "detected_language": result.detected_language})
+                            trace("structured_output", masked_extraction(result))
+                    session.refresh(conversation)
+                    if conversation.suppressed:
+                        return {"messages": []}
                     action = result.intent
                     entities = restore_entities(result.entities, vault)
                     payload = None
@@ -310,10 +403,15 @@ async def process_message(identifier: str, request: MessageRequest):
                             trace("pincode_check", {"valid": pin_result.get("valid"),
                                                     "serviceable": pin_result.get("serviceable")})
                             payload = resolve_address(entities, shipment, pin_result)
+                        else:
+                            trace("pincode_check", {"valid": False, "serviceable": False, "source": "local_format"})
                     elif action == "prepaid":
                         payload = {"mode": "prepaid"}
                     elif action == "rto":
                         payload = {"reason": "Customer confirmed return"}
+                    session.refresh(conversation)
+                    if conversation.suppressed:
+                        return {"messages": []}
                     if payload is not None and not action_allowed(session, conversation, action):
                         payload = None
                     if payload is not None:

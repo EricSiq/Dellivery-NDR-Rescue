@@ -4,8 +4,22 @@ import json
 import random
 import time
 from collections import deque
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 import httpx
+
+
+def retry_after_seconds(response) -> float:
+    value = response.headers.get("Retry-After", "")
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        try:
+            target = parsedate_to_datetime(value)
+            return max(0.0, (target - datetime.now(timezone.utc)).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            return 0.0
 
 
 class RateLimiter:
@@ -64,15 +78,20 @@ class TMSClient:
             try:
                 response = await self.http.request(method, path, headers=headers, **kwargs)
                 response.raise_for_status()
-                return response.json()
+                try:
+                    body = response.json()
+                    if not isinstance(body, dict):
+                        raise ValueError("Expected object")
+                    return body
+                except ValueError:
+                    raise httpx.ReadError("Invalid TMS response", request=response.request) from None
             except httpx.HTTPStatusError as error:
                 status = error.response.status_code
                 if status not in {429, 500, 502, 503, 504} or attempt == attempts - 1:
                     raise
-                try:
-                    delay = float(error.response.headers.get("Retry-After", 0))
-                except ValueError:
-                    delay = 0
+                delay = retry_after_seconds(error.response)
+                if self.max_rate_wait is not None and delay > self.max_rate_wait:
+                    raise
             except httpx.TransportError:
                 if attempt == attempts - 1:
                     raise
@@ -116,6 +135,18 @@ def effect_landed(shipment: dict, action: str, payload: dict) -> bool:
     return False
 
 
+class WriteDiscrepancy(Exception):
+    """An acknowledged write has an observable effect that differs from the request."""
+    def __init__(self, action, payload, shipment):
+        super().__init__("Acknowledged TMS write could not be verified")
+        self.evidence = {"action": action}
+        if action == "reattempt":
+            actual = shipment.get("next_attempt") or {}
+            self.evidence.update(
+                expected={field: payload.get(field) for field in ("date", "slot")},
+                observed={field: actual.get(field) for field in ("date", "slot")})
+
+
 async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dict, key: str,
                           before_attempt=None, attempts_used: int = 0):
     """Read after ambiguous writes. The caller persists the key and operation first."""
@@ -123,7 +154,11 @@ async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dic
         if before_attempt:
             before_attempt()
         try:
-            await client.write(awb, action, payload, key)
+            response = await client.write(awb, action, payload, key)
+            if not effect_landed(response, action, payload):
+                response = await client.shipment(awb)
+                if not effect_landed(response, action, payload):
+                    raise WriteDiscrepancy(action, payload, response)
             return "SUCCEEDED"
         except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as error:
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500:

@@ -1,5 +1,7 @@
 # Dellivery NDR Rescue — System Architecture
 
+This document describes the planned architecture. [ARCHITECTURE.md](../ARCHITECTURE.md) describes the implemented single-process demo and its limitations.
+
 ## 1. High-Level Architecture & Component Interaction
 
 The system is a **4-layer fault-tolerant pipeline** sitting between Dellivery's legacy Mock TMS Sandbox, the customer chat/voice channels, and the Gurugram Ops Console.

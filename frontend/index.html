@@ -18,8 +18,10 @@
       </form>
       <p id="status" role="status"></p>
       <button id="sync" type="button">Sync NDRs</button>
+      <label><input id="poller" type="checkbox"> Poll every 60 seconds</label>
       <button id="recover" type="button">Recover pending writes</button>
       <button id="reminders" type="button">Check reminders</button>
+      <button id="refresh-outcomes" type="button">Refresh delivery outcomes</button>
       <label>Queue state
         <select id="queue-state">
           <option value="">All</option>
@@ -41,6 +43,12 @@
       <div id="chat" aria-live="polite"></div>
       <form id="send"><label>Customer message <input id="message" required></label><button>Send</button></form>
       <button id="operator-refresh" type="button">Check for operator replies</button>
+      <details>
+        <summary>Local fault demonstration</summary>
+        <button id="wrong-slot" type="button">Simulate wrong slot on next reattempt</button>
+        <button id="lost-ack" type="button">Simulate lost acknowledgment</button>
+        <button id="clear-fault" type="button">Clear fault</button>
+      </details>
       <details>
         <summary>Browser voice demo</summary>
         <label><input id="consent" type="checkbox"> I consent to microphone use for this demo</label>

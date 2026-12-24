@@ -48,6 +48,7 @@ class Outbox(Base):
     payload = Column(JSON, nullable=False)
     status = Column(String, default="PENDING", nullable=False)
     attempts = Column(Integer, default=0, nullable=False)
+    next_attempt_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class BrandConfig(Base):
@@ -58,6 +59,22 @@ class BrandConfig(Base):
     allowed_actions = Column(JSON, default=list, nullable=False)
 
 
+class ShipmentObservation(Base):
+    __tablename__ = "shipment_observations"
+    tenant_id = Column(String, primary_key=True)
+    awb = Column(String, primary_key=True)
+    status = Column(String, nullable=False)
+    observed_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class SyncCheckpoint(Base):
+    __tablename__ = "sync_checkpoints"
+    tenant_id = Column(String, primary_key=True)
+    next_page = Column(Integer, default=1, nullable=False)
+    processed = Column(Integer, default=0, nullable=False)
+    state = Column(String, default="idle", nullable=False)
+
+
 def initialize():
     Base.metadata.create_all(engine)
     # Additive upgrades for early demo databases created before migrations existed.
@@ -66,6 +83,7 @@ def initialize():
         for table, column, definition in (
             ("conversations", "tenant_id", "VARCHAR NOT NULL DEFAULT ''"),
             ("tms_outbox", "attempts", "INTEGER NOT NULL DEFAULT 0"),
+            ("tms_outbox", "next_attempt_at", "TIMESTAMP WITH TIME ZONE NULL"),
         ):
             if column not in {entry["name"] for entry in inspector.get_columns(table)}:
                 connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))

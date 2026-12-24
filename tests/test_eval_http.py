@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 import pytest
 from cryptography.fernet import Fernet
@@ -79,3 +81,57 @@ async def test_eval_disabled(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
         assert response.status_code == 404
+
+
+async def test_stop_suppresses_other_conversations_for_same_shipment(fake_environment):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        body = {"awb": "AWB1", "tms_api_key": "sandbox"}
+        first = (await client.post("/api/eval/conversations", json=body)).json()["conversation_id"]
+        second = (await client.post("/api/eval/conversations", json=body)).json()["conversation_id"]
+        await client.post(f"/api/eval/conversations/{first}/messages", json={"text": "STOP"})
+        response = await client.post(f"/api/eval/conversations/{second}/messages", json={"text": "Deliver today morning"})
+        assert response.json() == {"messages": []}
+        assert (await client.post("/api/eval/conversations", json=body)).json()["messages"] == []
+        assert [write[1] for write in fake_environment] == ["opt_out"]
+
+
+async def test_stop_persists_while_model_is_in_flight(fake_environment, monkeypatch):
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_extract(text, context):
+        entered.set()
+        await release.wait()
+        return Extraction(detected_language="en", intent="reattempt", entities={"day_offset": 0, "slot": "morning"})
+
+    monkeypatch.setattr(eval_api, "extract", slow_extract)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        turn = asyncio.create_task(client.post(path, json={"text": "Deliver today morning"}))
+        await entered.wait()
+        stop = asyncio.create_task(client.post(path, json={"text": "STOP"}))
+        await asyncio.sleep(0)
+        from backend.store import Conversation
+        with eval_api.Session() as session:
+            assert session.get(Conversation, cid).suppressed
+        release.set()
+        assert (await turn).json() == {"messages": []}
+        assert (await stop).status_code == 200
+        assert [write[1] for write in fake_environment] == ["opt_out"]
+
+
+async def test_stop_survives_unavailable_encryption_key(fake_environment, monkeypatch):
+    from cryptography.fernet import Fernet
+    from backend.store import Conversation, Outbox
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        monkeypatch.setattr(get_settings(), "encryption_key", Fernet.generate_key().decode())
+        result = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "STOP"})
+        assert result.status_code == 200
+        with eval_api.Session() as session:
+            assert session.get(Conversation, cid).suppressed
+            assert session.query(Outbox).one().status == "DEAD_LETTER"
+        assert fake_environment == []

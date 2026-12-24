@@ -1,5 +1,9 @@
 # Dellivery NDR Rescue · five-day build plan
 
+## Implementation checkpoint
+
+The core API, local simulator, Ops console, reconciliation, local evaluation and container configuration are implemented. See [handover](handover.md) for current test results and remaining gates. Public hosting, live model quality and browser voice verification remain open. The schedule below is the original execution plan.
+
 Build the synchronous grading path first, then finish the Ops and voice demo. The Day 1 sandbox probes are complete. Application work and release checks are pending. Use the sibling pilot pack read-only and keep raw fixtures, prompts containing customer data, and credentials out of Git.
 
 ## Five-day schedule

@@ -37,7 +37,7 @@ class ForwardTransport(httpx.AsyncBaseTransport):
         await self.inner.aclose()
 
 
-async def run():
+async def run(smoke=False):
     settings = get_settings()
     base = settings.tms_base_url
     async with httpx.AsyncClient(timeout=30) as http:
@@ -88,7 +88,7 @@ async def run():
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as api:
                     index = 0
                     for action, messages in turns.items():
-                        for message in messages:
+                        for message in (messages[:1] if smoke else messages):
                             awb = rows[index]["awb"]
                             index += 1
                             before = await verifier.shipment(awb)
@@ -96,7 +96,7 @@ async def run():
                             start.raise_for_status()
                             cid = start.json()["conversation_id"]
                             path = f"/api/eval/conversations/{cid}/messages"
-                            if action == "address_update" and index == 5:
+                            if action == "address_update" and (index == 5 or smoke):
                                 invalid = await api.post(path, json={"text": "Address: 42 Lake Road, landmark Main Gate, pincode 999999"})
                                 invalid.raise_for_status()
                             reply = await api.post(path, json={"text": message})
@@ -130,7 +130,8 @@ async def run():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--execute-live", action="store_true", help="Create and mutate a disposable sandbox tenant")
+    parser.add_argument("--smoke", action="store_true", help="Run one case per write type")
     args = parser.parse_args()
     if not args.execute_live:
         parser.error("--execute-live is required")
-    print(json.dumps(asyncio.run(run()), indent=2))
+    print(json.dumps(asyncio.run(run(args.smoke)), indent=2))

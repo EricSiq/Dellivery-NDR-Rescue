@@ -1,27 +1,31 @@
 import secrets
 from datetime import datetime, timedelta, timezone
 import asyncio
+import httpx
 import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from sqlalchemy import select
+from sqlalchemy import select, update
 from pydantic import BaseModel, Field
 
 from backend.config import get_settings
-from backend.store import BrandConfig, Conversation, Outbox, Session
+from backend.store import BrandConfig, Conversation, Outbox, Session, ShipmentObservation, SyncCheckpoint
 from backend import eval_api
 from backend.tms import TMSClient
 from backend.recovery import recover_pending
 from backend.diagnostics import trace_context
 from backend.agent import safe_reply, private_prompt
 from backend.policy import ALL_ACTIONS, PILOT_BRANDS, get_policy
+from backend.metrics import calculate
+from backend.tms import effect_landed
 
 router = APIRouter(prefix="/api/ops")
 security = HTTPBasic()
 sync_task: asyncio.Task | None = None
 sync_status = {"state": "idle", "processed": 0}
+poller_task: asyncio.Task | None = None
 
 
 def demo_tenant():
@@ -77,7 +81,8 @@ def conversations(state: str | None = None):
             query = query.where(Conversation.state == state)
         return [{"id": row.id, "awb": row.awb, "state": row.state, "suppressed": row.suppressed,
                  "brand": row.brand, "suspected_fake_attempt": row.suspected_fake_attempt,
-                 "events": row.events} for row in session.scalars(query.limit(200))]
+                 "events": [{k: v for k, v in event.items() if k != "sealed"} for event in row.events]}
+                for row in session.scalars(query.limit(200))]
 
 
 @router.get("/outbox", dependencies=[Depends(authorize)])
@@ -105,8 +110,79 @@ def take_over_locked(identifier: str):
             raise HTTPException(409, "Conversation opted out")
         row.state = "HUMAN_TAKEOVER"
         row.pending = None
+        session.execute(update(Outbox).where(Outbox.conversation_id == identifier,
+            Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
         row.events = [*row.events, {"type": "human_takeover"}]
         return {"state": row.state}
+
+
+class DemoFault(BaseModel):
+    fault: Literal["wrong_slot", "lost_ack", "none"]
+
+
+@router.post("/demo/fault", dependencies=[Depends(authorize)])
+def demo_fault(body: DemoFault):
+    if not get_settings().demo_local_tms:
+        raise HTTPException(403, "Local synthetic TMS only")
+    from backend.demo_tms import demo_mock
+    mock = demo_mock()
+    mock.wrong_next_slot = body.fault == "wrong_slot"
+    mock.drop_next_ack = body.fault == "lost_ack"
+    return {"fault": body.fault}
+
+
+@router.post("/conversations/{identifier}/verify-correction", dependencies=[Depends(authorize)])
+async def verify_correction(identifier: str):
+    async with eval_api.conversation_locks[identifier]:
+        with Session() as session:
+            row = session.get(Conversation, identifier)
+            if not row or row.tenant_id != demo_tenant():
+                raise HTTPException(404, "Conversation not found")
+            item = session.scalars(select(Outbox).where(Outbox.conversation_id == identifier,
+                                                        Outbox.status == "NEEDS_REVIEW")).first()
+            if not item:
+                raise HTTPException(409, "No discrepancy to verify")
+            payload = eval_api.unseal(item.payload) if "encrypted" in item.payload else item.payload
+            credential = eval_api.cipher().decrypt(row.credential.encode()).decode()
+            client = TMSClient(get_settings().tms_base_url, credential, eval_api.limiter)
+            try:
+                shipment = await client.shipment(row.awb)
+            finally:
+                await client.close()
+            if not effect_landed(shipment, item.action, payload):
+                raise HTTPException(409, "TMS still differs. Correct the booking in the TMS first.")
+            item.status = "SUCCEEDED_RECONCILED"
+            if not row.suppressed:
+                row.state = "RESOLVED"
+            row.events = [*row.events, {"type": "correction_verified", "state": row.state,
+                "at": datetime.now(timezone.utc).isoformat()}]
+            session.commit()
+            return {"state": row.state}
+
+
+@router.post("/conversations/{identifier}/repair-demo", dependencies=[Depends(authorize)])
+def repair_demo(identifier: str):
+    if not get_settings().demo_local_tms:
+        raise HTTPException(403, "Local synthetic TMS only")
+    from backend.demo_tms import demo_mock
+    with Session() as session:
+        row = session.get(Conversation, identifier)
+        if not row or row.tenant_id != demo_tenant():
+            raise HTTPException(404, "Conversation not found")
+        if row.suppressed:
+            raise HTTPException(409, "Conversation opted out")
+        item = session.scalars(select(Outbox).where(Outbox.conversation_id == identifier,
+            Outbox.status == "NEEDS_REVIEW", Outbox.action == "reattempt")).first()
+        if not item:
+            raise HTTPException(409, "No simulated reattempt discrepancy")
+        payload = eval_api.unseal(item.payload)
+        shipment = demo_mock().shipments.get(row.awb)
+        if not shipment:
+            raise HTTPException(404, "Synthetic shipment not found")
+        shipment["status"] = "REATTEMPT_SCHEDULED"
+        shipment["next_attempt"] = {field: payload[field] for field in ("date", "slot")}
+        shipment.setdefault("timeline", []).append({"event": "DEMO_EXTERNAL_CORRECTION"})
+    return {"state": "synthetic TMS corrected; verify correction next"}
 
 
 class OperatorMessage(BaseModel):
@@ -140,6 +216,11 @@ async def handback(identifier: str):
                 raise HTTPException(404, "Conversation not found")
             if row.suppressed or row.state != "HUMAN_TAKEOVER":
                 raise HTTPException(409, "Conversation cannot be handed back")
+            unresolved = session.scalars(select(Outbox.key).where(
+                Outbox.conversation_id == identifier,
+                Outbox.status.in_(["PENDING", "IN_FLIGHT", "NEEDS_REVIEW"]))).first()
+            if unresolved:
+                raise HTTPException(409, "Verify the TMS correction before handback")
             row.state = "COLLECTING_DETAILS"
             row.events = [*row.events, {"type": "handback", "at": datetime.now(timezone.utc).isoformat()}]
     return {"state": "COLLECTING_DETAILS"}
@@ -160,14 +241,59 @@ def operator_messages(identifier: str):
 @router.get("/metrics", dependencies=[Depends(authorize)])
 def metrics():
     with Session() as session:
-        tenant = demo_tenant()
-        rows = list(session.scalars(select(Conversation).where(Conversation.tenant_id == tenant)))
-        operations = select(Outbox).join(Conversation, Outbox.conversation_id == Conversation.id).where(
-            Conversation.tenant_id == tenant)
-        return {"contacted": len(rows), "resolved": sum(row.state == "RESOLVED" for row in rows),
-                "opted_out": sum(row.suppressed for row in rows),
-                "scheduled": sum(1 for row in session.scalars(operations) if
-                                 row.action == "reattempt" and row.status.startswith("SUCCEEDED"))}
+        return calculate(session, demo_tenant())
+
+
+outcome_task: asyncio.Task | None = None
+outcome_status = {"state": "idle", "checked": 0, "errors": 0}
+
+
+async def refresh_outcomes():
+    settings = get_settings()
+    tenant = demo_tenant()
+    client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.limiter)
+    client.max_rate_wait = None
+    try:
+        with Session() as session:
+            candidates = set(session.scalars(select(Conversation.awb).where(
+                Conversation.tenant_id == tenant, Conversation.state == "RESOLVED")))
+            existing = {r.awb: r.observed_at for r in session.scalars(select(ShipmentObservation).where(
+                ShipmentObservation.tenant_id == tenant))}
+            awbs = sorted(candidates, key=lambda awb: (awb in existing, str(existing.get(awb, ""))))[:50]
+        for awb in awbs:
+            try:
+                shipment = await client.shipment(awb)
+                status = str(shipment.get("status") or "UNKNOWN")[:80]
+                with Session.begin() as session:
+                    row = session.get(ShipmentObservation, (tenant, awb))
+                    if not row:
+                        row = ShipmentObservation(tenant_id=tenant, awb=awb, status=status)
+                        session.add(row)
+                    row.status = status
+                    row.observed_at = datetime.now(timezone.utc)
+                outcome_status["checked"] += 1
+            except httpx.HTTPError:
+                outcome_status["errors"] += 1
+        outcome_status["state"] = "complete"
+    except Exception:
+        outcome_status["state"] = "failed"
+    finally:
+        await client.close()
+
+
+@router.post("/refresh-outcomes", dependencies=[Depends(authorize)])
+async def start_outcomes():
+    global outcome_task
+    demo_tenant()
+    if outcome_task is None or outcome_task.done():
+        outcome_status.update(state="running", checked=0, errors=0)
+        outcome_task = asyncio.create_task(refresh_outcomes())
+    return dict(outcome_status)
+
+
+@router.get("/refresh-outcomes", dependencies=[Depends(authorize)])
+def outcomes_progress():
+    return dict(outcome_status)
 
 
 class DemoStart(BaseModel):
@@ -204,27 +330,57 @@ async def simulator_message(identifier: str, body: eval_api.MessageRequest):
 
 async def sync_ndrs():
     settings = get_settings()
+    tenant = demo_tenant()
     client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.limiter)
     client.max_rate_wait = None
     try:
         credential = eval_api.cipher().encrypt(settings.demo_tms_key.encode()).decode()
-        async for page in client.ndr_pages():
+        with Session.begin() as session:
+            checkpoint = session.get(SyncCheckpoint, tenant)
+            if not checkpoint:
+                checkpoint = SyncCheckpoint(tenant_id=tenant, next_page=1, processed=0)
+                session.add(checkpoint)
+            if checkpoint.state == "complete":
+                checkpoint.next_page = 1
+                checkpoint.processed = 0
+            checkpoint.state = "running"
+            page_number = checkpoint.next_page
+            sync_status["processed"] = checkpoint.processed
+        while page_number:
+            result = await client.request("GET", "/v1/ndr", params={
+                "status": "open", "page": page_number, "per_page": 50})
+            next_page = result.get("next_page")
+            if next_page is not None and (not isinstance(next_page, int) or next_page <= page_number):
+                raise ValueError("Invalid pagination")
             with Session.begin() as session:
-                for row in page:
-                    existing = session.scalars(select(Conversation).where(
-                        Conversation.ndr_id == row["ndr_id"], Conversation.awb == row["awb"],
-                        Conversation.tenant_id == demo_tenant()
-                    )).first()
-                    if not existing:
+                checkpoint = session.get(SyncCheckpoint, tenant)
+                awbs = [row["awb"] for row in result["data"]]
+                existing = {tuple(item) for item in session.execute(select(Conversation.awb, Conversation.ndr_id).where(
+                    Conversation.tenant_id == tenant, Conversation.awb.in_(awbs)))}
+                suppressed = set(session.scalars(select(Conversation.awb).where(
+                    Conversation.tenant_id == tenant, Conversation.awb.in_(awbs), Conversation.suppressed.is_(True))))
+                for row in result["data"]:
+                    identity = (row["awb"], row["ndr_id"])
+                    if identity not in existing:
                         session.add(Conversation(id=str(uuid.uuid4()), awb=row["awb"], ndr_id=row["ndr_id"],
-                                                 credential=credential, tenant_id=demo_tenant(), brand=row.get("brand", ""),
-                                                 state="QUEUED",
+                                                 credential=credential, tenant_id=tenant, brand=row.get("brand", ""),
+                                                 state="OPTED_OUT" if row["awb"] in suppressed else "QUEUED",
+                                                 suppressed=row["awb"] in suppressed,
                                                  reason_code=row["reason_code"],
                                                  events=[{"type": "ndr_ingested"}]))
-                    sync_status["processed"] += 1
+                        existing.add(identity)
+                checkpoint.processed += len(result["data"])
+                checkpoint.next_page = next_page or 1
+                checkpoint.state = "running" if next_page else "complete"
+                sync_status["processed"] = checkpoint.processed
+            page_number = next_page
         sync_status["state"] = "complete"
     except Exception:
         sync_status["state"] = "failed"
+        with Session.begin() as session:
+            checkpoint = session.get(SyncCheckpoint, tenant)
+            if checkpoint:
+                checkpoint.state = "failed"
     finally:
         await client.close()
 
@@ -242,7 +398,58 @@ async def start_sync():
 
 @router.get("/sync", dependencies=[Depends(authorize)])
 def sync_progress():
+    with Session() as session:
+        checkpoint = session.get(SyncCheckpoint, demo_tenant())
+        if checkpoint and (sync_task is None or sync_task.done()) and checkpoint.state in {"running", "failed"}:
+            return {"state": "interrupted" if checkpoint.state == "running" else "failed",
+                    "processed": checkpoint.processed, "next_page": checkpoint.next_page}
     return dict(sync_status)
+
+
+async def poll_ndrs():
+    while True:
+        await asyncio.sleep(60)
+        if get_settings().demo_tms_key:
+            await start_sync()
+
+
+def set_poller(enabled):
+    global poller_task
+    if enabled and (poller_task is None or poller_task.done()):
+        poller_task = asyncio.create_task(poll_ndrs())
+    elif not enabled and poller_task is not None:
+        poller_task.cancel()
+        poller_task = None
+
+
+class PollerSetting(BaseModel):
+    enabled: bool
+
+
+@router.get("/poller", dependencies=[Depends(authorize)])
+def poller_status():
+    return {"enabled": poller_task is not None and not poller_task.done(), "interval_seconds": 60}
+
+
+@router.post("/poller", dependencies=[Depends(authorize)])
+async def configure_poller(body: PollerSetting):
+    if body.enabled:
+        demo_tenant()
+    set_poller(body.enabled)
+    return poller_status()
+
+
+def start_services():
+    set_poller(get_settings().enable_ndr_poller and bool(get_settings().demo_tms_key))
+
+
+async def stop_services():
+    global poller_task
+    pending = [task for task in (poller_task, sync_task, outcome_task) if task is not None]
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    poller_task = None
 
 
 @router.post("/recover", dependencies=[Depends(authorize)])

@@ -109,6 +109,15 @@ def restore_entities(entities: dict, vault: dict[str, str]) -> dict:
     return result
 
 
+def masked_extraction(result: Extraction) -> dict:
+    output = result.model_dump()
+    for field in ("line1", "landmark", "city", "pincode"):
+        if field in output["entities"]:
+            output["entities"][field] = "<PRIVATE>"
+    output["reply_text"], _ = private_prompt(output["reply_text"])
+    return output
+
+
 def safe_reply(text: str) -> bool:
     return not re.search(r"refund|discount|cashback|free\s+delivery|छूट|रिफंड|தள்ளுபடி|பணத்திருப்பம்",
                          text, re.I)
@@ -129,6 +138,7 @@ REPLIES = {
         "stop": "You have been opted out. We will not message you again.",
         "fake": "We can help arrange another attempt. Which day and slot work for you?",
         "expired": "That slot has expired. Please choose a new day.",
+        "review": "The delivery desk needs to review this request.",
     },
     "hi": {
         "clarify": "कृपया बताएं कि डिलीवरी में हम आपकी कैसे मदद कर सकते हैं।",
@@ -137,6 +147,7 @@ REPLIES = {
         "stop": "आपके संदेश बंद कर दिए गए हैं।",
         "fake": "हम दोबारा डिलीवरी की व्यवस्था कर सकते हैं। कौन सा दिन और समय ठीक रहेगा?",
         "expired": "यह समय अब उपलब्ध नहीं है। कृपया दूसरा दिन चुनें।",
+        "review": "डिलीवरी डेस्क को इस अनुरोध की जाँच करनी होगी।",
     },
     "ta": {
         "clarify": "உங்கள் டெலிவரிக்கு எப்படி உதவலாம் என்று சொல்லுங்கள்.",
@@ -145,6 +156,7 @@ REPLIES = {
         "stop": "உங்களுக்கு இனி செய்திகள் அனுப்பப்படாது.",
         "fake": "மீண்டும் டெலிவரி செய்ய உதவலாம். எந்த நாள் மற்றும் நேரம் வசதியாக இருக்கும்?",
         "expired": "அந்த நேரம் காலாவதியானது. வேறு நாளைத் தேர்ந்தெடுக்கவும்.",
+        "review": "இந்தக் கோரிக்கையை டெலிவரி குழு சரிபார்க்க வேண்டும்.",
     },
     "hinglish": {
         "clarify": "Delivery mein hum kaise madad karein, bata dijiye.",
@@ -153,6 +165,7 @@ REPLIES = {
         "stop": "Aapke messages band kar diye gaye hain.",
         "fake": "Hum dobara delivery arrange kar sakte hain. Kaunsa din aur slot theek rahega?",
         "expired": "Yeh slot expire ho gaya hai. Koi naya din chuniye.",
+        "review": "Delivery desk ko is request ki jaanch karni hogi.",
     },
 }
 

@@ -6,13 +6,17 @@ The repository contains a working FastAPI conversation API, TMS adapter, encrypt
 
 The sibling pilot pack remains read-only. Keep raw fixtures, credentials and database files out of Git. Work only in this repository. The user requested a five-hour maximum and asked to avoid weekly usage. Account usage controls are managed by the host.
 
+The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial. Close the application holding the folder before renaming it. Git history and remote remain intact at the current path.
+
 ## Evidence
 
-- `uv run pytest -q` passed 16 tests on Windows with Python 3.11.
+- `uv run pytest -q` passed 27 tests on Windows with Python 3.11. One PostgreSQL integration test was skipped locally and is configured for CI.
 - `node --check frontend/app.js` passed.
 - The external 300-case replay passed 300 action/detail and limited safety/template checks using local rules and a fixed IST Monday. It tested 21 silence handoffs. Language/script detection matched 275 of 279 replies. This run used no model credentials and gives no evidence of live model quality or real delivery success.
 - The opt-in live integration suite passed 20 of 20 scenarios on a new disposable TMS tenant. All five write types landed once. The first reattempt used an injected lost acknowledgment after the real POST. Pagination and invalid-pincode handling were exercised.
 - The local server started and the health/application imports worked. Browser verification could not be completed because the browser connection to the local server timed out. No public deployment or cold-start measurement has been verified.
+- The Ops metrics now support on-demand delivery status refresh and estimated cost reporting. Delivery outcomes and configured prices are required for a delivered-rescue cost.
+- The updated five-case live smoke passed one case per write type after the preflight and STOP changes. The full 20-case run also passed before those final changes. A local wrong-slot fault, human review and verified synthetic correction are covered by the demo workflow test.
 
 ## Run
 

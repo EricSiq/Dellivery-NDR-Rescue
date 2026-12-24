@@ -1,6 +1,8 @@
 # Implementation research references
 
-Research snapshot. Check current documentation, pricing, availability, terms and sandbox behavior before implementation. The project is at the planning stage. Paths mentioned in the architecture are proposed, not existing code.
+The current implementation and its verification status are described in [ARCHITECTURE.md](../ARCHITECTURE.md) and [handover.md](../handover.md). The sandbox observations below are historical evidence.
+
+Research snapshot. Check current documentation, pricing, availability, terms and sandbox behavior before deployment. The planned architecture contains proposed components. [Implemented architecture](../ARCHITECTURE.md) records the current code boundaries.
 
 ## Project contract and boundaries
 

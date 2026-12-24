@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine
@@ -32,4 +34,17 @@ async def test_recovery_reads_before_replaying_landed_action(monkeypatch, tmp_pa
     with sessions() as session:
         assert session.get(Outbox, "key").status == "SUCCEEDED_RECONCILED"
         assert session.get(Conversation, "c").state == "RESOLVED"
+    engine.dispose()
+
+
+async def test_future_retry_is_not_dispatched(monkeypatch):
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(recovery, "Session", sessions)
+    with sessions.begin() as session:
+        session.add(Conversation(id="c", awb="A", ndr_id="n", credential="unused"))
+        session.add(Outbox(key="k", conversation_id="c", action="reattempt", payload={}, status="PENDING",
+                           next_attempt_at=datetime.now(timezone.utc) + timedelta(minutes=5)))
+    assert await recovery.recover_one("k") is None
     engine.dispose()

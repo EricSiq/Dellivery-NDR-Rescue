@@ -13,6 +13,7 @@ from backend.config import get_settings
 from backend.store import engine, initialize
 from backend.eval_api import router as eval_router
 from backend.ops import router as ops_router
+from backend import ops
 from backend import reminders, recovery
 
 settings = get_settings()
@@ -22,11 +23,13 @@ async def lifespan(app):
     initialize()
     reminders.resume()
     recovery.resume()
+    ops.start_services()
     try:
         yield
     finally:
         await reminders.stop()
         await recovery.stop()
+        await ops.stop_services()
         engine.dispose()
 
 

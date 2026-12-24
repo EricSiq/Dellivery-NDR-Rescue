@@ -8,7 +8,7 @@ The FastAPI application in `backend/main.py` serves the static console and the A
 2. `eval_api.message` serializes turns by conversation and shipment within the process. STOP is handled first and persists suppression across conversations for the same tenant and AWB.
 3. `agent.py` supplies language hints, tokenization, deterministic validation and safe reply templates. `llm.py` makes at most one structured provider request per turn. Gemini is preferred and Groq is selected when capacity or cooldown requires it. Local rules handle missing or unavailable providers.
 4. Address updates require a valid, serviceable pincode and a city from the customer or shipment. A confirmed action is checked against the current brand policy. Reattempt dates are validated in IST, excluding Sundays.
-5. The application persists the confirmed payload and a stable operation key in the outbox before calling the TMS. An ambiguous write triggers a shipment read. A matching effect records `SUCCEEDED_RECONCILED`; otherwise the same key and payload can be retried up to four times.
+5. The application persists the confirmed payload and a stable operation key in the outbox before calling the TMS. An ambiguous write triggers a shipment read. A matching effect records `SUCCEEDED_RECONCILED`; otherwise the same key and payload can be retried up to four times. Reattempts check for an existing booking before dispatch. A mismatched acknowledged effect goes to human review.
 
 ## Storage and recovery
 
@@ -21,6 +21,10 @@ The FastAPI application in `backend/main.py` serves the static console and the A
 ## Operations
 
 `ops.py` provides on-demand NDR sync, queue filtering, takeover, operator replies, handback, policy editing, metrics and the simulator. The authenticated simulator can inspect the masked prompt, validated output, pincode flags and outbox status. An unverified customer claim about a missed rider visit is flagged for review.
+
+Sync checkpoints are committed with each page. The optional 60-second poller is off by default and skips overlapping syncs. Human takeover prevents new automated writes. A correction is verified against TMS state before a discrepancy is marked resolved.
+
+The outcome refresh reads up to 50 resolved shipments per run and stores their latest TMS status. Metrics deduplicate AWBs and distinguish scheduled attempts, confirmed returns and observed deliveries. Estimated costs require configured rates and exclude untracked voice spend.
 
 The UI in `frontend/` uses static HTML, CSS and JavaScript. Browser speech recognition is opt-in and sends a reviewed transcript through the same chat path. Speech availability and language support depend on the browser.
 

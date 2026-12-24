@@ -1,6 +1,8 @@
 # Security, privacy and data integrity
 
-This is a design and verification plan. No controls are implemented yet. Use synthetic data for the public demonstration until the data owner authorizes real customer data and applicable retention and processing terms. [OWASP logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html), [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [LLM prompt injection guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) provide implementation references.
+Implementation status is recorded in [ARCHITECTURE.md](../ARCHITECTURE.md). The demo uses local tokenization, encrypted credentials and pending payloads, tenant-scoped Ops access, and deterministic action validation. Production data use still requires a privacy review, retention controls and shared coordination.
+
+The controls below describe the design and remaining production requirements. Use synthetic data for the public demonstration until the data owner authorizes real customer data and applicable retention and processing terms. [OWASP logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html), [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [LLM prompt injection guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) provide implementation references.
 
 ## Trust boundaries
 

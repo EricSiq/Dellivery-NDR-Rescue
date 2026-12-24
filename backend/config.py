@@ -4,11 +4,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
     database_url: str = "sqlite:///./rescue.db"
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     demo_tms_key: str = ""
     demo_local_tms: bool = False
+    enable_ndr_poller: bool = False
     enable_eval_hooks: bool = False
     ops_username: str = "demo"
     ops_password: str = ""
@@ -26,6 +27,8 @@ class Settings(BaseSettings):
     gemini_output_inr_per_million: float | None = None
     groq_input_inr_per_million: float | None = None
     groq_output_inr_per_million: float | None = None
+    chat_message_cost_inr: float | None = None
+    pilot_fixed_cost_inr: float | None = None
     frontend_origin: str = "http://localhost:5173"
 
 

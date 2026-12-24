@@ -27,6 +27,8 @@ Set `DEMO_LOCAL_TMS=false` and use a disposable sandbox `DEMO_TMS_KEY` for Ops. 
 
 Set `GEMINI_API_KEY` and optionally `GROQ_API_KEY` and `GROQ_MODEL` for model-assisted extraction. Verify the selected models and quotas on the actual accounts. Without credentials the application uses conservative local rules. The model receives a tokenized prompt, and confirmed address values are restored locally. Configure provider RPM, concurrency, timeout and cooldown through the variables in `.env.example`. Optional INR-per-million input/output rates enable estimated model-cost reporting. Confirm provider terms before using any non-synthetic data.
 
+Use **Refresh delivery outcomes** to read up to 50 resolved shipments from TMS on demand. Metrics count distinct AWBs and only count observed `DELIVERED` shipments as delivered rescues. Configure `CHAT_MESSAGE_COST_INR` and `PILOT_FIXED_COST_INR` for an estimated cost calculation. The estimate excludes untracked voice costs and remains unavailable when model prices are missing. A pilot-wide RTO rate requires the full COD shipment denominator.
+
 The eval hooks are disabled by default. Enable them for the sandbox grader with `ENABLE_EVAL_HOOKS=true`. The exact anonymous requests are
 
 ~~~json
@@ -63,13 +65,13 @@ No public deployment URL has been verified. A hosting account, database and prov
 | Ops queue, takeover, handback, policy editor and inspector | Implemented; browser verification remains pending |
 | Reminder and silence handoff | Timed local events with restart recovery; external channel delivery remains unimplemented |
 | Browser voice | Consent-gated Web Speech input and optional speech synthesis; availability depends on browser |
-| Cost tracking | Estimated model cost when rates are configured; delivered-rescue cost requires delivery and spend data |
+| Cost tracking | On-demand delivery observations and estimated cost with configured rates; excludes untracked voice costs |
 | Public hosting | Container and CI prepared; live deployment pending |
 
 ## Walkthrough
 
 1. Start a synthetic chat, propose a delivery slot and confirm it. Show the outbox and the masked inspector.
-2. For a wrong-reschedule discussion with Ritu, select the conversation, take over and explain the requested slot, confirmed write and observed TMS state. Hand back for a fresh confirmation before any correction.
+2. For the wrong-reschedule walkthrough with Ritu, enable the local wrong-slot fault, start a fresh reattempt and confirm it. Select the conversation to inspect the expected and observed slots. Correct the synthetic booking and verify the TMS state. The original discrepancy remains visible. In a live sandbox, an authorized operator must correct the booking in TMS before verification.
 3. Explain on-demand sync and the separate local and live tests. For Week 1, track contacted and resolved NDRs, median resolution time, RTO rate, delivered reattempt success and INR per delivered rescue using explicit denominators.
 
 ## AI usage log

@@ -13,6 +13,14 @@
 - Use a fixed IST Monday for repeatable local corpus scoring. The 300/300 deterministic result is a fixture-level check using rules developed with the pilot corpus. It does not establish generalization or live model quality.
 - Verify all five write types against a disposable live sandbox. The 20/20 run included an injected dropped response after a successful real write. Keep this evidence separate from local scoring.
 - Prepare a single-worker Docker image and CI workflow. Public hosting and cold-start measurements need an authorized hosting account.
+- Refresh delivery outcomes on demand in batches of up to 50. Count distinct delivered AWBs after a successful intervention and disclose missing cost components and denominators.
+- The requested folder rename was attempted after validating the source and destination. Windows denied access, including on the escalated attempt. Retain the current path until the locking application can be closed.
+- Persist page checkpoints with each ingested batch. Resume interrupted syncs at the last uncommitted page. Keep the optional 60-second poller off by default.
+- Verify acknowledged write effects and refuse a second reattempt when an active slot differs. Record the discrepancy for human review. A synthetic fault and correction support the Ritu walkthrough.
+- Persist STOP suppression before waiting on in-flight work. Recheck suppression before write attempts and reconcile any possibly landed operation without sending a new write.
+- Preserve human takeover during recovery. Respect upstream retry delays and keep unresolved operations available for operator review.
+- Verify model fallback with mocked HTTP responses. The [Google deprecation notice](https://ai.google.dev/gemini-api/docs/deprecations) identifies the configured replacement for Gemini 2.5 Flash. [Groq lists Llama 3.3 70B](https://console.groq.com/docs/models) as Enterprise, so account access needs verification.
+- Add a PostgreSQL integration test to CI using an isolated temporary schema. Local execution skips it unless `TEST_POSTGRES_URL` is configured.
 
 ## Earlier decisions
 

@@ -15,7 +15,7 @@ async def test_ambiguous_write_reads_before_retry(monkeypatch, landed):
             calls.append(("write", key, data))
             if len(calls) == 1:
                 raise httpx.ReadTimeout("lost response")
-            return {}
+            return {"status": "REATTEMPT_SCHEDULED", "next_attempt": data}
 
         async def shipment(self, awb):
             calls.append(("read",))
@@ -53,3 +53,21 @@ async def test_failed_read_does_not_repeat_write():
     with pytest.raises(httpx.ReadTimeout):
         await tms.reconcile_write(client, "AWB", "reattempt", {}, "key")
     assert client.writes == 1
+
+
+async def test_acknowledged_wrong_slot_is_not_retried():
+    class Client:
+        writes = 0
+
+        async def write(self, *args):
+            self.writes += 1
+            return {"status": "REATTEMPT_SCHEDULED", "next_attempt": {"date": "2026-12-25", "slot": "evening"}}
+
+        async def shipment(self, awb):
+            return {"status": "REATTEMPT_SCHEDULED", "next_attempt": {"date": "2026-12-25", "slot": "evening"}}
+
+    client = Client()
+    with pytest.raises(tms.WriteDiscrepancy) as error:
+        await tms.reconcile_write(client, "AWB", "reattempt", {"date": "2026-12-25", "slot": "morning"}, "key")
+    assert client.writes == 1
+    assert error.value.evidence["observed"]["slot"] == "evening"

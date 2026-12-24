@@ -1,5 +1,9 @@
 # Deployment roadmap
 
+## Current state
+
+The repository includes a single-worker Dockerfile, CI, health endpoints and a static console served by FastAPI. Configure a managed PostgreSQL URL and secrets through the hosting platform. The public deployment and cold-start checks remain unverified. See [README](../README.md) for setup and [handover](../handover.md) for blockers.
+
 This plan targets a free hackathon demonstration. Provider plans, regional availability, terms and quotas change. Verify them at deployment time and obtain data-owner approval before processing real data. Free hosting cannot by itself guarantee availability or timely background work.
 
 ## 1. Select and budget services

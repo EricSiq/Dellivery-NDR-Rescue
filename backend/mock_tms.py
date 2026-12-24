@@ -11,6 +11,7 @@ class MockTMS:
         self.shipments = deepcopy(shipments or {})
         self.operations = {}
         self.drop_next_ack = False
+        self.wrong_next_slot = False
         self.requests = []
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
@@ -56,6 +57,9 @@ class MockTMS:
         if route == "reattempt":
             shipment["status"] = "REATTEMPT_SCHEDULED"
             shipment["next_attempt"] = {field: payload[field] for field in ("date", "slot")}
+            if self.wrong_next_slot:
+                self.wrong_next_slot = False
+                shipment["next_attempt"]["slot"] = "evening" if payload["slot"] != "evening" else "morning"
             event = "REATTEMPT_SCHEDULED"
         elif route == "address":
             shipment["address"] = payload
