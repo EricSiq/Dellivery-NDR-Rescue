@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Release process-local conversation and shipment locks when no caller holds them. Bound active TMS credential windows to 1,024 and reclaim expired windows without evicting active quota history.
+
 - Apply friendly and formal brand greetings to Hindi, Tamil and Hinglish openings as well as English. Neutral tone preserves the original opening.
 
 - Use the model's language hint for Romanized Hindi when local hints miss it. Preserve native-script detection and constrain the accepted language values.

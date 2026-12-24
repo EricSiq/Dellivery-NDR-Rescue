@@ -3,7 +3,6 @@ import hashlib
 import uuid
 import asyncio
 import httpx
-from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -21,11 +20,12 @@ from backend.llm import extract
 from backend.diagnostics import trace
 from backend.policy import action_allowed, get_policy, opening_tone
 from backend.clock import source_timestamp, today_ist
+from backend.locks import LockPool
 
 router = APIRouter(prefix="/api/eval")
 limiter = RateLimiter()
-conversation_locks = defaultdict(asyncio.Lock)
-shipment_locks = defaultdict(asyncio.Lock)
+conversation_locks = LockPool()
+shipment_locks = LockPool()
 
 
 def tenant_id(key: str) -> str:

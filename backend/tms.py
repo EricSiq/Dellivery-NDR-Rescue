@@ -25,10 +25,12 @@ def retry_after_seconds(response) -> float:
 class RateLimiter:
     """Per-key rolling window for a single application process."""
 
-    def __init__(self, limit: int = 25):
+    def __init__(self, limit: int = 25, max_keys: int = 1024):
         self.limit = limit
+        self.max_keys = max_keys
         self.windows: dict[str, deque] = {}
         self.lock = asyncio.Lock()
+        self.last_sweep = None
 
     async def acquire(self, key: str, max_wait: float | None = None, background: bool = False):
         fingerprint = hashlib.sha256(key.encode()).hexdigest()
@@ -36,6 +38,13 @@ class RateLimiter:
         while True:
             async with self.lock:
                 now = time.monotonic()
+                if fingerprint not in self.windows and len(self.windows) >= self.max_keys:
+                    if self.last_sweep is None or now - self.last_sweep >= 60:
+                        self.windows = {key: values for key, values in self.windows.items()
+                                        if values and now - values[-1] < 60}
+                        self.last_sweep = now
+                    if len(self.windows) >= self.max_keys:
+                        raise httpx.TransportError("TMS credential capacity exhausted")
                 window = self.windows.setdefault(fingerprint, deque())
                 while window and now - window[0] >= 60:
                     window.popleft()
