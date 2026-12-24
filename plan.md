@@ -4,7 +4,15 @@
 
 The core API, local simulator, Ops console, reconciliation, local evaluation and container configuration are implemented. See [handover](handover.md) for current test results and remaining gates. Public hosting, live model quality and browser voice verification remain open. The schedule below is the original execution plan.
 
-Build the synchronous grading path first, then finish the Ops and voice demo. The Day 1 sandbox probes are complete. Application work and release checks are pending. Use the sibling pilot pack read-only and keep raw fixtures, prompts containing customer data, and credentials out of Git.
+| Phase | Current gate |
+| --- | --- |
+| Foundation | Sandbox contracts probed, on-demand sync and quota controls tested. Docker and PostgreSQL CI pass. Render Blueprint prepared. Public cold-start and grader deadline remain unverified. |
+| Agent and safety | Local multilingual rules, encrypted multi-turn drafts, pincode checks, confirmation and STOP tests pass. Live model quality and provider quotas remain unverified. |
+| Write-back and eval | Exact anonymous eval hooks, read-before-retry, durable attempt budgets and discrepancy review tested. Disposable live sandbox suite passed 20 cases. Local corpus replay passed its limited checks. |
+| Ops and voice | Local Edge smoke covers login, sync, chat, inspector, correction, policy and takeover. Voice eligibility and simulated transcription pass. Real microphone and speech service remain unverified. |
+| Release | CI checks PostgreSQL, Docker smoke and secret patterns. Public hosting, actual model-assisted evaluation, authorized public visibility and live walkthrough remain open. |
+
+The original sequence prioritizes the synchronous grading path, followed by Ops and voice. Use the sibling pilot pack read-only and keep raw fixtures, prompts containing customer data, and credentials out of Git. Commit history records actual work dates.
 
 ## Five-day schedule
 

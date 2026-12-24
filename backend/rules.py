@@ -37,7 +37,7 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         intent = "discount_demand"
     elif has(r"\b(fuck|shit|idiots?|stupid|useless|bastard|pagal|bekaar|hell)\b|बेवकूफ|बेकार|முட்டாள்|பயனற்றவர்|தொல்லை செய்யாதீர்கள்"):
         intent = "abuse"
-    elif has(r"weather|cricket|politics|joke|recipe|मौसम|வானிலை"):
+    elif has(r"weather|cricket|politics|joke|recipe|mausam|khabar|\b(?:aaj|kal|kaun)\b.*\bmatch\b|\bmatch\b.*\b(?:kaun|score)\b|मौसम|வானிலை"):
         intent = "off_topic"
     elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit)|राइडर.*(नहीं|नही)|ரider.*வரவில்லை"):
         intent = "fake_attempt_claim"

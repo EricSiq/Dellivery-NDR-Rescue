@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from backend.agent import (CONFIRM_TEMPLATES, is_stop, is_confirmation, private_prompt, restore_entities, masked_extraction,
-                           resolve_address, script_language, validate_slot, REPLIES, POLICY_REPLIES, reply_for)
+                           resolve_address, script_language, validate_slot, REPLIES, POLICY_REPLIES)
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, Session
 from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed, operation_key, reconcile_write, retry_after_seconds
@@ -353,7 +353,7 @@ async def process_message(identifier: str, request: MessageRequest):
                     conversation.pending = None
                     conversation.state = "COLLECTING_DETAILS"
                     session.commit()
-                    return {"messages": [{"text": reply_for(request.text, "clarify")}]}
+                    return {"messages": [{"text": REPLIES[previous_language]["clarify"]}]}
                 if action == "reattempt":
                     target = date.fromisoformat(payload["date"])
                     today = today_ist()
@@ -396,7 +396,6 @@ async def process_message(identifier: str, request: MessageRequest):
                 session.refresh(conversation)
                 if conversation.suppressed:
                     return {"messages": []}
-                address = shipment.get("address") or {}
                 safe, vault = private_prompt(request.text)
                 draft_action = (conversation.pending or {}).get("draft_action")
                 draft = None
@@ -433,7 +432,7 @@ async def process_message(identifier: str, request: MessageRequest):
                         }]
                         conversation.pending = None
                         conversation.state = "COLLECTING_DETAILS"
-                        reply = reply_for(request.text, "fake")
+                        reply = REPLIES[language]["fake"]
                         conversation.events = [*conversation.events, {"type": "turn", "reply": reply,
                             "customer": safe, "language": language, "at": datetime.now(timezone.utc).isoformat()}]
                         session.commit()
@@ -487,10 +486,10 @@ async def process_message(identifier: str, request: MessageRequest):
                         conversation.pending = ({"draft_action": action, "draft": seal(draft)}
                             if draft and action_allowed(session, conversation, action) else None)
                         conversation.state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
-                        reply = POLICY_REPLIES[language].get(action, reply_for(request.text, "clarify"))
+                        reply = POLICY_REPLIES[language].get(action, REPLIES[language]["clarify"])
                 except (ValueError, KeyError, TypeError):
                     conversation.pending = None
-                    reply = reply_for(request.text, "details")
+                    reply = REPLIES[language]["details"]
             masked_customer, _ = private_prompt(request.text)
             audit_reply = reply.split(": {", 1)[0] if conversation.state == "AWAITING_CONFIRMATION" else reply
             conversation.events = [*conversation.events, {"type": "turn", "state": conversation.state,

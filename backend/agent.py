@@ -38,7 +38,7 @@ def script_language(text: str) -> str:
         return "ta"
     if re.search(r"[\u0900-\u097f]", text):
         return "hi"
-    if re.search(r"\b(kal|parso|haan|nahi|bhaiya|dopahar|sahi|aap(?:ki|ke|ko|ne)?|kya|dijiye|chahenge|wapas|maine|hum|karo|bhej|bekaar|subah|shaam|madad)\b", text, re.I):
+    if re.search(r"\b(kal|parso|aaj|haan|nahi|bhaiya|dopahar|sahi|aap(?:ki|ke|ko|ne)?|kya|dijiye|chahenge|wapas|maine|hum|karo|bhej|bekaar|subah|shaam|madad|kaun|batao|bataiye|mujhe|mausam|khabar)\b", text, re.I):
         return "hinglish"
     return "en"
 

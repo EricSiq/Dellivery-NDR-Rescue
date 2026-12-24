@@ -26,6 +26,16 @@ def test_address_and_localized_replies():
     result = classify("Address: 42 Lake Road, landmark: Main Gate, pincode: 411021")
     assert result.entities == {"line1": "42 Lake Road", "landmark": "Main Gate", "pincode": "411021"}
     assert "டெலிவரி" in reply_for("நாளை", "details")
+
+
+def test_hinglish_topic_and_language_hints():
+    from backend.agent import script_language
+
+    assert script_language("Aaj kaun sa match hai?") == "hinglish"
+    assert classify("Aaj kaun sa match hai?").intent == "off_topic"
+    assert script_language("Ek sawaal batao") == "hinglish"
+
+
 def test_opt_out_variants_and_promise_guard():
     from backend.agent import is_stop, safe_reply
 

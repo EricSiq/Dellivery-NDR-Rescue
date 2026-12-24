@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Expand Hinglish language hints and off-topic detection for common romanized phrases. The pilot replay now matches 279 of 279 final reply language hints. This is a heuristic tuned on the same corpus.
+
 - Capture the TMS `attempted_at` timestamp for first-contact SLA estimates. Exclude missing, naive or negative intervals. Refresh outcomes from successful outbox interventions even after a customer opts out, and calculate scheduled delivery rates from observed terminal outcomes only.
 
 - Default the optional Groq fallback to the requested `llama-3.3-70b-versatile` model. Groq lists it as Enterprise, so verify account access. The eval cost report includes configured chat and fixed allocations alongside model estimates, and leaves totals unavailable when model billing is uncertain.

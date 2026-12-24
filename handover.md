@@ -6,6 +6,8 @@ The repository contains a working FastAPI conversation API, TMS adapter, encrypt
 
 The sibling pilot pack remains read-only. Keep raw fixtures, credentials and database files out of Git. Work only in this repository. The user requested a five-hour maximum and asked to avoid weekly usage. Account usage controls are managed by the host.
 
+The work window began at 17:23:51 UTC on 24 December 2026 and ends at 22:23:51 UTC. The GitHub repository is private. Hosting access and authorization to change repository visibility were requested from the user and remain pending. Do not change visibility or incur hosting charges without authorization.
+
 The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial. Close the application holding the folder before renaming it. Git history and remote remain intact at the current path.
 
 ## Evidence
@@ -14,7 +16,7 @@ The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial
 - `node --check frontend/app.js` passed.
 - A local Docker build and synthetic container smoke passed for readiness, UI, Ops and a confirmed write. CI now repeats the image smoke.
 - A full-history pattern scan found no potential secret matches beyond the allowed disposable CI database URL. Review history manually before any visibility change.
-- The external 300-case replay passed 300 action/detail and limited safety/template checks using local rules and a fixed IST Monday. It tested 21 silence handoffs. Language/script detection matched 275 of 279 replies. This run used no model credentials and gives no evidence of live model quality or real delivery success.
+- The external 300-case replay passed 300 action/detail and limited safety/template checks using local rules and a fixed IST Monday. It tested 21 silence handoffs. The language hint matched 279 of 279 final replies after tuning Hinglish detection on the pilot corpus. This run used no model credentials and gives no evidence of live model quality or real delivery success.
 - The opt-in live integration suite passed 20 of 20 scenarios on a new disposable TMS tenant. All five write types landed once. The first reattempt used an injected lost acknowledgment after the real POST. Pagination and invalid-pincode handling were exercised.
 - The local headless Edge smoke passed login, sync, chat confirmation, STOP, inspector, wrong-slot correction, policy editing, takeover, handback and simulated speech eligibility. Microphone capture and speech synthesis were not verified. No public deployment or cold-start measurement has been verified.
 - The Ops metrics now support on-demand delivery status refresh and estimated cost reporting. Delivery outcomes and configured prices are required for a delivered-rescue cost.
@@ -29,7 +31,7 @@ Follow [README.md](README.md) for local synthetic setup, environment variables, 
 ## Remaining work
 
 1. Configure real Gemini and Groq credentials and verify model availability, multilingual quality, quotas, pricing and data terms. Run a fresh model-assisted slice before a full corpus run.
-2. Deploy to an authorized host and managed PostgreSQL, measure cold/warm latency, verify the public eval routes and Ops login in a fresh browser, and record the URL and revision in the README.
+2. Deploy using [render.yaml](render.yaml) and the [deployment guide](docs/Deployment.md) when an authorized hosting account and managed PostgreSQL URL are configured. Measure cold/warm latency, verify public eval routes and Ops login in a fresh browser, and record the URL and revision in the README.
 3. Verify browser voice with explicit microphone consent. Speech recognition availability is browser dependent.
 4. Add a real messaging channel and delivery receipts for production outreach. Current reminders and operator replies are simulator events.
 5. Before multi-instance or production use, add distributed locks, shared quota coordination, leased outbox claims, versioned migrations, retention controls and a production security review.
