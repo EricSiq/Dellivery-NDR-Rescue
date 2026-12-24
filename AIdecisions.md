@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Mask model-generated entity values and reply text in the authenticated inspector. The validated extraction remains available to local action validation.
+
 - Verify that a policy change blocks a previously proposed action and that model-invented address fields cannot reach TMS.
 
 - Add configurable per-provider rolling token budgets alongside RPM and concurrency limits. Reserve a conservative UTF-8 input estimate plus an output cap, then use reported usage when available. Include Gemini thinking tokens in estimated output cost.

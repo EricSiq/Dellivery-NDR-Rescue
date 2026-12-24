@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from backend.agent import Extraction
+from backend.agent import Extraction, masked_extraction
 from backend.config import get_settings
 from backend.diagnostics import trace
 from backend.clock import today_ist
@@ -130,7 +130,7 @@ async def extract(masked_text: str, context: dict) -> Extraction:
             cost = (input_tokens * input_rate + output_tokens * output_rate) / 1_000_000
         result.usage = {"provider": provider, "input_tokens": input_tokens,
                         "output_tokens": output_tokens, "estimated_inr": cost}
-        trace("structured_output", result.model_dump())
+        trace("structured_output", masked_extraction(result))
         trace("usage", {key: value for key, value in usage.items() if isinstance(value, int)})
         return result
     except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):

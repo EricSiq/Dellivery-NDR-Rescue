@@ -8,6 +8,7 @@ import pytest
 from backend import llm
 from backend.agent import private_prompt
 from backend.config import get_settings
+from backend.diagnostics import trace_context
 from backend.tms import RateLimiter
 
 
@@ -87,3 +88,32 @@ def test_gemini_cost_includes_thinking_tokens():
     assert llm.usage_counts("gemini", {"promptTokenCount": 100, "candidatesTokenCount": 20,
                                       "thoughtsTokenCount": 30}) == (100, 50)
     assert llm.usage_counts("groq", {"prompt_tokens": 100, "completion_tokens": 20}) == (100, 20)
+
+
+async def test_inspector_masks_model_generated_private_fields(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "gemini_api_key", "test")
+    monkeypatch.setattr(settings, "gemini_rpm", 12)
+    monkeypatch.setattr(settings, "gemini_tpm", 30000)
+    llm.windows.clear()
+    llm.token_windows.clear()
+    llm.cooldown_until.clear()
+    body = {"detected_language": "en", "intent": "address_update",
+            "entities": {"line1": "42 Lakshmi Road", "city": "Pune", "pincode": "411021"},
+            "reply_text": "Contact person@example.com"}
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={
+        "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}))
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs))
+    diagnostics = {}
+    token = trace_context.set(diagnostics)
+    try:
+        result = await llm.extract("address update", {})
+    finally:
+        trace_context.reset(token)
+        llm.windows.clear()
+        llm.token_windows.clear()
+        llm.cooldown_until.clear()
+    assert result.entities["city"] == "Pune"
+    rendered = json.dumps(diagnostics)
+    assert all(value not in rendered for value in ("Lakshmi", "Pune", "411021", "person@example.com"))
