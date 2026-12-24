@@ -1,5 +1,11 @@
 # Handover
 
+## Public deployment access check
+
+The current workspace has Docker and the existing Render Blueprint. No Render, Koyeb, Neon, PostgreSQL, Gemini or Groq credentials were found in process or Windows user and machine environment variables. No repository `.env` exists. Hosting CLIs are unavailable.
+
+To proceed, configure an authorized Render account with access to the private repository, a managed PostgreSQL URL, a disposable TMS key and model provider keys in the hosting secret store. Local model validation can use securely configured provider environment variables. After deployment, run the host probe and a synthetic model slice, then record the public URL, revision, latency and measured results here. Keep credentials out of Git and chat.
+
 ## State on 24 December 2026
 
 The repository contains a working FastAPI conversation API, TMS adapter, encrypted outbox, recovery, local language rules, optional model adapters, Ops console, simulator, policy editor, reminders and browser voice input. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the actual boundaries and [AIdecisions.md](AIdecisions.md) for decisions.

@@ -1,5 +1,11 @@
 # AI decisions
 
+## Public deployment access review
+
+- Checked process and Windows user and machine environment variables for Render, Koyeb, Neon, PostgreSQL, Gemini and Groq access. None were configured. The repository has no private `.env` file. No secret values were printed.
+- Docker is available locally. Hosting CLIs were absent. Retain the Render Blueprint and managed PostgreSQL deployment path until account access is configured.
+- Live model quality and public latency remain unverified. Configure provider keys in the host secret store and use synthetic cases for validation.
+
 ## Implementation checkpoint, 24 December 2026
 
 - Keep eval hooks anonymous behind the explicit environment flag. Scope Ops access to the configured demo tenant and require Basic authentication.
