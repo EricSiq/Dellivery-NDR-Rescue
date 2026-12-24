@@ -151,3 +151,34 @@ async def test_model_language_hint_can_identify_romanized_hindi(fake_environment
         cid = start.json()["conversation_id"]
         response = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "zara samjhaiye"})
         assert "madad" in response.json()["messages"][0]["text"]
+
+
+async def test_policy_change_blocks_a_pending_confirmation(fake_environment):
+    from backend.store import BrandConfig
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        await client.post(path, json={"text": "Deliver today morning"})
+        with eval_api.Session.begin() as session:
+            session.add(BrandConfig(tenant_id=eval_api.tenant_id("sandbox"), brand="",
+                                    tone="neutral", allowed_actions=[]))
+        result = await client.post(path, json={"text": "Yes, correct"})
+        assert result.status_code == 200
+        assert fake_environment == []
+
+
+async def test_model_cannot_invent_an_address(fake_environment, monkeypatch):
+    async def extract(text, context):
+        return Extraction(detected_language="en", intent="address_update",
+                          entities={"line1": "Invented Road", "landmark": "Gate", "pincode": "411021"})
+
+    monkeypatch.setattr(eval_api, "extract", extract)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        await client.post(path, json={"text": "Please change my address"})
+        await client.post(path, json={"text": "Yes, correct"})
+        assert fake_environment == []
