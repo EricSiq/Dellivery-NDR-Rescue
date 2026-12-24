@@ -299,8 +299,15 @@ async def stop_conversation(identifier, text):
             suppressed=True, state="OPTED_OUT", pending=None))
         session.execute(update(Outbox).where(Outbox.conversation_id.in_(peers),
             Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
-        row.events = [*row.events, {"type": "opt_out_requested", "state": "OPTED_OUT",
-                                    "language": language, "at": datetime.now(timezone.utc).isoformat()}]
+        event = {"type": "opt_out_requested", "state": "OPTED_OUT", "language": language,
+                 "at": datetime.now(timezone.utc).isoformat()}
+        try:
+            event["transcript_sealed"] = seal({"customer": text,
+                "reply": REPLIES.get(language, REPLIES["en"])["stop"]})
+        except (ValueError, HTTPException):
+            # Suppression must survive an unavailable encryption key.
+            pass
+        row.events = [*row.events, event]
         if not session.get(Outbox, operation):
             session.add(Outbox(key=operation, conversation_id=identifier, action="opt_out", payload={}))
     async with conversation_locks[identifier]:
@@ -341,7 +348,8 @@ async def process_message(identifier: str, request: MessageRequest):
             if conversation.state == "HUMAN_TAKEOVER" and not conversation.suppressed:
                 masked, _ = private_prompt(request.text)
                 conversation.events = [*conversation.events, {"type": "customer_during_takeover",
-                    "customer": masked, "at": datetime.now(timezone.utc).isoformat()}]
+                    "customer": masked, "transcript_sealed": seal({"customer": request.text}),
+                    "at": datetime.now(timezone.utc).isoformat()}]
                 session.commit()
                 return {"messages": []}
             elif conversation.suppressed or conversation.state in {"RESOLVED", "CLOSED_POLITELY"}:
@@ -446,7 +454,8 @@ async def process_message(identifier: str, request: MessageRequest):
                         conversation.state = "COLLECTING_DETAILS"
                         reply = REPLIES[language]["fake"]
                         conversation.events = [*conversation.events, {"type": "turn", "reply": reply,
-                            "customer": safe, "language": language, "at": datetime.now(timezone.utc).isoformat()}]
+                            "customer": safe, "transcript_sealed": seal({"customer": request.text, "reply": reply}),
+                            "language": language, "at": datetime.now(timezone.utc).isoformat()}]
                         session.commit()
                         return {"messages": [{"text": reply}]}
                     if action == "reattempt":
@@ -508,6 +517,7 @@ async def process_message(identifier: str, request: MessageRequest):
             audit_reply = reply.split(": {", 1)[0] if conversation.state == "AWAITING_CONFIRMATION" else reply
             conversation.events = [*conversation.events, {"type": "turn", "state": conversation.state,
                                                            "customer": masked_customer, "reply": audit_reply,
+                                                           "transcript_sealed": seal({"customer": request.text, "reply": reply}),
                                                            "at": datetime.now(timezone.utc).isoformat(),
                                                            "language": language,
                                                            "usage": result.usage if "result" in locals() else {}}]

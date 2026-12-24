@@ -227,3 +227,30 @@ async def test_repeated_confirmation_preserves_pending_recovery(fake_environment
             assert session.get(Conversation, cid).state == "WRITING_TO_TMS"
             assert session.query(Outbox).one().status == "PENDING"
         assert fake_environment == []
+
+
+async def test_transcript_requires_tenant_auth_and_is_encrypted(fake_environment, monkeypatch):
+    from backend import ops
+    from backend.store import Conversation
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ops_username", "demo")
+    monkeypatch.setattr(settings, "ops_password", "test-only")
+    monkeypatch.setattr(settings, "demo_tms_key", "sandbox")
+    monkeypatch.setattr(ops, "Session", eval_api.Session)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        await client.post(f"/api/eval/conversations/{cid}/messages",
+                          json={"text": "Deliver today morning near Lakshmi House"})
+        with eval_api.Session() as session:
+            assert "Lakshmi House" not in str(session.get(Conversation, cid).events)
+        path = f"/api/ops/conversations/{cid}/transcript"
+        assert (await client.get(path)).status_code in {401, 403}
+        timeline = await client.get("/api/ops/conversations", auth=("demo", "test-only"))
+        assert "transcript_sealed" not in timeline.text
+        response = await client.get(path, auth=("demo", "test-only"))
+        assert response.headers["cache-control"] == "no-store"
+        assert any("Lakshmi House" in item["text"] for item in response.json()["messages"])
+        monkeypatch.setattr(settings, "demo_tms_key", "other-tenant")
+        assert (await client.get(path, auth=("demo", "test-only"))).status_code == 404

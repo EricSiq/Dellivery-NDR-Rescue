@@ -29,6 +29,8 @@ Set `GEMINI_API_KEY` and optionally `GROQ_API_KEY` and `GROQ_MODEL` for model-as
 
 Use **Refresh delivery outcomes** to read up to 50 shipments with successful interventions from TMS on demand. Metrics count distinct AWBs and only count observed `DELIVERED` shipments as delivered rescues. The scheduled delivery rate excludes pending outcomes. First-contact SLA uses the generated opening and the TMS `attempted_at` timestamp, when available. Configure `CHAT_MESSAGE_COST_INR` and `PILOT_FIXED_COST_INR` for an estimated cost calculation. The estimate excludes untracked voice costs and remains unavailable when model prices are missing. A pilot-wide RTO rate requires the full COD shipment denominator.
 
+The queue shows a masked timeline. Select a conversation and choose **Reveal transcript** to view its encrypted messages in the authenticated demo console. Access is recorded and the response is not cached. Use synthetic data and define retention and deletion controls before handling real customer messages.
+
 The eval hooks are disabled by default. Enable them for the sandbox grader with `ENABLE_EVAL_HOOKS=true`. The exact anonymous requests are
 
 ~~~json

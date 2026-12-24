@@ -5,7 +5,7 @@ import httpx
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from sqlalchemy import select, update
 from pydantic import BaseModel, Field
@@ -83,8 +83,36 @@ def conversations(state: str | None = None):
             query = query.where(Conversation.state == state)
         return [{"id": row.id, "awb": row.awb, "state": row.state, "suppressed": row.suppressed,
                  "brand": row.brand, "suspected_fake_attempt": row.suspected_fake_attempt,
-                 "events": [{k: v for k, v in event.items() if k != "sealed"} for event in row.events]}
+                 "events": [{k: v for k, v in event.items() if k not in {"sealed", "transcript_sealed"}}
+                            for event in row.events]}
                 for row in session.scalars(query.limit(200))]
+
+
+@router.get("/conversations/{identifier}/transcript", dependencies=[Depends(authorize)])
+async def transcript(identifier: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    async with eval_api.conversation_locks[identifier]:
+        return read_transcript(identifier)
+
+
+def read_transcript(identifier: str):
+    with Session.begin() as session:
+        row = session.get(Conversation, identifier)
+        if not row or row.tenant_id != demo_tenant():
+            raise HTTPException(404, "Conversation not found")
+        messages = []
+        for event in row.events:
+            if event.get("type") == "opening":
+                messages.append({"role": "agent", "text": event["text"]})
+            elif event.get("type") == "operator_reply" and "sealed" in event:
+                messages.append({"role": "operator", "text": eval_api.unseal(event["sealed"])["text"]})
+            elif "transcript_sealed" in event:
+                content = eval_api.unseal(event["transcript_sealed"])
+                for role in ("customer", "reply"):
+                    if role in content:
+                        messages.append({"role": "agent" if role == "reply" else role, "text": content[role]})
+        row.events = [*row.events, {"type": "transcript_viewed", "at": datetime.now(timezone.utc).isoformat()}]
+    return {"messages": messages}
 
 
 @router.get("/outbox", dependencies=[Depends(authorize)])

@@ -25,6 +25,21 @@ document.getElementById("login").addEventListener("submit", async (event) => {
         const detail = document.getElementById("detail");
         const pre = document.createElement("pre");
         pre.textContent = JSON.stringify(row.events, null, 2);
+        const reveal = document.createElement("button");
+        reveal.textContent = "Reveal transcript";
+        const transcript = document.createElement("pre");
+        reveal.onclick = async () => {
+          if (transcript.textContent) {
+            transcript.textContent = "";
+            reveal.textContent = "Reveal transcript";
+            return;
+          }
+          try {
+            const result = await load("/api/ops/conversations/" + row.id + "/transcript");
+            transcript.textContent = result.messages.map(message => message.role + ": " + message.text).join("\n");
+            reveal.textContent = "Hide transcript";
+          } catch (error) { status.textContent = error.message; }
+        };
         const takeover = document.createElement("button");
         takeover.textContent = "Take over";
         takeover.onclick = async () => {
@@ -67,7 +82,7 @@ document.getElementById("login").addEventListener("submit", async (event) => {
               "/api/ops/conversations/" + row.id + "/verify-correction", {})).state;
           } catch (error) { status.textContent = error.message; }
         };
-        detail.replaceChildren(pre, takeover, reply, sendReply, handback, repair, verify);
+        detail.replaceChildren(pre, reveal, transcript, takeover, reply, sendReply, handback, repair, verify);
       };
       queue.append(button);
     }
