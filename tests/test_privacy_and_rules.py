@@ -35,3 +35,12 @@ def test_opt_out_variants_and_promise_guard():
     for message in ("We offer free shipping", "We will return your money", "இலவச டெலிவரி", "पैसे वापस"):
         assert not safe_reply(message)
     assert safe_reply("Please contact the delivery desk.")
+
+
+def test_confirmation_requires_an_unambiguous_response():
+    from backend.agent import is_confirmation
+
+    for text in ("Yes, please", "Yes, go ahead", "haan kar do", "ஆம் உறுதிப்படுத்துகிறேன்"):
+        assert is_confirmation(text)
+    for text in ("Yes, but evening", "No, don't confirm", "yes tomorrow", "maybe"):
+        assert not is_confirmation(text)

@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Accept a small allowlist of explicit English, Hinglish, Hindi and Tamil confirmations. Reject responses containing corrections or additional details so they cannot silently authorize a pending write.
+
 - Record proposed actions, customer confirmations and write outcomes in the Ops timeline. Include validated slot dates and action types, while retaining only field-presence indicators for addresses.
 
 - Reserve five of the 25 rolling TMS request slots for interactive traffic. Background sync and outcome refresh wait when the shared per-key window reaches 20 requests. This is process-local coordination.

@@ -25,7 +25,11 @@ def is_stop(text: str) -> bool:
 def is_confirmation(text: str) -> bool:
     normalized = re.sub(r"[,!.?।]+", " ", text.casefold())
     normalized = " ".join(normalized.split())
-    return normalized in {"yes", "yes correct", "haan sahi hai", "हाँ सही है", "हां सही है", "ஆம் சரி"}
+    return normalized in {
+        "yes", "yes correct", "yes please", "yes go ahead", "confirm", "confirmed",
+        "haan sahi hai", "haan kar do", "haan confirm hai", "हाँ सही है", "हां सही है",
+        "हाँ कर दीजिए", "ஆம் சரி", "ஆம் உறுதிப்படுத்துகிறேன்", "சரி உறுதி செய்கிறேன்",
+    }
 
 
 
