@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Add a Git-history secret and fixture pattern scan to CI. The initial scan found only the explicitly allowed disposable PostgreSQL CI URL. Pattern scanning cannot establish that history contains no sensitive data.
+
 - Prepare a Render Docker Blueprint and an explicit host latency probe. Hosted mode requires PostgreSQL, demo credentials and a valid Fernet key. No hosting service was created without an authorized account.
 
 - Gate browser voice on consent and the current conversation state. Recheck eligibility while listening and before accepting a transcript. Disclose possible browser speech-service processing and omit confirmation details from spoken replies.
