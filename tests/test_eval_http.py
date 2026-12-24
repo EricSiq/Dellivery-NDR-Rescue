@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 
 import httpx
 import pytest
@@ -11,10 +12,12 @@ from backend.agent import Extraction
 from backend.config import get_settings
 from backend.main import app
 from backend.store import Base
+from backend.clock import reference_date
 
 
 @pytest.fixture
 def fake_environment(monkeypatch, tmp_path):
+    date_token = reference_date.set(date(2026, 12, 21))
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     monkeypatch.setattr(eval_api, "Session", sessionmaker(bind=engine, expire_on_commit=False))
@@ -51,6 +54,7 @@ def fake_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(eval_api, "extract", extract)
     monkeypatch.setattr(eval_api, "reconcile_write", write)
     yield writes
+    reference_date.reset(date_token)
     engine.dispose()
 
 

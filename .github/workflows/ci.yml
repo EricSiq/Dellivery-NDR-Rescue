@@ -30,3 +30,5 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://rescue:test-only@localhost:5432/rescue_test
       - run: node --check frontend/app.js
+      - run: docker build -t dellivery-ndr-rescue:ci .
+      - run: uv run python -m evals.container_smoke dellivery-ndr-rescue:ci

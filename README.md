@@ -53,6 +53,8 @@ The opt-in command `uv run python -m evals.live_integration --execute-live` crea
 
 Build the included Dockerfile or run `uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1`. Configure secrets through the host. Check `/health/live` and `/health/ready`, then measure cold and warm eval latency on the actual host. The limiter, locks and scheduler require one process. Shared coordination is needed before scaling to multiple workers or replicas.
 
+For a local image smoke, run `docker build -t dellivery-ndr-rescue:local-check .` followed by `uv run python -m evals.container_smoke`. The test starts and removes its own synthetic container.
+
 No public deployment URL has been verified. A hosting account, database and provider credentials are needed to complete the public release. See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [decisions](AIdecisions.md) and [handover](handover.md).
 
 ## Feature status

@@ -8,6 +8,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet
 from playwright.sync_api import expect, sync_playwright
@@ -82,8 +84,9 @@ def run():
                         page.get_by_role("button", name="Send", exact=True).click()
                         expect(page.locator("#chat p")).to_have_count(count)
 
+                    day = "tomorrow" if datetime.now(ZoneInfo("Asia/Kolkata")).weekday() == 6 else "today"
                     start("DEMO0001")
-                    say("Deliver tomorrow morning", 3)
+                    say(f"Deliver {day} morning", 3)
                     say("Yes, correct", 5)
                     expect(page.locator("#inspector")).to_contain_text("SUCCEEDED")
                     page.get_by_text("Browser voice demo").click()
@@ -96,7 +99,7 @@ def run():
                     page.get_by_role("button", name="Simulate wrong slot on next reattempt").click()
                     expect(page.locator("#status")).to_contain_text("wrong_slot")
                     start("DEMO0006")
-                    say("Deliver tomorrow morning", 3)
+                    say(f"Deliver {day} morning", 3)
                     say("Yes, correct", 5)
                     expect(page.locator("#inspector")).to_contain_text("NEEDS_REVIEW")
                     page.get_by_role("button", name="Load queue").click()

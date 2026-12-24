@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Pin the container's uv version and verify the built image with a disposable synthetic container in CI. The local Docker build and readiness/UI/Ops/confirmed-write smoke passed. Use an IST-safe test date to avoid Sunday-dependent failures.
+
 - Recognize common explicit opt-out variants before classification, including “STOP please” and “do not contact me”. Expand the operator promise filter for free shipping and money-back language.
 
 - Add an optional Playwright smoke using the installed Edge channel and a temporary synthetic database. Return 403 for invalid Ops credentials to avoid native browser authentication prompts during fetch. Verify login, sync, chat, correction, policy editing and takeover in the browser. Microphone consent and actual speech remain unverified.
