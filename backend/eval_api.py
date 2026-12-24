@@ -363,11 +363,13 @@ async def process_message(identifier: str, request: MessageRequest):
                         session.commit()
                         return {"messages": [{"text": REPLIES[previous_language]["expired"]}]}
                 operation = operation_key(key, conversation.awb, conversation.ndr_id, action, payload)
-                unresolved = session.scalars(select(Outbox.key).join(Conversation,
+                unresolved = session.scalars(select(Outbox).join(Conversation,
                     Outbox.conversation_id == Conversation.id).where(
                     Conversation.tenant_id == conversation.tenant_id, Conversation.awb == conversation.awb,
                     Outbox.status.in_(["PENDING", "IN_FLIGHT", "NEEDS_REVIEW"]))).first()
                 if unresolved:
+                    if unresolved.key == operation and unresolved.status in {"PENDING", "IN_FLIGHT"}:
+                        raise HTTPException(503, "TMS outcome pending reconciliation")
                     conversation.pending = None
                     conversation.state = "HUMAN_TAKEOVER"
                     session.commit()

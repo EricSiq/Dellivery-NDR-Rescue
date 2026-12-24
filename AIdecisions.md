@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- A repeated confirmation for the same pending operation returns its reconciliation status without cancelling recovery or issuing another POST.
+
 - Exercise every mutation with timeout and HTTP 500 faults both before and after landing. Assert the same key, a read before retry and one remote timeline event.
 
 - Recheck suppression and takeover before every recovery POST, including retries after a backoff. Preserve the operation for a read-only reconciliation before cancellation.

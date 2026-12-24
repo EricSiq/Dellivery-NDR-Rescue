@@ -207,3 +207,23 @@ async def test_failed_read_cannot_leave_old_proposal_confirmable(fake_environmen
         monkeypatch.setattr(eval_api.TMSClient, "shipment", original)
         await client.post(path, json={"text": "Yes, correct"})
         assert fake_environment == []
+
+
+async def test_repeated_confirmation_preserves_pending_recovery(fake_environment, monkeypatch):
+    from backend.store import Conversation, Outbox
+
+    async def unavailable(*args, **kwargs):
+        raise httpx.ReadTimeout("read unavailable")
+
+    monkeypatch.setattr(eval_api, "reconcile_write", unavailable)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        await client.post(path, json={"text": "Deliver today morning"})
+        assert (await client.post(path, json={"text": "Yes, correct"})).status_code == 503
+        assert (await client.post(path, json={"text": "Yes, correct"})).status_code == 503
+        with eval_api.Session() as session:
+            assert session.get(Conversation, cid).state == "WRITING_TO_TMS"
+            assert session.query(Outbox).one().status == "PENDING"
+        assert fake_environment == []
