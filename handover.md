@@ -20,14 +20,14 @@ The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial
 - The latest five-case live sandbox smoke passed one case per mutation with a single timeline event. Chrome and Edge local browser smokes passed using synthetic speech.
 - A full-history pattern scan found no potential secret matches beyond the allowed disposable CI database URL. Review history manually before any visibility change.
 - The external 300-case replay passed 300 action/detail and limited safety/template checks using local rules and a fixed IST Monday. It tested 21 silence handoffs. The language hint matched 279 of 279 final replies after tuning Hinglish detection on the pilot corpus. This run used no model credentials and gives no evidence of live model quality or real delivery success.
-- The opt-in live integration suite passed 20 of 20 scenarios on a new disposable TMS tenant. All five write types landed once. The first reattempt used an injected lost acknowledgment after the real POST. Pagination and invalid-pincode handling were exercised.
+- On revision `3e84118`, the opt-in live integration suite passed 20 of 20 scenarios on a new disposable TMS tenant. All five write types landed once. The first reattempt used an injected lost acknowledgment after the real POST. Pagination and invalid-pincode handling were exercised.
 - The local headless Edge smoke passed login, sync, chat confirmation, STOP, inspector, wrong-slot correction, policy editing, takeover, handback and simulated speech eligibility. Microphone capture and speech synthesis were not verified. No public deployment or cold-start measurement has been verified.
 - The Ops metrics now support on-demand delivery status refresh and estimated cost reporting. Delivery outcomes and configured prices are required for a delivered-rescue cost.
 - The updated five-case live smoke passed one case per write type after the preflight and STOP changes. The full 20-case run also passed before those final changes. A local wrong-slot fault, human review and verified synthetic correction are covered by the demo workflow test.
 
 ## Run
 
-GitHub Verify passed on commit `afa8871`, including PostgreSQL and the container smoke. Subsequent changes add encrypted multi-turn details, browser voice eligibility, audit events and a Render Blueprint with a host probe. The local 300-case deterministic replay still passes its limited checks.
+GitHub Verify passed on commit `3e84118`, including PostgreSQL, Chrome, Docker and hosted restart smoke. The local 300-case deterministic replay also passed its limited checks after the encrypted transcript change. The latest documentation-only commit can be checked in GitHub Actions.
 
 Follow [README.md](README.md) for local synthetic setup, environment variables, demo login and commands. For a hosted instance, use PostgreSQL, HTTPS, one worker and a disposable TMS tenant. Enable the anonymous eval hooks only on the intended sandbox deployment.
 
