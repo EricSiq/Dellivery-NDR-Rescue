@@ -66,7 +66,7 @@ No public deployment URL has been verified. A hosting account, database and prov
 | English, Hinglish, Hindi and Tamil | Local rules and templates implemented; live model quality remains unverified |
 | Ops queue, takeover, handback, policy editor and inspector | Local Edge synthetic walkthrough passed |
 | Reminder and silence handoff | Timed local events with restart recovery; external channel delivery remains unimplemented |
-| Browser voice | Consent-gated Web Speech input and optional speech synthesis; availability depends on browser |
+| Browser voice | Consent- and state-gated Web Speech input and optional speech synthesis; availability depends on browser and its speech service |
 | Cost tracking | On-demand delivery observations and estimated cost with configured rates; excludes untracked voice costs |
 | Public hosting | Container and CI prepared; live deployment pending |
 

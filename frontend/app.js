@@ -184,7 +184,8 @@ function bubble(text, sender) {
   line.textContent = text;
   document.getElementById("chat").append(line);
   if (sender === "agent" && document.getElementById("read-aloud").checked && "speechSynthesis" in window) {
-    const utterance = new SpeechSynthesisUtterance(text);
+    const spoken = text.includes(": {") ? text.split(": {", 1)[0] : text;
+    const utterance = new SpeechSynthesisUtterance(spoken);
     utterance.lang = document.getElementById("speech-language").value;
     window.speechSynthesis.speak(utterance);
   }
@@ -214,13 +215,24 @@ document.getElementById("send").onsubmit = async (event) => {
   } catch (error) { status.textContent = error.message; }
 };
 
-document.getElementById("listen").onclick = () => {
+document.getElementById("listen").onclick = async () => {
   const voiceStatus = document.getElementById("voice-status");
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!document.getElementById("consent").checked || !conversationId) {
     voiceStatus.textContent = "Start a conversation and consent first.";
     return;
   }
+  const voiceConversation = conversationId;
+  try {
+    const eligibility = await load("/api/ops/simulator/" + voiceConversation + "/voice-eligibility");
+    if (!eligibility.eligible) {
+      voiceStatus.textContent = "Voice is unavailable for this conversation.";
+      return;
+    }
+  } catch (error) {
+    voiceStatus.textContent = "Could not verify voice eligibility.";
+    return;
+  }
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
     voiceStatus.textContent = "Speech recognition is unavailable in this browser.";
     return;
@@ -229,13 +241,38 @@ document.getElementById("listen").onclick = () => {
   recognition.lang = document.getElementById("speech-language").value;
   recognition.interimResults = false;
   recognition.onstart = () => { voiceStatus.textContent = "Listening…"; };
-  recognition.onerror = () => { voiceStatus.textContent = "Microphone or speech service unavailable."; };
-  recognition.onresult = () => {
-    document.getElementById("message").value = recognition.results[0][0].transcript;
-    voiceStatus.textContent = "Review the transcript and send it through the chat.";
+  let eligibilityTimer;
+  const cleanup = () => clearInterval(eligibilityTimer);
+  recognition.onend = cleanup;
+  recognition.onerror = () => {
+    cleanup();
+    voiceStatus.textContent = "Microphone or speech service unavailable.";
+  };
+  recognition.onresult = async () => {
+    cleanup();
+    try {
+      const eligibility = await load("/api/ops/simulator/" + voiceConversation + "/voice-eligibility");
+      if (!eligibility.eligible || voiceConversation !== conversationId) {
+        voiceStatus.textContent = "Voice is unavailable for this conversation.";
+        return;
+      }
+      document.getElementById("message").value = recognition.results[0][0].transcript;
+      voiceStatus.textContent = "Review the transcript and send it through the chat.";
+    } catch (error) {
+      voiceStatus.textContent = "Could not verify voice eligibility.";
+    }
   };
   try {
     recognition.start();
+    eligibilityTimer = setInterval(async () => {
+      try {
+        const state = await load("/api/ops/simulator/" + voiceConversation + "/voice-eligibility");
+        if (state.eligible && voiceConversation === conversationId && document.getElementById("consent").checked) return;
+      } catch (error) { /* Stop listening if eligibility cannot be verified. */ }
+      cleanup();
+      recognition.abort();
+      voiceStatus.textContent = "Voice is unavailable for this conversation.";
+    }, 3000);
   } catch (error) {
     voiceStatus.textContent = "Microphone or speech service unavailable.";
   }

@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Gate browser voice on consent and the current conversation state. Recheck eligibility while listening and before accepting a transcript. Disclose possible browser speech-service processing and omit confirmation details from spoken replies.
+
 - Accept a small allowlist of explicit English, Hinglish, Hindi and Tamil confirmations. Reject responses containing corrections or additional details so they cannot silently authorize a pending write.
 
 - Record proposed actions, customer confirmations and write outcomes in the Ops timeline. Include validated slot dates and action types, while retaining only field-presence indicators for addresses.

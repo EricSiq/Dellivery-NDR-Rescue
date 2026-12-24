@@ -239,6 +239,15 @@ def operator_messages(identifier: str):
                              if event.get("type") == "operator_reply"]}
 
 
+@router.get("/simulator/{identifier}/voice-eligibility", dependencies=[Depends(authorize)])
+def voice_eligibility(identifier: str):
+    with Session() as session:
+        row = session.get(Conversation, identifier)
+        if not row or row.tenant_id != demo_tenant():
+            raise HTTPException(404, "Conversation not found")
+        return {"eligible": not row.suppressed and row.state == "AWAITING_CUSTOMER"}
+
+
 @router.get("/metrics", dependencies=[Depends(authorize)])
 def metrics():
     with Session() as session:

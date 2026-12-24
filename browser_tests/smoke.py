@@ -56,6 +56,16 @@ def run():
                     args=["--disable-background-networking"])
                 try:
                     page = browser.new_page()
+                    # Exercise the voice UI without requesting microphone access.
+                    page.add_init_script("""
+                      window.SpeechRecognition = class {
+                        start() {
+                          this.onstart?.();
+                          this.results = [[{transcript: "Deliver today morning"}]];
+                          setTimeout(() => this.onresult?.(), 10);
+                        }
+                      };
+                    """)
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(url + "/ui/")
@@ -92,6 +102,9 @@ def run():
                     page.get_by_text("Browser voice demo").click()
                     page.get_by_role("button", name="Speak", exact=True).click()
                     expect(page.locator("#voice-status")).to_contain_text("consent")
+                    page.locator("#consent").check()
+                    page.get_by_role("button", name="Speak", exact=True).click()
+                    expect(page.locator("#voice-status")).to_contain_text("unavailable")
                     say("STOP", 7)
                     expect(page.locator("#inspector")).to_contain_text("opt_out")
 
@@ -116,10 +129,15 @@ def run():
                     expect(page.locator("#status")).to_contain_text("Brand policy saved")
 
                     start("DEMO0003")
+                    page.get_by_role("button", name="Speak", exact=True).click()
+                    expect(page.locator("#message")).to_have_value("Deliver today morning")
+                    expect(page.locator("#voice-status")).to_contain_text("Review the transcript")
                     page.get_by_role("button", name="Load queue").click()
                     page.locator("#queue button").filter(has_text="DEMO0003").click()
                     page.get_by_role("button", name="Take over").click()
                     expect(page.locator("#status")).to_contain_text("Takeover active")
+                    page.get_by_role("button", name="Speak", exact=True).click()
+                    expect(page.locator("#voice-status")).to_contain_text("unavailable")
                     page.get_by_placeholder("Operator reply").fill("Please contact the delivery desk.")
                     page.get_by_role("button", name="Send as operator").click()
                     expect(page.locator("#status")).to_contain_text("Operator reply sent")

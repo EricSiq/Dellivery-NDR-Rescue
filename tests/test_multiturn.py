@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend import eval_api
+from backend import eval_api, ops
 from backend.clock import reference_date
 from backend.config import get_settings
 from backend.demo_tms import demo_mock
@@ -20,6 +20,7 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
     for key, value in {
         "enable_eval_hooks": True, "demo_local_tms": True, "demo_tms_key": "local-demo",
         "encryption_key": Fernet.generate_key().decode(), "gemini_api_key": "", "groq_api_key": "",
+        "ops_username": "demo", "ops_password": "test-only",
     }.items():
         monkeypatch.setattr(settings, key, value)
     demo_mock.cache_clear()
@@ -28,6 +29,7 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(eval_api, "Session", sessions)
+    monkeypatch.setattr(ops, "Session", sessions)
     monkeypatch.setattr(eval_api, "limiter", RateLimiter(limit=1000))
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
@@ -42,7 +44,10 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
                 return response.json()["messages"]
 
             cid = await start("DEMO0001")
+            voice = f"/api/ops/simulator/{cid}/voice-eligibility"
+            assert (await client.get(voice, auth=("demo", "test-only"))).json()["eligible"]
             await say(cid, "Deliver tomorrow")
+            assert not (await client.get(voice, auth=("demo", "test-only"))).json()["eligible"]
             with sessions() as session:
                 pending = session.get(Conversation, cid).pending
                 assert pending["draft_action"] == "reattempt"
