@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Validate model extraction with allowed intents, language values, entity types and slot bounds. Constrain Gemini's response schema and reject malformed provider output before it reaches action logic.
+
 - Extend the promise guard and local demand classifier for common Hinglish and Tamil transliterations and free-shipping language. The 300-case local replay still passes its limited checks.
 
 - Run the synthetic browser smoke in GitHub CI using the runner's installed Chrome. Retain Edge as the local default and allow a browser channel override.

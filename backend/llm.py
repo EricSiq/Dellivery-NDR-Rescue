@@ -20,11 +20,13 @@ in_flight = 0
 SCHEMA = {
     "type": "OBJECT",
     "properties": {
-        "detected_language": {"type": "STRING"},
-        "intent": {"type": "STRING"},
+        "detected_language": {"type": "STRING", "enum": ["en", "hinglish", "hi", "ta"]},
+        "intent": {"type": "STRING", "enum": ["reattempt", "address_update", "prepaid", "rto", "confirm",
+                   "abuse", "off_topic", "discount_demand", "fake_attempt_claim", "unknown"]},
         "entities": {"type": "OBJECT", "properties": {
             "day_offset": {"type": "INTEGER"},
-            **{name: {"type": "STRING"} for name in ("slot", "line1", "landmark", "city", "pincode")},
+            "slot": {"type": "STRING", "enum": ["morning", "afternoon", "evening"]},
+            **{name: {"type": "STRING"} for name in ("line1", "landmark", "city", "pincode")},
         }},
         "reply_text": {"type": "STRING"},
     },

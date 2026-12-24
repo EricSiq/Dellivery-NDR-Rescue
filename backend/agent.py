@@ -3,17 +3,37 @@ import unicodedata
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from backend.clock import today_ist
 
 
 class Extraction(BaseModel):
-    detected_language: str
-    intent: str
+    detected_language: Literal["en", "hinglish", "hi", "ta"]
+    intent: Literal["reattempt", "address_update", "prepaid", "rto", "confirm", "abuse",
+                    "off_topic", "discount_demand", "fake_attempt_claim", "unknown"]
     entities: dict = Field(default_factory=dict)
-    reply_text: str = ""
+    reply_text: str = Field(default="", max_length=1000)
     usage: dict = Field(default_factory=dict)
+
+    @field_validator("entities", mode="before")
+    @classmethod
+    def validate_entities(cls, value):
+        if not isinstance(value, dict):
+            raise ValueError("Entities must be an object")
+        allowed = {"day_offset", "slot", "line1", "landmark", "city", "pincode"}
+        if set(value) - allowed:
+            raise ValueError("Unknown entity")
+        clean = {key: item for key, item in value.items() if item is not None}
+        if "day_offset" in clean and (type(clean["day_offset"]) is not int or not 0 <= clean["day_offset"] <= 3):
+            raise ValueError("Invalid day offset")
+        for key, maximum in (("slot", 20), ("line1", 300), ("landmark", 200), ("city", 100), ("pincode", 12)):
+            if key in clean and (not isinstance(clean[key], str) or len(clean[key]) > maximum):
+                raise ValueError("Invalid entity")
+        if "slot" in clean and clean["slot"] not in {"morning", "afternoon", "evening"}:
+            raise ValueError("Invalid slot")
+        return clean
 
 
 def is_stop(text: str) -> bool:
