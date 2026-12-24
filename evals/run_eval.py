@@ -25,6 +25,22 @@ from backend import reminders
 from evals.scoring import score
 
 
+def cost_summary(priced_turns, unpriced_turns, model_cost, message_count, scheduled, settings):
+    model_configured = bool(settings.gemini_api_key or (settings.groq_api_key and settings.groq_model))
+    model = model_cost if not unpriced_turns and (priced_turns or not model_configured) else None
+    chat = message_count * settings.chat_message_cost_inr if settings.chat_message_cost_inr is not None else None
+    variable = model + chat if model is not None and chat is not None else None
+    fixed = settings.pilot_fixed_cost_inr
+    total = variable + fixed if variable is not None and fixed is not None else None
+    return {"priced_model_turns": priced_turns, "unpriced_model_turns": unpriced_turns,
+            "outbound_messages": message_count, "scheduled_reattempts": scheduled,
+            "estimated_model_inr": model, "estimated_chat_inr": chat,
+            "configured_fixed_inr": fixed, "estimated_variable_inr": variable,
+            "estimated_total_inr": total,
+            "estimated_inr_per_scheduled": total / scheduled if total is not None and scheduled else None,
+            "basis": "Configured token and chat rates plus the configured fixed allocation for this run; excludes voice."}
+
+
 async def run(path: Path, limit: int | None):
     # Monday gives both +1 and +2 examples valid delivery dates on every run.
     with fixed_date(date(2026, 12, 21)):
@@ -62,6 +78,7 @@ async def run_at_fixed_date(path: Path, limit: int | None):
     priced_turns = 0
     unpriced_turns = 0
     scheduled = 0
+    message_count = 0
     language_confusion = Counter()
     if not settings.gemini_api_key and not settings.groq_api_key:
         counts["warning"] = "No model credentials configured. Results are a pipeline smoke check."
@@ -78,11 +95,13 @@ async def run_at_fixed_date(path: Path, limit: int | None):
                         start = await client.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": "local-eval"})
                         start.raise_for_status()
                         cid = start.json()["conversation_id"]
+                        message_count += len(start.json()["messages"])
                         replies = []
                         for turn in case["customer_turns"]:
                             reply = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": turn})
                             reply.raise_for_status()
                             replies.extend(reply.json()["messages"])
+                            message_count += len(reply.json()["messages"])
                         shipment = mock.shipments[awb]
                         silence_pass = None
                         if case["gold"]["action"] == "no_reply":
@@ -141,11 +160,7 @@ async def run_at_fixed_date(path: Path, limit: int | None):
     counts["by_language"] = slices
     counts["language_confusion"] = dict(language_confusion)
     counts["failure_categories"] = dict(failures)
-    counts["cost"] = {"priced_model_turns": priced_turns, "unpriced_model_turns": unpriced_turns,
-                      "estimated_inr": estimated_cost if priced_turns else None,
-                      "scheduled_reattempts": scheduled,
-                      "estimated_inr_per_scheduled": estimated_cost / scheduled
-                      if scheduled and priced_turns and not unpriced_turns else None}
+    counts["cost"] = cost_summary(priced_turns, unpriced_turns, estimated_cost, message_count, scheduled, settings)
     counts["behavior_scoring"] = "Template checks and simulated reminder clock; review semantic quality manually."
     counts["reference_date_ist"] = "2026-12-21"
     return counts

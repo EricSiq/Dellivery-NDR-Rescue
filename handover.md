@@ -10,7 +10,7 @@ The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial
 
 ## Evidence
 
-- `uv run pytest -q` passed 31 tests on Windows with Python 3.11. One PostgreSQL integration test was skipped locally and passed in GitHub CI on earlier revisions.
+- `uv run pytest -q` passed 35 tests on Windows with Python 3.11. One PostgreSQL integration test was skipped locally and passed in GitHub CI on earlier revisions.
 - `node --check frontend/app.js` passed.
 - A local Docker build and synthetic container smoke passed for readiness, UI, Ops and a confirmed write. CI now repeats the image smoke.
 - A full-history pattern scan found no potential secret matches beyond the allowed disposable CI database URL. Review history manually before any visibility change.

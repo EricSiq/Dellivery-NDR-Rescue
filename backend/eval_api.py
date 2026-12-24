@@ -412,6 +412,8 @@ async def process_message(identifier: str, request: MessageRequest):
                         except ValueError:
                             from backend.rules import classify
                             result = classify(request.text, draft_action)
+                            # Provider failures and quota rejections have unknown billing.
+                            result.usage = {"provider": "unavailable", "estimated_inr": None}
                             trace("provider", "local rules after model unavailable")
                             trace("structured_output", masked_extraction(result))
                     session.refresh(conversation)

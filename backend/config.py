@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     groq_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
-    groq_model: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
     gemini_rpm: int = 12
     groq_rpm: int = 12
     llm_concurrency: int = 4

@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Default the optional Groq fallback to the requested `llama-3.3-70b-versatile` model. Groq lists it as Enterprise, so verify account access. The eval cost report includes configured chat and fixed allocations alongside model estimates, and leaves totals unavailable when model billing is uncertain.
+
 - Add a Git-history secret and fixture pattern scan to CI. The initial scan found only the explicitly allowed disposable PostgreSQL CI URL. Pattern scanning cannot establish that history contains no sensitive data.
 
 - Prepare a Render Docker Blueprint and an explicit host latency probe. Hosted mode requires PostgreSQL, demo credentials and a valid Fernet key. No hosting service was created without an authorized account.
