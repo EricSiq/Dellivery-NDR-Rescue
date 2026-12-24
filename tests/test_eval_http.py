@@ -139,3 +139,15 @@ async def test_stop_survives_unavailable_encryption_key(fake_environment, monkey
             assert session.get(Conversation, cid).suppressed
             assert session.query(Outbox).one().status == "DEAD_LETTER"
         assert fake_environment == []
+
+
+async def test_model_language_hint_can_identify_romanized_hindi(fake_environment, monkeypatch):
+    async def extract(text, context):
+        return Extraction(detected_language="hinglish", intent="unknown")
+
+    monkeypatch.setattr(eval_api, "extract", extract)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        response = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "zara samjhaiye"})
+        assert "madad" in response.json()["messages"][0]["text"]

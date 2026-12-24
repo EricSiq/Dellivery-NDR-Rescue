@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Use the model's language hint for Romanized Hindi when local hints miss it. Preserve native-script detection and constrain the accepted language values.
+
 - Add a deterministic 30-case stratified replay option. Gold labels select coverage across languages, actions and pincode rejections without entering prompts. The pilot slice passed 30 limited checks.
 
 - Expand Hinglish language hints and off-topic detection for common romanized phrases. The pilot replay now matches 279 of 279 final reply language hints. This is a heuristic tuned on the same corpus.

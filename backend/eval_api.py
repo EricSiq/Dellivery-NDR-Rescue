@@ -420,6 +420,10 @@ async def process_message(identifier: str, request: MessageRequest):
                     session.refresh(conversation)
                     if conversation.suppressed:
                         return {"messages": []}
+                    # Native script takes precedence. A model can identify Romanized Hindi
+                    # that the local vocabulary did not recognize.
+                    if language == "en" and result.detected_language in {"hinglish", "hi"}:
+                        language = "hinglish"
                     action = result.intent
                     entities = restore_entities(result.entities, vault)
                     payload = None
