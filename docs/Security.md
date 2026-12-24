@@ -1,0 +1,43 @@
+# Security, privacy and data integrity
+
+This is a design and verification plan. No controls are implemented yet. Use synthetic data for the public demonstration until the data owner authorizes real customer data and applicable retention and processing terms. [OWASP logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html), [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [LLM prompt injection guidance](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) provide implementation references.
+
+## Trust boundaries
+
+| Boundary | Data and risks | Required controls |
+| --- | --- | --- |
+| Browser to API | Customer and operator messages, takeover and shipment actions | HTTPS, authenticated ops, object-level authorization, input limits, safe output encoding, CSRF protection where cookies are used, explicit CORS origins |
+| TMS to gateway | Credentials, NDRs, mutable shipment state | Verified TLS, secret storage, schema validation, tenant isolation, quota enforcement and safe error handling |
+| API to model | Untrusted customer text and possible PII | Minimize and mask before sending, provider terms review, restricted outbound credentials, bounded inputs and validated outputs |
+| API to database and workers | PII, state, action intents and logs | Least privilege, encrypted transport and storage, transactions, row-level concurrency control, audited access and durable jobs |
+| Telemetry and console | Event history and operational views | Allow-listed fields, masked logs and traces, authorization, retention, export control and safe rendering |
+
+## PII lifecycle and model boundary
+
+1. Inventory names, phone numbers, addresses, AWBs, landmarks, pincode, message text, voice recordings, API keys and derived identifiers. Define purpose, owner, access, retention and deletion for each. AWBs and pseudonymous identifiers may still identify people.
+2. Accept only fields necessary for the workflow. Do not forward TMS payloads wholesale. Keep raw text out of application logs, exceptions, analytics, traces and prompt debugging. Disable request-body capture and redact headers, URLs and error reports at the source.
+3. Before any external model call, replace known structured customer fields and detected free-text phone, name and address spans with scoped opaque tokens. Normalize variants carefully for detection while preserving needed context. Resolve addresses and pincodes locally where feasible. Tokens must be unique per conversation and unforgeable or validated against a per-session map. Never allow a customer-supplied token to resolve to another session's data.
+4. Free-form multilingual addresses and names cannot be reliably identified by simple regular expressions. Test representative scripts, transliteration, obfuscation and unknown fields. If sensitive content cannot be safely masked, use deterministic prompts or human handoff; do not claim zero leakage from masking alone. Keep model-provider retention, location, training and fallback terms under review.
+5. Store any necessary reversible mapping and raw messages encrypted with managed keys separate from the database, restricted to service identities and authorized ops. Use established authenticated encryption libraries and key management, with rotation and access auditing. Define deletion across mappings, messages, exports, backups and voice. Do not store plaintext `raw_value` as shown in the conceptual architecture without these protections.
+6. Detokenize only in an authorized channel and only for expected tokens. Verify generated text cannot introduce unknown tokens or reveal data from another conversation. Redact displays by default, provide least-privilege access to raw details only when needed, and record access.
+
+## Safety and action integrity
+
+- Treat customer messages, courier remarks, retrieved data and model output as untrusted. Instructions in those fields cannot modify policies or authorize actions. Models propose structured intent; deterministic server logic enforces permissions, dates, confirmation and state.
+- Intercept STOP before model processing in every conversation state. Persist suppression and cancel pending sends in the same transaction. Use a send claim guarded by current suppression, then recheck before dispatch. Track messages already handed to a provider separately because they may be impossible to retract. Allow one deduplicated acknowledgment and keep suppression active if TMS opt-out fails or remains ambiguous.
+- The two eval requests carry the TMS key only at conversation creation. Bind the conversation to an opaque, tenant-scoped capability and an expiring server-side credential reference. If durable reconciliation needs the original credential, encrypt it with restricted access and a short lifetime. A fingerprint can scope quotas, but cannot authenticate a later write. Keep the eval body and bearer key outside logs and telemetry.
+- Never promise discounts, refunds or free delivery. Use tested multilingual policy templates and output checks with a conservative fallback. Filters reduce risk but cannot prove semantic safety across every language.
+- Bind confirmation to a specific action, payload and version. Customer changes invalidate it. Prevent duplicate confirmations or takeover races with transactional state and uniqueness constraints. Escalate uncertain external writes rather than risk another mutation.
+- Limit eval hooks to an explicitly enabled environment. Isolate sandbox tenants and keys, limit abuse, and retain the required evaluator contract. Document any access mechanism with organizers so testing remains possible.
+
+## Provenance and audit
+
+Record source, tenant-scoped shipment reference, NDR identifier, ingestion and source times, conversation and event IDs, actor type, state transition, policy version, model and prompt version, candidate versus confirmed action, outbox operation ID, sanitized TMS response category, reconciliation result and operator actions. Use server timestamps and a stable ordering key; record uncertainty and corrections as new events. Avoid storing sensitive payloads in timeline metadata. Correlation IDs must contain no PII or credentials. [OpenTelemetry](https://opentelemetry.io/docs/concepts/context-propagation/) warns against putting secrets or PII in propagated baggage.
+
+Restrict audit writes and reads, protect against alteration and deletion, monitor gaps, and test restoration. Append-only application permissions improve accountability but are not proof against a privileged database administrator. If stronger tamper evidence is needed, use independently protected checkpoints and a reviewed design. Audit records should distinguish a proposed action, customer confirmation, attempted write, verified success and ambiguous outcome.
+
+## Secrets, incident response and verification
+
+Use environment-specific secret management and distinct sandbox credentials. Never commit keys, production data, database URLs or copied logs. Scan staged changes and repository history before publishing. Rotate exposed credentials, revoke access, assess impact, preserve sanitized evidence, notify the owner and document recovery. Set retention, deletion and incident contacts before real usage.
+
+Security acceptance requires tests for masking across scripts and error paths, prompt injection, cross-tenant access, authorization bypass, opt-out races, false promises, token spoofing, untrusted HTML, log leakage, lost write responses and restoration. See [Testing](Testing.md). No test corpus can prove all PII is detected or all harmful output blocked.
