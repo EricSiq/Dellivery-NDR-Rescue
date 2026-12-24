@@ -16,6 +16,7 @@ The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial
 - `node --check frontend/app.js` passed.
 - A local Docker build and synthetic container smoke passed for readiness, UI, Ops and a confirmed write. CI now repeats the image smoke.
 - A local hosted-mode smoke passed with disposable PostgreSQL, including application restart and persisted conversation/outbox state. CI is configured to repeat it.
+- The latest five-case live sandbox smoke passed one case per mutation with a single timeline event. Chrome and Edge local browser smokes passed using synthetic speech.
 - A full-history pattern scan found no potential secret matches beyond the allowed disposable CI database URL. Review history manually before any visibility change.
 - The external 300-case replay passed 300 action/detail and limited safety/template checks using local rules and a fixed IST Monday. It tested 21 silence handoffs. The language hint matched 279 of 279 final replies after tuning Hinglish detection on the pilot corpus. This run used no model credentials and gives no evidence of live model quality or real delivery success.
 - The opt-in live integration suite passed 20 of 20 scenarios on a new disposable TMS tenant. All five write types landed once. The first reattempt used an injected lost acknowledgment after the real POST. Pagination and invalid-pincode handling were exercised.

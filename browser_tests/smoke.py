@@ -1,4 +1,4 @@
-"""Run the local synthetic console in an installed Edge browser."""
+"""Run the local synthetic console in an installed Chromium browser."""
 import os
 from pathlib import Path
 import socket
@@ -52,7 +52,8 @@ def run():
                 raise RuntimeError("Local server readiness timed out")
 
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(channel="msedge", headless=True,
+                channel = os.environ.get("BROWSER_CHANNEL", "msedge")
+                browser = playwright.chromium.launch(channel=channel, headless=True,
                     args=["--disable-background-networking"])
                 try:
                     page = browser.new_page()
@@ -159,7 +160,7 @@ def run():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-    print("Local Edge console smoke passed.")
+    print("Local browser console smoke passed.")
 
 
 if __name__ == "__main__":

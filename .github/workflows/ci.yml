@@ -33,6 +33,9 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgresql+psycopg://rescue:test-only@localhost:5432/rescue_test
       - run: node --check frontend/app.js
+      - run: uv run --group browser python -m browser_tests.smoke
+        env:
+          BROWSER_CHANNEL: chrome
       - run: docker build -t dellivery-ndr-rescue:ci .
       - run: uv run python -m evals.container_smoke dellivery-ndr-rescue:ci
       - run: uv run python -m evals.hosted_smoke dellivery-ndr-rescue:ci
