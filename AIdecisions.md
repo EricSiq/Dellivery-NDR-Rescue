@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Recognize common explicit opt-out variants before classification, including “STOP please” and “do not contact me”. Expand the operator promise filter for free shipping and money-back language.
+
 - Add an optional Playwright smoke using the installed Edge channel and a temporary synthetic database. Return 403 for invalid Ops credentials to avoid native browser authentication prompts during fetch. Verify login, sync, chat, correction, policy editing and takeover in the browser. Microphone consent and actual speech remain unverified.
 
 - Retain incomplete delivery and address details as encrypted drafts until the customer supplies the remaining fields. Store delivery dates as absolute IST dates, revalidate before confirmation, and discard drafts when the intent changes. Test the multi-turn paths through the HTTP API.

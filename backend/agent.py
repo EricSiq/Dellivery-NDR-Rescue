@@ -16,7 +16,9 @@ class Extraction(BaseModel):
 
 
 def is_stop(text: str) -> bool:
-    return bool(re.search(r"^\s*(stop|unsubscribe)\s*[.!]*\s*$|\b(stop (messaging|contacting|sending|texting)|unsubscribe)\b|"
+    return bool(re.search(r"^\s*(?:please\s+)?(?:stop|unsubscribe)\b|"
+                          r"\b(?:stop (?:messaging|contacting|sending|texting)|unsubscribe|"
+                          r"(?:do not|don't|dont) (?:contact|message|text) me)\b|"
                           r"stop bhejna|bhejna band karo|संदेश बंद करो|बंद करो|நிறுத்து", text, re.I))
 
 
@@ -119,7 +121,9 @@ def masked_extraction(result: Extraction) -> dict:
 
 
 def safe_reply(text: str) -> bool:
-    return not re.search(r"refund|discount|cashback|free\s+delivery|छूट|रिफंड|தள்ளுபடி|பணத்திருப்பம்",
+    return not re.search(r"refund|discount|cashback|money\s+back|return\s+your\s+money|"
+                         r"free\s+(?:delivery|shipping)|छूट|रिफंड|पैसे\s+वापस|मुफ्त|"
+                         r"தள்ளுபடி|பணத்திருப்பம்|இலவச",
                          text, re.I)
 
 
