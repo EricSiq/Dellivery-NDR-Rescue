@@ -1,0 +1,26 @@
+# Isolated sandbox demo. Review Render costs and access before applying.
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: docker
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: REQUIRE_POSTGRES
+        value: "true"
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: ENABLE_NDR_POLLER
+        value: "false"
+      - key: DEMO_LOCAL_TMS
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: DEMO_TMS_KEY
+        sync: false
+      - key: ENCRYPTION_KEY
+        generateValue: true
+      - key: OPS_USERNAME
+        value: demo
+      - key: OPS_PASSWORD
+        generateValue: true

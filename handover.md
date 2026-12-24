@@ -21,7 +21,7 @@ The folder rename to `dellivery-ndr-rescue` was blocked by Windows access denial
 
 ## Run
 
-The GitHub Verify workflow passed on commit `7c42187`, including the PostgreSQL service test. Subsequent changes add encrypted multi-turn detail collection and an optional Edge browser smoke. The local 300-case deterministic replay still passes its limited checks.
+GitHub Verify passed on commit `afa8871`, including PostgreSQL and the container smoke. Subsequent changes add encrypted multi-turn details, browser voice eligibility, audit events and a Render Blueprint with a host probe. The local 300-case deterministic replay still passes its limited checks.
 
 Follow [README.md](README.md) for local synthetic setup, environment variables, demo login and commands. For a hosted instance, use PostgreSQL, HTTPS, one worker and a disposable TMS tenant. Enable the anonymous eval hooks only on the intended sandbox deployment.
 

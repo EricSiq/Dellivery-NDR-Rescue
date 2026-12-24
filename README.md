@@ -57,6 +57,8 @@ For a local image smoke, run `docker build -t dellivery-ndr-rescue:local-check .
 
 No public deployment URL has been verified. A hosting account, database and provider credentials are needed to complete the public release. See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [decisions](AIdecisions.md) and [handover](handover.md).
 
+An optional [Render Blueprint](render.yaml) is included for an isolated sandbox deployment. The deployment guide covers required secrets and the cold-start probe.
+
 ## Feature status
 
 | Feature | Status |

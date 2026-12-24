@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Prepare a Render Docker Blueprint and an explicit host latency probe. Hosted mode requires PostgreSQL, demo credentials and a valid Fernet key. No hosting service was created without an authorized account.
+
 - Gate browser voice on consent and the current conversation state. Recheck eligibility while listening and before accepting a transcript. Disclose possible browser speech-service processing and omit confirmation details from spoken replies.
 
 - Accept a small allowlist of explicit English, Hinglish, Hindi and Tamil confirmations. Reject responses containing corrections or additional details so they cannot silently authorize a pending write.

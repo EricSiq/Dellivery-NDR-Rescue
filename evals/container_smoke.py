@@ -10,6 +10,10 @@ import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import httpx
+
+from evals.host_probe import probe
+
 
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True, stderr=subprocess.STDOUT).strip()
@@ -20,7 +24,8 @@ def run(image):
     container = docker("run", "--rm", "-d", "-p", "127.0.0.1::8000",
         "-e", "ENABLE_EVAL_HOOKS=true", "-e", "DEMO_LOCAL_TMS=true",
         "-e", "DEMO_TMS_KEY=local-demo", "-e", "OPS_USERNAME=demo",
-        "-e", "OPS_PASSWORD=local-test", "-e", "ENCRYPTION_KEY=" + key, image)
+        "-e", "OPS_PASSWORD=local-test", "-e", "APP_REVISION=abcdef1234567",
+        "-e", "ENCRYPTION_KEY=" + key, image)
     try:
         port = docker("port", container, "8000/tcp").rsplit(":", 1)[1]
         base = "http://127.0.0.1:" + port
@@ -51,6 +56,9 @@ def run(image):
         assert request(path, {"text": "Yes, correct"})["messages"]
         assert any(row["action"] == "reattempt" and row["status"].startswith("SUCCEEDED")
                    for row in request("/api/ops/outbox", auth=True))
+        with httpx.Client(base_url=base, timeout=10) as client:
+            measured = probe(client, "abcdef1", "DEMO0002", "local-demo", eval_first=True)
+            assert "first_eval_ms" in measured and "warm_eval_ms" in measured
     finally:
         docker("stop", container)
     print("Container readiness, UI, Ops and synthetic write passed.")

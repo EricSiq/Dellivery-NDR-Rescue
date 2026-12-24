@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 import logging
 import httpx
+import os
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -10,7 +12,8 @@ from pathlib import Path
 from sqlalchemy import text
 
 from backend.config import get_settings
-from backend.store import engine, initialize
+from backend.store import database_url, engine, initialize
+from cryptography.fernet import Fernet
 from backend.eval_api import router as eval_router
 from backend.ops import router as ops_router
 from backend import ops
@@ -18,8 +21,24 @@ from backend import reminders, recovery
 
 settings = get_settings()
 logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def validate_hosted_configuration(config):
+    if not config.require_postgres:
+        return
+    if not database_url(config.database_url).startswith("postgresql+psycopg://"):
+        raise RuntimeError("A PostgreSQL DATABASE_URL is required for hosted mode")
+    if not config.ops_password or not config.demo_tms_key:
+        raise RuntimeError("Hosted mode requires Ops credentials and a disposable demo TMS key")
+    try:
+        Fernet(config.encryption_key.encode())
+    except (ValueError, TypeError):
+        raise RuntimeError("Hosted mode requires a valid Fernet ENCRYPTION_KEY") from None
+
+
 @asynccontextmanager
 async def lifespan(app):
+    validate_hosted_configuration(settings)
     initialize()
     reminders.resume()
     recovery.resume()
@@ -60,4 +79,5 @@ def live():
 def ready():
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
-    return {"status": "ready"}
+    revision = os.getenv("RENDER_GIT_COMMIT") or os.getenv("APP_REVISION", "")
+    return {"status": "ready", "revision": revision if re.fullmatch(r"[0-9a-fA-F]{7,40}", revision) else None}

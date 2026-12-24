@@ -4,6 +4,17 @@
 
 The repository includes a single-worker Dockerfile, CI, health endpoints and a static console served by FastAPI. Configure a managed PostgreSQL URL and secrets through the hosting platform. The public deployment and cold-start checks remain unverified. See [README](../README.md) for setup and [handover](../handover.md) for blockers.
 
+## Render sandbox deployment
+
+1. Review the current [free service limits](https://render.com/docs/free) and [Blueprint specification](https://render.com/docs/blueprint-spec). Render documents a 15-minute idle spin-down and approximately one-minute wake time. Free local files are ephemeral.
+2. In an authorized Render account, create a Blueprint from this repository's `render.yaml`. The Blueprint selects a free Docker web service and prompts for `DATABASE_URL` and `DEMO_TMS_KEY`. Supply a TLS-enabled managed PostgreSQL URL and a disposable TMS sandbox key. Grant Render access to the private repository if needed.
+3. Render generates the Fernet key and Ops password. Retrieve the password from the service's environment for the authorized demo operator. Keep both secrets out of Git. Add model keys only after reviewing provider terms and quotas.
+4. Verify `/health/ready`, `/ui/` and Ops login. Hosted mode refuses to start with SQLite, missing demo credentials or an invalid encryption key. The anonymous eval hooks are enabled for the isolated sandbox.
+5. After at least 15 minutes without traffic, measure the first request and warm latency. For an authorized sandbox AWB, set `PROBE_TMS_KEY` privately and run `uv run python -m evals.host_probe https://YOUR-SERVICE.onrender.com --awb YOUR_SANDBOX_AWB --eval-first --expect-revision COMMIT_SHA`. This creates two conversations and performs TMS reads. It does not send a confirmation or perform a write. Use `--idle-seconds 960` only if you intend the probe to wait.
+6. Verify the UI in a fresh browser and record the URL, revision and measured timings in the README. Compare the result with the actual grader deadline. If Render is too slow, evaluate another authorized host while time remains.
+
+The probe's first request is only a cold-start measurement when the service was actually idle. Render's generated 256-bit secret is compatible with Fernet's base64 key format. The deployment has not been created or measured from this workspace.
+
 This plan targets a free hackathon demonstration. Provider plans, regional availability, terms and quotas change. Verify them at deployment time and obtain data-owner approval before processing real data. Free hosting cannot by itself guarantee availability or timely background work.
 
 ## 1. Select and budget services
@@ -21,7 +32,7 @@ This plan targets a free hackathon demonstration. Provider plans, regional avail
 
 ## 3. Release and verify
 
-1. Deploy the backend, verify health and a sanitized dependency check, then deploy the frontend pointing at the correct HTTPS origin. Verify CORS, authentication and object-level access from a fresh browser session.
+1. Deploy the container, verify health and a sanitized dependency check, then open the bundled console at `/ui/`. Verify authentication and object-level access from a fresh browser session.
 2. Enable the grader routes solely with `ENABLE_EVAL_HOOKS=true`. Run both exact payloads without app login, cookie or auth header. Verify synchronous write-back with a dropped acknowledgment and a transient write failure. Apply simple demo authentication only to Ops Console routes.
 3. Run a complete synthetic conversation, valid confirmation, TMS verification, timeline, takeover, opt-out and dashboard check. Test a cold start, restart during a pending job, reconnect to Postgres, and restore from a backup or documented reset. Confirm frontend in an incognito window without disclosing secrets.
 4. Record the deployment URL, revision, test results, limits and disposable Ops demo login in the README once configured. Keep TMS keys, real account credentials and infrastructure secrets in secret storage.

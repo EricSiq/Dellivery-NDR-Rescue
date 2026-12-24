@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
     database_url: str = "sqlite:///./rescue.db"
+    require_postgres: bool = False
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     demo_tms_key: str = ""
     demo_local_tms: bool = False
