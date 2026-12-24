@@ -26,7 +26,7 @@ def parse_address(text: str) -> dict:
     return {"line1": line1, "landmark": landmark, "pincode": pin.group()}
 
 
-def classify(text: str) -> Extraction:
+def classify(text: str, previous_intent: str | None = None) -> Extraction:
     language = script_language(text)
     lower = text.casefold()
     def has(pattern):
@@ -41,7 +41,9 @@ def classify(text: str) -> Extraction:
         intent = "off_topic"
     elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit)|राइडर.*(नहीं|नही)|ரider.*வரவில்லை"):
         intent = "fake_attempt_claim"
-    elif has(r"\b(address|pincode|landmark)\b|पता|முகவரி"):
+    elif has(r"\b(address|pincode|landmark|line1)\b|पता|முகவரி") or (
+        previous_intent == "address_update" and has(r"\b(city|pin)\b|(?<!\d)\d{6}(?!\d)|शहर|நகரம்")
+    ):
         intent = "address_update"
         entities = parse_address(text)
         if entities:
@@ -58,7 +60,9 @@ def classify(text: str) -> Extraction:
         intent = "prepaid"
     elif has(r"\b(rto|return (the |my |it|this)|send back|cancel (it|this|the order|karo)|never ordered|don't want it|dont want it|order hi nahi kiya|wapas le jao)\b|वापस|रद्द|திருப்பி அனுப்|ரத்து|திருப்பி அனுப்ப"):
         intent = "rto"
-    elif has(r"\b(deliver|delivery|reattempt|retry|reschedule|tomorrow|today|kal|parso|aaj)\b|डिलीवरी|दोबारा|कल|परसों|நாளை|இன்று|மீண்டும்|டெலிவரி|காலை|மதியம்|மாலை"):
+    elif has(r"\b(deliver|delivery|reattempt|retry|reschedule|tomorrow|today|kal|parso|aaj)\b|डिलीवरी|दोबारा|कल|परसों|நாளை|இன்று|மீண்டும்|டெலிவரி|காலை|மதியம்|மாலை") or (
+        previous_intent == "reattempt" and has(r"\b(morning|afternoon|evening|subah|dopahar|shaam|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|सुबह|दोपहर|शाम|आज|காலை|மதியம்|மாலை")
+    ):
         intent = "reattempt"
         offset = None
         if has(r"day after tomorrow|\bparso\b|परसों|நாளை\s*மறுநாள்"):
@@ -77,6 +81,5 @@ def classify(text: str) -> Extraction:
         slot = ("morning" if has(r"morning|subah|सुबह|காலை") else
                 "afternoon" if has(r"afternoon|dopahar|दोपहर|மதியம்") else
                 "evening" if has(r"evening|shaam|शाम|மாலை") else None)
-        if offset is not None and slot:
-            entities = {"day_offset": offset, "slot": slot}
+        entities = {k: v for k, v in {"day_offset": offset, "slot": slot}.items() if v is not None}
     return Extraction(detected_language=language, intent=intent, entities=entities)

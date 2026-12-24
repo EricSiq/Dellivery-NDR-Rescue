@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Retain incomplete delivery and address details as encrypted drafts until the customer supplies the remaining fields. Store delivery dates as absolute IST dates, revalidate before confirmation, and discard drafts when the intent changes. Test the multi-turn paths through the HTTP API.
+
 - Configure pytest's repository root on its import path. The GitHub runner's `pytest` entry point could not import `backend` during collection, although local module invocation worked.
 
 - Use localized opening templates for Hindi, Tamil and Hinglish. Encrypt pending action payloads and recheck the IST date before dispatch.

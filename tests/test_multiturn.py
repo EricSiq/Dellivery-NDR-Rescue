@@ -1,0 +1,64 @@
+from datetime import date
+
+import httpx
+from cryptography.fernet import Fernet
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from backend import eval_api
+from backend.clock import reference_date
+from backend.config import get_settings
+from backend.demo_tms import demo_mock
+from backend.main import app
+from backend.store import Base, Conversation
+from backend.tms import RateLimiter
+
+
+async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
+    settings = get_settings()
+    for key, value in {
+        "enable_eval_hooks": True, "demo_local_tms": True, "demo_tms_key": "local-demo",
+        "encryption_key": Fernet.generate_key().decode(), "gemini_api_key": "", "groq_api_key": "",
+    }.items():
+        monkeypatch.setattr(settings, key, value)
+    demo_mock.cache_clear()
+    token = reference_date.set(date(2026, 12, 21))
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(eval_api, "Session", sessions)
+    monkeypatch.setattr(eval_api, "limiter", RateLimiter(limit=1000))
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            async def start(awb):
+                response = await client.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": "local-demo"})
+                response.raise_for_status()
+                return response.json()["conversation_id"]
+
+            async def say(cid, text):
+                response = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": text})
+                response.raise_for_status()
+                return response.json()["messages"]
+
+            cid = await start("DEMO0001")
+            await say(cid, "Deliver tomorrow")
+            with sessions() as session:
+                pending = session.get(Conversation, cid).pending
+                assert pending["draft_action"] == "reattempt"
+                assert "date" not in pending["draft"]
+            assert "confirm" in (await say(cid, "morning"))[0]["text"].lower()
+            await say(cid, "Yes, correct")
+            assert demo_mock().shipments["DEMO0001"]["next_attempt"]["date"] == "2026-12-22"
+
+            cid = await start("DEMO0002")
+            await say(cid, "address: 12 Sample Road")
+            await say(cid, "landmark: School")
+            assert "confirm" in (await say(cid, "411021"))[0]["text"].lower()
+            await say(cid, "Yes, correct")
+            address = demo_mock().shipments["DEMO0002"]["address"]
+            assert address == {"line1": "12 Sample Road", "landmark": "School", "city": "Pune", "pincode": "411021"}
+    finally:
+        reference_date.reset(token)
+        demo_mock.cache_clear()
+        engine.dispose()

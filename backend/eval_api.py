@@ -56,6 +56,31 @@ def unseal(value: dict) -> dict:
     return json.loads(cipher().decrypt(value["encrypted"].encode()))
 
 
+def draft_details(conversation, action):
+    pending = conversation.pending or {}
+    if pending.get("draft_action") != action:
+        return {}
+    return unseal(pending["draft"])
+
+
+def reattempt_details(entities, previous):
+    """Retain an absolute IST date when the customer supplies details over time."""
+    details = dict(previous)
+    if "day_offset" in entities:
+        offset = int(entities["day_offset"])
+        if not 0 <= offset <= 3:
+            raise ValueError("Invalid delivery date")
+        details["date"] = (today_ist() + timedelta(days=offset)).isoformat()
+    if "slot" in entities:
+        if entities["slot"] not in {"morning", "afternoon", "evening"}:
+            raise ValueError("Invalid delivery slot")
+        details["slot"] = entities["slot"]
+    if "date" in details and "slot" in details:
+        offset = (date.fromisoformat(details["date"]) - today_ist()).days
+        return details, validate_slot(offset, details["slot"])
+    return details, None
+
+
 class WriteSuppressed(Exception):
     pass
 
@@ -305,7 +330,7 @@ async def process_message(identifier: str, request: MessageRequest):
                 return {"messages": []}
             elif conversation.suppressed or conversation.state in {"RESOLVED", "CLOSED_POLITELY"}:
                 return {"messages": []}
-            elif is_confirmation(request.text) and conversation.pending:
+            elif is_confirmation(request.text) and (conversation.pending or {}).get("action"):
                 action = conversation.pending["action"]
                 payload = unseal(conversation.pending["payload"])
                 if not action_allowed(session, conversation, action):
@@ -353,20 +378,22 @@ async def process_message(identifier: str, request: MessageRequest):
                     return {"messages": []}
                 address = shipment.get("address") or {}
                 safe, vault = private_prompt(request.text)
+                draft_action = (conversation.pending or {}).get("draft_action")
+                draft = None
                 try:
                     settings = get_settings()
                     if not settings.gemini_api_key and not (settings.groq_api_key and settings.groq_model):
                         from backend.rules import classify
-                        result = classify(request.text)
+                        result = classify(request.text, draft_action)
                         trace("masked_input", safe)
                         trace("structured_output", masked_extraction(result))
                         trace("provider", "local rules")
                     else:
                         try:
-                            result = await extract(safe, {"state": conversation.state})
+                            result = await extract(safe, {"state": conversation.state, "draft_action": draft_action})
                         except ValueError:
                             from backend.rules import classify
-                            result = classify(request.text)
+                            result = classify(request.text, draft_action)
                             trace("provider", "local rules after model unavailable")
                             trace("structured_output", masked_extraction(result))
                     session.refresh(conversation)
@@ -390,21 +417,34 @@ async def process_message(identifier: str, request: MessageRequest):
                         session.commit()
                         return {"messages": [{"text": reply}]}
                     if action == "reattempt":
-                        payload = validate_slot(int(entities["day_offset"]), entities["slot"])
+                        details, payload = reattempt_details(entities, draft_details(conversation, action))
+                        if not payload and details:
+                            draft = details
                     elif action == "address_update":
-                        pin = str(entities.get("pincode", ""))
                         for field in ("line1", "landmark", "city"):
                             if entities.get(field) and str(entities[field]).casefold() not in request.text.casefold():
                                 raise ValueError("Address must come from the customer")
+                        pin = str(entities.get("pincode", ""))
                         if pin and pin not in request.text:
                             raise ValueError("Pincode must come from the customer")
+                        details = {**draft_details(conversation, action), **{
+                            field: entities[field] for field in ("line1", "landmark", "city", "pincode") if entities.get(field)
+                        }}
+                        pin = str(details.get("pincode", ""))
                         if len(pin) == 6 and pin.isdigit():
                             pin_result = await client.pincode(pin)
                             trace("pincode_check", {"valid": pin_result.get("valid"),
                                                     "serviceable": pin_result.get("serviceable")})
-                            payload = resolve_address(entities, shipment, pin_result)
+                            if not pin_result.get("valid") or not pin_result.get("serviceable"):
+                                raise ValueError("Pincode unavailable")
+                            if details.get("line1") and details.get("landmark"):
+                                payload = resolve_address(details, shipment, pin_result)
+                            else:
+                                draft = details
                         else:
                             trace("pincode_check", {"valid": False, "serviceable": False, "source": "local_format"})
+                            if not pin and details:
+                                draft = details
                     elif action == "prepaid":
                         payload = {"mode": "prepaid"}
                     elif action == "rto":
@@ -420,7 +460,8 @@ async def process_message(identifier: str, request: MessageRequest):
                         label = CONFIRM_TEMPLATES.get(language, CONFIRM_TEMPLATES["en"])
                         reply = f"{label}: {json.dumps(payload, ensure_ascii=False)}"
                     else:
-                        conversation.pending = None
+                        conversation.pending = ({"draft_action": action, "draft": seal(draft)}
+                            if draft and action_allowed(session, conversation, action) else None)
                         conversation.state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
                         reply = POLICY_REPLIES[language].get(action, reply_for(request.text, "clarify"))
                 except (ValueError, KeyError, TypeError):
