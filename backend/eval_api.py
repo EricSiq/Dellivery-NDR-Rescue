@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from backend.agent import (CONFIRM_TEMPLATES, is_stop, is_confirmation, private_prompt, restore_entities, masked_extraction,
-                           resolve_address, script_language, validate_slot, REPLIES, POLICY_REPLIES)
+                           resolve_address, normalize_pincode, script_language, validate_slot, REPLIES, POLICY_REPLIES)
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, Session
 from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed, operation_key, reconcile_write, retry_after_seconds
@@ -456,7 +456,9 @@ async def process_message(identifier: str, request: MessageRequest):
                             field: entities[field] for field in ("line1", "landmark", "city", "pincode") if entities.get(field)
                         }}
                         pin = str(details.get("pincode", ""))
-                        if len(pin) == 6 and pin.isdigit():
+                        if len(pin) == 6 and pin.isdecimal():
+                            pin = normalize_pincode(pin)
+                            details["pincode"] = pin
                             pin_result = await client.pincode(pin)
                             trace("pincode_check", {"valid": pin_result.get("valid"),
                                                     "serviceable": pin_result.get("serviceable")})

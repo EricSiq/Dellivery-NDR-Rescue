@@ -14,8 +14,8 @@ def parse_address(text: str) -> dict:
     prefix = text[:pin.start()].rstrip(" ,:.-")
     prefix = re.sub(r"(?:pincode|pin|postal code|पिनकोड|பின்கோடு)\s*[:=]?\s*$", "", prefix, flags=re.I).rstrip(" ,:")
     prefix = re.split(r"[.!।]\s*", prefix)[-1].strip()
-    prefix = re.sub(r"^(?:full address\s*:\s*|it is\s+|address\s*[:=]\s*)", "", prefix, flags=re.I)
-    marked = re.search(r"[,;]\s*(?:near|landmark\s*[:=]?)\s+(.+)$", prefix, re.I)
+    prefix = re.sub(r"^(?:full address\s*:\s*|it is\s+|(?:address|पता|முகவரி)\s*[:=]\s*)", "", prefix, flags=re.I)
+    marked = re.search(r"[,;]\s*(?:near|landmark|पास|அருகில்)\s*[:=]?\s+(.+)$", prefix, re.I)
     if marked:
         line1, landmark = prefix[:marked.start()].strip(), marked.group(1).strip()
     else:
@@ -48,7 +48,7 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         entities = parse_address(text)
         if entities:
             return Extraction(detected_language=language, intent=intent, entities=entities)
-        pin = re.search(r"(?<!\d)[1-9]\d{5}(?!\d)", text)
+        pin = re.search(r"(?<!\d)\d{6}(?!\d)", text)
         fields = {}
         for field, aliases in {"line1": "line1|address|पता|முகவரி", "landmark": "landmark|पास|அருகில்",
                                "city": "city|शहर|நகரம்"}.items():

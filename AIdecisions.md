@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Normalize Devanagari and Tamil decimal pincode digits to ASCII before TMS lookup. Verify the original value came from the customer and keep the resolved address subject to confirmation.
+
 - Release process-local conversation and shipment locks when no caller holds them. Bound active TMS credential windows to 1,024 and reclaim expired windows without evicting active quota history.
 
 - Apply friendly and formal brand greetings to Hindi, Tamil and Hinglish openings as well as English. Neutral tone preserves the original opening.

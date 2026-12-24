@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 from datetime import datetime
@@ -53,8 +54,15 @@ def validate_slot(day_offset: int, slot: str, today: date | None = None) -> dict
     return {"date": target.isoformat(), "slot": slot, "note": "Customer confirmed reattempt"}
 
 
+def normalize_pincode(value) -> str:
+    pin = str(value or "")
+    if not re.fullmatch(r"\d{6}", pin):
+        raise ValueError("Invalid pincode format")
+    return "".join(str(unicodedata.decimal(char)) for char in pin)
+
+
 def resolve_address(entities: dict, shipment: dict, pin_result: dict) -> dict:
-    pin = str(entities.get("pincode") or "")
+    pin = normalize_pincode(entities.get("pincode"))
     if not re.fullmatch(r"[1-9][0-9]{5}", pin) or not (
         pin_result.get("pincode") == pin and pin_result.get("valid") is True
         and pin_result.get("serviceable") is True

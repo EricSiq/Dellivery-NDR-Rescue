@@ -36,6 +36,16 @@ def test_hinglish_topic_and_language_hints():
     assert script_language("Ek sawaal batao") == "hinglish"
 
 
+def test_native_digit_pincodes_normalize_to_tms_format():
+    from backend.agent import normalize_pincode
+    import pytest
+
+    assert normalize_pincode("४११०२१") == "411021"
+    assert normalize_pincode("௪௧௧௦௨௧") == "411021"
+    with pytest.raises(ValueError):
+        normalize_pincode("41102")
+
+
 def test_opt_out_variants_and_promise_guard():
     from backend.agent import is_stop, safe_reply
 

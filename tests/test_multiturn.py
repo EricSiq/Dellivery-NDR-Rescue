@@ -68,6 +68,15 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
                 assert {"action_proposed", "customer_confirmation", "write_result"} <= {e["type"] for e in events}
                 assert "12 Sample Road" not in str(events)
                 assert "411021" not in str(events)
+
+            cid = await start("DEMO0003")
+            await say(cid, "पता: १२ नमूना रोड, पास: स्कूल, पिनकोड: ४११०२१")
+            await say(cid, "हाँ सही है")
+            assert demo_mock().shipments["DEMO0003"]["address"]["pincode"] == "411021"
+            cid = await start("DEMO0004")
+            await say(cid, "முகவரி: ௧௨ மாதிரி சாலை, அருகில்: பள்ளி, பின்கோடு: ௪௧௧௦௨௧")
+            await say(cid, "ஆம் சரி")
+            assert demo_mock().shipments["DEMO0004"]["address"]["pincode"] == "411021"
     finally:
         reference_date.reset(token)
         demo_mock.cache_clear()
