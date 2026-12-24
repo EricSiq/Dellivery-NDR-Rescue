@@ -14,8 +14,10 @@ from backend.diagnostics import trace
 from backend.clock import today_ist
 
 windows = defaultdict(deque)
+token_windows = defaultdict(deque)
 cooldown_until = defaultdict(float)
 in_flight = 0
+MAX_OUTPUT_TOKENS = 1024
 
 SCHEMA = {
     "type": "OBJECT",
@@ -34,7 +36,17 @@ SCHEMA = {
 }
 
 
-def choose_provider(settings):
+def usage_counts(provider, usage):
+    if provider == "gemini":
+        prompt = usage.get("promptTokenCount")
+        candidate = usage.get("candidatesTokenCount")
+        thoughts = usage.get("thoughtsTokenCount", 0)
+        output = candidate + thoughts if isinstance(candidate, int) and isinstance(thoughts, int) else None
+        return prompt, output
+    return usage.get("prompt_tokens"), usage.get("completion_tokens")
+
+
+def choose_provider(settings, estimated_tokens):
     now = time.monotonic()
     for provider, configured, rpm in (
         ("gemini", bool(settings.gemini_api_key), settings.gemini_rpm),
@@ -43,9 +55,16 @@ def choose_provider(settings):
         window = windows[provider]
         while window and now - window[0] >= 60:
             window.popleft()
-        if configured and now >= cooldown_until[provider] and len(window) < rpm:
+        tokens = token_windows[provider]
+        while tokens and now - tokens[0]["at"] >= 60:
+            tokens.popleft()
+        tpm = getattr(settings, f"{provider}_tpm")
+        if (configured and now >= cooldown_until[provider] and len(window) < rpm
+                and sum(item["tokens"] for item in tokens) + estimated_tokens <= tpm):
             window.append(now)
-            return provider
+            reservation = {"at": now, "tokens": estimated_tokens}
+            tokens.append(reservation)
+            return provider, reservation
     raise ValueError("Model capacity unavailable")
 
 
@@ -54,7 +73,6 @@ async def extract(masked_text: str, context: dict) -> Extraction:
     settings = get_settings()
     if in_flight >= settings.llm_concurrency:
         raise ValueError("Model concurrency limit reached")
-    provider = choose_provider(settings)
     context = {**context, "today_ist": today_ist().isoformat()}
     prompt = (
         "Classify a delivery conversation. Return JSON with detected_language "
@@ -70,6 +88,8 @@ async def extract(masked_text: str, context: dict) -> Extraction:
         "Never invent values. "
         f"Context: {json.dumps(context)} Customer: {json.dumps(masked_text, ensure_ascii=False)}"
     )
+    # UTF-8 bytes provide a conservative local input estimate for mixed scripts.
+    provider, reservation = choose_provider(settings, len(prompt.encode("utf-8")) + MAX_OUTPUT_TOKENS)
     trace("provider", provider)
     trace("masked_prompt", prompt)
     in_flight += 1
@@ -80,7 +100,8 @@ async def extract(masked_text: str, context: dict) -> Extraction:
                     f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent",
                     headers={"x-goog-api-key": settings.gemini_api_key},
                     json={"contents": [{"parts": [{"text": prompt}]}],
-                          "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA}},
+                          "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA,
+                                               "maxOutputTokens": MAX_OUTPUT_TOKENS}},
                 )
                 response.raise_for_status()
                 body = response.json()
@@ -91,15 +112,17 @@ async def extract(masked_text: str, context: dict) -> Extraction:
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={"Authorization": f"Bearer {settings.groq_api_key}"},
                     json={"model": settings.groq_model, "messages": [{"role": "user", "content": prompt}],
-                          "response_format": {"type": "json_object"}},
+                          "response_format": {"type": "json_object"}, "max_tokens": MAX_OUTPUT_TOKENS},
                 )
                 response.raise_for_status()
                 body = response.json()
                 content = body["choices"][0]["message"]["content"]
                 usage = body.get("usage", {})
         result = Extraction.model_validate_json(content)
-        input_tokens = usage.get("promptTokenCount", usage.get("prompt_tokens"))
-        output_tokens = usage.get("candidatesTokenCount", usage.get("completion_tokens"))
+        input_tokens, output_tokens = usage_counts(provider, usage)
+        if isinstance(input_tokens, int) and isinstance(output_tokens, int):
+            reservation["tokens"] = max(input_tokens + output_tokens, usage.get("totalTokenCount", 0)
+                if isinstance(usage.get("totalTokenCount", 0), int) else 0)
         input_rate = getattr(settings, f"{provider}_input_inr_per_million")
         output_rate = getattr(settings, f"{provider}_output_inr_per_million")
         cost = None

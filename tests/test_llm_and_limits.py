@@ -1,4 +1,6 @@
 import json
+from collections import defaultdict, deque
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -15,6 +17,7 @@ async def test_one_call_per_turn_and_next_turn_fallback(monkeypatch):
                         "groq_input_inr_per_million": 10.0, "groq_output_inr_per_million": 20.0}.items():
         monkeypatch.setattr(settings, name, value)
     llm.windows.clear()
+    llm.token_windows.clear()
     llm.cooldown_until.clear()
     calls = []
     real_client = httpx.AsyncClient
@@ -40,6 +43,7 @@ async def test_one_call_per_turn_and_next_turn_fallback(monkeypatch):
     assert result.usage["estimated_inr"] == pytest.approx(0.002)
     assert all(b"Lakshmi" not in call.content and b"42" not in call.content for call in calls)
     llm.windows.clear()
+    llm.token_windows.clear()
     llm.cooldown_until.clear()
 
 
@@ -61,3 +65,25 @@ async def test_background_requests_leave_interactive_capacity():
         await limiter.acquire("tenant", max_wait=0)
     with pytest.raises(httpx.TransportError):
         await limiter.acquire("tenant", max_wait=0)
+
+
+def test_model_token_budget_selects_fallback_and_expires(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(llm, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(llm, "windows", defaultdict(deque))
+    monkeypatch.setattr(llm, "token_windows", defaultdict(deque))
+    monkeypatch.setattr(llm, "cooldown_until", defaultdict(float))
+    settings = SimpleNamespace(gemini_api_key="test", groq_api_key="test", groq_model="test",
+                               gemini_rpm=10, groq_rpm=10, gemini_tpm=10, groq_tpm=10)
+    assert llm.choose_provider(settings, 6)[0] == "gemini"
+    assert llm.choose_provider(settings, 6)[0] == "groq"
+    with pytest.raises(ValueError, match="capacity"):
+        llm.choose_provider(settings, 6)
+    clock[0] = 161
+    assert llm.choose_provider(settings, 6)[0] == "gemini"
+
+
+def test_gemini_cost_includes_thinking_tokens():
+    assert llm.usage_counts("gemini", {"promptTokenCount": 100, "candidatesTokenCount": 20,
+                                      "thoughtsTokenCount": 30}) == (100, 50)
+    assert llm.usage_counts("groq", {"prompt_tokens": 100, "completion_tokens": 20}) == (100, 20)

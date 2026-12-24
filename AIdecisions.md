@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Add configurable per-provider rolling token budgets alongside RPM and concurrency limits. Reserve a conservative UTF-8 input estimate plus an output cap, then use reported usage when available. Include Gemini thinking tokens in estimated output cost.
+
 - Validate model extraction with allowed intents, language values, entity types and slot bounds. Constrain Gemini's response schema and reject malformed provider output before it reaches action logic.
 
 - Extend the promise guard and local demand classifier for common Hinglish and Tamil transliterations and free-shipping language. The 300-case local replay still passes its limited checks.

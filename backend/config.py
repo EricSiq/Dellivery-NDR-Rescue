@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     groq_model: str = "llama-3.3-70b-versatile"
     gemini_rpm: int = 12
     groq_rpm: int = 12
+    gemini_tpm: int = 30000
+    groq_tpm: int = 12000
     llm_concurrency: int = 4
     llm_timeout_seconds: float = 8
     llm_cooldown_seconds: int = 60
