@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- After an ambiguous reattempt response, send an observed conflicting booking directly to human review. Avoid a second POST when a different slot is already scheduled.
+
 - Mask model-generated entity values and reply text in the authenticated inspector. The validated extraction remains available to local action validation.
 
 - Verify that a policy change blocks a previously proposed action and that model-invented address fields cannot reach TMS.

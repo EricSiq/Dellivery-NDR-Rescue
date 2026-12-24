@@ -71,3 +71,21 @@ async def test_acknowledged_wrong_slot_is_not_retried():
         await tms.reconcile_write(client, "AWB", "reattempt", {"date": "2026-12-25", "slot": "morning"}, "key")
     assert client.writes == 1
     assert error.value.evidence["observed"]["slot"] == "evening"
+
+
+async def test_lost_ack_with_wrong_slot_is_not_retried():
+    class Client:
+        writes = 0
+
+        async def write(self, *args):
+            self.writes += 1
+            raise httpx.ReadTimeout("lost response")
+
+        async def shipment(self, awb):
+            return {"status": "REATTEMPT_SCHEDULED", "next_attempt": {"date": "2026-12-25", "slot": "evening"}}
+
+    client = Client()
+    with pytest.raises(tms.WriteDiscrepancy) as error:
+        await tms.reconcile_write(client, "AWB", "reattempt", {"date": "2026-12-25", "slot": "morning"}, "key")
+    assert client.writes == 1
+    assert error.value.evidence["observed"]["slot"] == "evening"

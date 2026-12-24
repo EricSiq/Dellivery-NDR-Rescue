@@ -178,6 +178,11 @@ async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dic
             shipment = await client.shipment(awb)
             if effect_landed(shipment, action, payload):
                 return "SUCCEEDED_RECONCILED"
+            if action == "reattempt" and (shipment.get("status") == "REATTEMPT_SCHEDULED"
+                                          or shipment.get("next_attempt")):
+                # An existing booking with a different slot needs review, even
+                # when the original response was lost.
+                raise WriteDiscrepancy(action, payload, shipment) from None
             if attempt == 3:
                 raise
             await asyncio.sleep(min(2 ** attempt, 8) + random.uniform(0, 0.25))
