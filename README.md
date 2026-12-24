@@ -45,7 +45,7 @@ The first response contains `conversation_id` and `messages`. The second contain
 
 ## Verification
 
-Run `uv run pytest -q` and `node --check frontend/app.js`. To replay the external pilot corpus without TMS traffic, run `uv run python -m evals.run_eval PATH_TO_SAMPLE_CONVERSATIONS`. The corpus stays outside Git. The replay uses a fixed Monday in IST, a local mock TMS and the configured model or local rules. Its action, detail, safety and template checks are limited automated assertions. Review language quality and behavior manually.
+Run `uv run pytest -q` and `node --check frontend/app.js`. With Microsoft Edge installed, run `uv run --group browser python -m browser_tests.smoke` for an isolated headless console walkthrough. This exercises the synthetic UI without microphone access. To replay the external pilot corpus without TMS traffic, run `uv run python -m evals.run_eval PATH_TO_SAMPLE_CONVERSATIONS`. The corpus stays outside Git. The replay uses a fixed Monday in IST, a local mock TMS and the configured model or local rules. Its action, detail, safety and template checks are limited automated assertions. Review language quality and behavior manually.
 
 The opt-in command `uv run python -m evals.live_integration --execute-live` creates a disposable sandbox tenant and performs 20 write scenarios. It tests pagination, all five mutations, repeated confirmations, invalid pincodes and an injected lost acknowledgment. It consumes TMS quota and can take several minutes.
 
@@ -62,7 +62,7 @@ No public deployment URL has been verified. A hosting account, database and prov
 | TMS reads, pagination and confirmed writes | Implemented and tested against disposable sandbox |
 | Idempotency and lost-ACK reconciliation | Implemented with persistent attempt counts and recovery |
 | English, Hinglish, Hindi and Tamil | Local rules and templates implemented; live model quality remains unverified |
-| Ops queue, takeover, handback, policy editor and inspector | Implemented; browser verification remains pending |
+| Ops queue, takeover, handback, policy editor and inspector | Local Edge synthetic walkthrough passed |
 | Reminder and silence handoff | Timed local events with restart recovery; external channel delivery remains unimplemented |
 | Browser voice | Consent-gated Web Speech input and optional speech synthesis; availability depends on browser |
 | Cost tracking | On-demand delivery observations and estimated cost with configured rates; excludes untracked voice costs |

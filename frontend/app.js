@@ -183,6 +183,11 @@ function bubble(text, sender) {
   line.className = sender;
   line.textContent = text;
   document.getElementById("chat").append(line);
+  if (sender === "agent" && document.getElementById("read-aloud").checked && "speechSynthesis" in window) {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = document.getElementById("speech-language").value;
+    window.speechSynthesis.speak(utterance);
+  }
 }
 document.getElementById("start").onsubmit = async (event) => {
   event.preventDefault();
@@ -191,14 +196,7 @@ document.getElementById("start").onsubmit = async (event) => {
     conversationId = result.conversation_id;
     seenOperatorReplies = 0;
     document.getElementById("chat").replaceChildren();
-    result.messages.forEach(message => {
-      bubble(message.text, "agent");
-      if (document.getElementById("read-aloud").checked && "speechSynthesis" in window) {
-        const utterance = new SpeechSynthesisUtterance(message.text);
-        utterance.lang = document.getElementById("speech-language").value;
-        window.speechSynthesis.speak(utterance);
-      }
-    });
+    result.messages.forEach(message => bubble(message.text, "agent"));
     document.getElementById("inspector").textContent = "Conversation " + conversationId;
   } catch (error) { status.textContent = error.message; }
 };
@@ -236,5 +234,9 @@ document.getElementById("listen").onclick = () => {
     document.getElementById("message").value = recognition.results[0][0].transcript;
     voiceStatus.textContent = "Review the transcript and send it through the chat.";
   };
-  recognition.start();
+  try {
+    recognition.start();
+  } catch (error) {
+    voiceStatus.textContent = "Microphone or speech service unavailable.";
+  }
 };

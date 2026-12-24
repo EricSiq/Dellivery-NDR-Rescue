@@ -2,7 +2,7 @@
 
 ## Current evidence
 
-The repository has automated pytest checks, a local 300-case replay and an opt-in live sandbox suite. See [handover](../handover.md) for the latest results and limitations. Browser, live model and hosted deployment verification remain open.
+The repository has automated pytest checks, a local 300-case replay, an optional headless Edge console smoke and an opt-in live sandbox suite. See [handover](../handover.md) for the latest results and limitations. Live microphone, model and hosted deployment verification remain open.
 
 The goal is evidence for M1–M6, G1–G2 and any demonstrated bonus. Use isolated synthetic fixtures and sandbox tenants. Confirm the actual dataset and TMS contract before deriving assertions. See [pytest fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html), [Playwright testing](https://playwright.dev/docs/best-practices) and the [OWASP Web Security Testing Guide](https://owasp.org/www-project-web-security-testing-guide/).
 

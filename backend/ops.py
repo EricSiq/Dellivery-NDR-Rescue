@@ -41,7 +41,8 @@ def authorize(credentials: HTTPBasicCredentials = Depends(security)):
         secrets.compare_digest(credentials.username.encode(), settings.ops_username.encode())
         and secrets.compare_digest(credentials.password.encode(), settings.ops_password.encode())
     ):
-        raise HTTPException(401, "Invalid demo login", headers={"WWW-Authenticate": "Basic"})
+        # A challenge on fetch can open the browser's native login dialog.
+        raise HTTPException(403, "Invalid demo login")
 
 
 class BrandPolicyUpdate(BaseModel):

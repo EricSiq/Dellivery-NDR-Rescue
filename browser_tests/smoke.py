@@ -1,0 +1,145 @@
+"""Run the local synthetic console in an installed Edge browser."""
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+from cryptography.fernet import Fernet
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def run():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+        # Isolate settings and persistence from any developer .env or database.
+        env = {k: v for k, v in os.environ.items() if k.upper() not in {
+            "GEMINI_API_KEY", "GROQ_API_KEY", "GROQ_MODEL", "TMS_BASE_URL",
+            "DATABASE_URL", "ENCRYPTION_KEY",
+        }}
+        env.update({
+            "PYTHONPATH": str(ROOT), "DATABASE_URL": "sqlite:///./browser.db",
+            "ENCRYPTION_KEY": Fernet.generate_key().decode(), "ENABLE_EVAL_HOOKS": "true",
+            "DEMO_LOCAL_TMS": "true", "DEMO_TMS_KEY": "local-demo",
+            "OPS_USERNAME": "demo", "OPS_PASSWORD": "browser-demo-only",
+        })
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        process = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=directory, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags,
+        )
+        try:
+            for _ in range(100):
+                if process.poll() is not None:
+                    raise RuntimeError("Local server exited before readiness")
+                try:
+                    with urllib.request.urlopen(url + "/health/ready", timeout=1):
+                        break
+                except (OSError, urllib.error.URLError):
+                    time.sleep(0.2)
+            else:
+                raise RuntimeError("Local server readiness timed out")
+
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel="msedge", headless=True,
+                    args=["--disable-background-networking"])
+                try:
+                    page = browser.new_page()
+                    errors = []
+                    page.on("pageerror", lambda error: errors.append(str(error)))
+                    page.goto(url + "/ui/")
+                    page.locator("#password").fill("wrong")
+                    page.get_by_role("button", name="Load queue").click()
+                    expect(page.locator("#status")).to_contain_text("403")
+                    page.locator("#password").fill("browser-demo-only")
+                    page.get_by_role("button", name="Load queue").click()
+                    expect(page.locator("#status")).to_contain_text("conversations")
+                    page.get_by_role("button", name="Sync NDRs").click()
+                    expect(page.locator("#status")).to_contain_text("Sync")
+                    for _ in range(30):
+                        page.get_by_role("button", name="Load queue").click()
+                        if page.locator("#queue button").count() == 20:
+                            break
+                        page.wait_for_timeout(200)
+                    expect(page.locator("#queue button")).to_have_count(20)
+
+                    def start(awb):
+                        page.locator("#awb").fill(awb)
+                        page.get_by_role("button", name="Start chat").click()
+                        expect(page.locator("#chat p")).to_have_count(1)
+
+                    def say(text, count):
+                        page.locator("#message").fill(text)
+                        page.get_by_role("button", name="Send", exact=True).click()
+                        expect(page.locator("#chat p")).to_have_count(count)
+
+                    start("DEMO0001")
+                    say("Deliver tomorrow morning", 3)
+                    say("Yes, correct", 5)
+                    expect(page.locator("#inspector")).to_contain_text("SUCCEEDED")
+                    page.get_by_text("Browser voice demo").click()
+                    page.get_by_role("button", name="Speak", exact=True).click()
+                    expect(page.locator("#voice-status")).to_contain_text("consent")
+                    say("STOP", 7)
+                    expect(page.locator("#inspector")).to_contain_text("opt_out")
+
+                    page.get_by_text("Local fault demonstration").click()
+                    page.get_by_role("button", name="Simulate wrong slot on next reattempt").click()
+                    expect(page.locator("#status")).to_contain_text("wrong_slot")
+                    start("DEMO0006")
+                    say("Deliver tomorrow morning", 3)
+                    say("Yes, correct", 5)
+                    expect(page.locator("#inspector")).to_contain_text("NEEDS_REVIEW")
+                    page.get_by_role("button", name="Load queue").click()
+                    page.locator("#queue button").filter(has_text="DEMO0006").click()
+                    page.get_by_role("button", name="Correct local synthetic booking").click()
+                    expect(page.locator("#status")).to_contain_text("corrected")
+                    page.get_by_role("button", name="Verify corrected TMS state").click()
+                    expect(page.locator("#status")).to_contain_text("Correction verified")
+                    page.get_by_text("Brand policy").click()
+                    page.get_by_role("button", name="Load policies").click()
+                    expect(page.locator("#brands form")).to_have_count(10)
+                    page.locator("#brands form").first.locator("select").select_option("friendly")
+                    page.locator("#brands form").first.get_by_role("button", name="Save").click()
+                    expect(page.locator("#status")).to_contain_text("Brand policy saved")
+
+                    start("DEMO0003")
+                    page.get_by_role("button", name="Load queue").click()
+                    page.locator("#queue button").filter(has_text="DEMO0003").click()
+                    page.get_by_role("button", name="Take over").click()
+                    expect(page.locator("#status")).to_contain_text("Takeover active")
+                    page.get_by_placeholder("Operator reply").fill("Please contact the delivery desk.")
+                    page.get_by_role("button", name="Send as operator").click()
+                    expect(page.locator("#status")).to_contain_text("Operator reply sent")
+                    page.get_by_role("button", name="Check for operator replies").click()
+                    expect(page.locator("#chat")).to_contain_text("Please contact the delivery desk.")
+                    page.get_by_role("button", name="Hand back to automation").click()
+                    expect(page.locator("#status")).to_contain_text("Handback complete")
+                    if errors:
+                        raise AssertionError("Browser JavaScript errors: " + repr(errors))
+                except Exception:
+                    print("Browser errors:", errors, "Status:", page.locator("#status").text_content())
+                    raise
+                finally:
+                    browser.close()
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+    print("Local Edge console smoke passed.")
+
+
+if __name__ == "__main__":
+    run()
