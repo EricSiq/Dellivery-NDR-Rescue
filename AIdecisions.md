@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Exercise every mutation with timeout and HTTP 500 faults both before and after landing. Assert the same key, a read before retry and one remote timeline event.
+
 - Recheck suppression and takeover before every recovery POST, including retries after a backoff. Preserve the operation for a read-only reconciliation before cancellation.
 
 - Invalidate an outstanding proposal when a new customer turn supersedes it, before contacting TMS. A failed read must not leave the previous action confirmable.
