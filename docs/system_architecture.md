@@ -52,7 +52,7 @@ The system is a **4-layer fault-tolerant pipeline** sitting between Dellivery's 
 
 ## 2. Verified Mock TMS Sandbox Contract
 
-The public sandbox reference documents these routes. The live probe exercised tenant creation, list NDRs, shipment reads, one reattempt and both pincode probes. The other mutations still need contract tests. [Sandbox reference](https://d2fx6o52qv8n2b.cloudfront.net/)
+The live probes exercised tenant creation, listing, shipment reads, all five writes and three pincode outcomes in disposable tenants. The write acknowledgments arrived normally. Fault coverage remains a separate integration check. [Sandbox reference](https://d2fx6o52qv8n2b.cloudfront.net/) · [Observed results](References.md)
 
 | Operation | Method & Path | Verified Request / Response Behavior |
 | :--- | :--- | :--- |
@@ -80,7 +80,7 @@ The public sandbox reference documents these routes. The live probe exercised te
    * **Handling Lost Write Responses:** On timeout or `5xx`, the reconciler **never blindly retries**. It first calls `GET /v1/shipments/{awb}` and checks authoritative state:
      * `reattempt`: `status == "REATTEMPT_SCHEDULED"` and `next_attempt == {date, slot}`
      * `address_update`: compare the returned city, pincode and line1 with the confirmed address. Check timeline evidence for any required field absent from the shipment response.
-     * `prepaid`: `payment_mode == "PREPAID"`
+     * `prepaid`: `payment_mode == "PREPAID_PENDING"` with the issued `payment_link` and `PAYMENT_LINK_SENT` evidence.
      * `rto`: `status` indicates RTO confirmed
      * `opt_out`: `opted_out == true`
    * If the effect landed, mark `SUCCEEDED_RECONCILED` and record it in the timeline. If absent, retry the identical payload and key with backoff and jitter, up to four POST attempts total. Retry failed reads within the deadline before another POST. Escalate exhausted or unresolved operations to Ops.
@@ -99,7 +99,7 @@ The public sandbox reference documents these routes. The live probe exercised te
 
 ### Layer 4: Multilingual Agent, Pincode Tool & Bonus Features (`backend/app/agent/`)
 * **Per-Turn Script & Language Detection:** Detects Devanagari (`\u0900-\u097F` → Hindi script), Tamil (`\u0B80-\u0BFF` → Tamil script), Hinglish markers (Roman script), and English.
-* **Single-Call Structured Extraction (JSON Mode):** Uses Gemini 2.5 Flash (primary) with Groq Llama-3.3-70B fallback to return validated Pydantic JSON (`detected_language`, `intent`, `extracted_entities`, `reply_text`) and logs exact token usage for ₹ cost tracking.
+* **Single-call structured extraction:** Use one masked model request for language, intent, entities and reply. Validate its JSON locally and capture token counts. Test Gemini 3.5 Flash-Lite and a Groq fallback available on the project account on Day 1. See [plan](../plan.md).
 * **Pincode serviceability and native script (M3, Day 2):** Require six digits and both pincode flags. The response contains no city. Use the customer city or existing shipment `address.city`. Ask for city if missing or known to conflict, and include it in confirmation. Use the fixed write defaults in [References](References.md). Ship native Devanagari Hindi and Tamil replies on the same milestone.
 * **Fake Delivery Attempt Flagging (Angle B):** When `reason_code` is `CUSTOMER_REFUSED` or `CUSTOMER_NOT_REACHABLE` and the customer claims the rider never called/visited, flags `suspected_fake_attempt = true` as an **unverified claim for ops review** while neutrally scheduling a verified re-attempt.
 * **Browser voice fallback (Day 4):** Ship a lightweight Sarvam or Web Speech call demo. Reuse the chat orchestrator, safety policy and confirmation gates. Track browser sessions separately from actual outbound phone calls.
@@ -159,7 +159,7 @@ brand_configs (brand_name PK, tone, allow_address_update, allow_prepaid_switch,
 | :--- | :--- | :--- | :--- |
 | **Backend API** | Python 3.11 + FastAPI + `httpx` | **Koyeb** / **Render** (Free) | Native `async` for priority rate-limiter queues & sync eval hooks |
 | **Database** | PostgreSQL (SQLAlchemy + Alembic) | **Neon.tech** (Free) | ACID transactions for `tms_outbox`, idempotency, and encrypted `pii_vault` |
-| **LLM** | Gemini 2.5 Flash + Groq Llama-3.3-70B | Free API Tiers | Native Hindi/Tamil script accuracy, fast JSON mode, ~₹0.05–₹0.50/conv |
+| **LLM** | Gemini 3.5 Flash-Lite and account-tested Groq fallback | Verify project quotas on Day 1 | Measure native-script quality, schema validity, latency and INR cost |
 | **Voice (Day 4)** | Sarvam AI or Web Speech | Verify credits and browser support | Test native speech, microphone access and fallback in incognito |
 | **Frontend** | React + Vite + Tailwind CSS | **Vercel** (Free) | Instant HTTPS, split-screen WhatsApp Simulator + Ops Console |
 

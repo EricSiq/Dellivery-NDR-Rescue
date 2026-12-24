@@ -27,7 +27,8 @@ Verified against the sandbox's public reference on 24 December 2026. Obtain a te
 
 - The feed returned `data` with 50 rows, `page: 1`, `per_page: 50`, `total: 2000`, and `next_page: 2`.
 - Shipment GET showed `next_attempt: null` before the write. Afterward, status was `REATTEMPT_SCHEDULED`, `next_attempt` contained the requested `date` and `slot`, and the timeline gained a `REATTEMPT_SCHEDULED` event. The POST acknowledgment arrived normally, so the probe did not verify deduplication or lost-ACK recovery.
-- Both pincode probes returned HTTP 200. `411021` returned `valid: true` and `serviceable: true`. The malformed `41102` returned both flags false. Neither response contained `city`. A well-formed but unserviceable pincode still needs a live probe.
+- All three pincode probes returned HTTP 200 without a city. `411021` returned both flags true, malformed `41102` returned both false, and `999999` returned `valid: true` and `serviceable: false`.
+- Four follow-up writes returned HTTP 200 on separate sandbox shipments. Address GET showed all four confirmed fields and `ADDRESS_UPDATED`. Prepaid changed `payment_mode` from `COD` to `PREPAID_PENDING` and exposed `payment_link` and `PAYMENT_LINK_SENT`. RTO changed shipment status to `RTO_CONFIRMED` with a matching timeline event. Opt-out set `opted_out: true` and added `CUSTOMER_OPTED_OUT`. Address and opt-out left shipment status unchanged.
 
 The supplied pilot pack README states that each sandbox key receives its own seeded copy of 2,000 events with distinct AWB and NDR prefixes and fresh attempt times. Its 300-conversation file contains `conversation_id`, `reason_code`, `language`, `city`, `brand`, `customer_turns` and `gold`. A read-only count found 21 empty customer-turn lists. Those cases represent non-response, according to the pack README. Confirm how source examples map to sandbox shipments before replay; do not assume identifiers match across tenants.
 

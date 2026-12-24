@@ -1,0 +1,107 @@
+import asyncio
+import hashlib
+import json
+import random
+import time
+from collections import deque
+
+import httpx
+
+
+class RateLimiter:
+    """Per-key rolling window for a single application process."""
+
+    def __init__(self, limit: int = 25):
+        self.limit = limit
+        self.windows: dict[str, deque] = {}
+        self.lock = asyncio.Lock()
+
+    async def acquire(self, key: str):
+        fingerprint = hashlib.sha256(key.encode()).hexdigest()
+        while True:
+            async with self.lock:
+                now = time.monotonic()
+                window = self.windows.setdefault(fingerprint, deque())
+                while window and now - window[0] >= 60:
+                    window.popleft()
+                if len(window) < self.limit:
+                    window.append(now)
+                    return
+                delay = 60 - (now - window[0])
+            await asyncio.sleep(delay)
+
+
+def operation_key(tenant: str, awb: str, ndr_id: str, action: str, payload: dict) -> str:
+    canonical = json.dumps([tenant, awb, ndr_id, action, payload], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+class TMSClient:
+    def __init__(self, base_url: str, key: str, limiter: RateLimiter, transport=None):
+        self.key = key
+        self.limiter = limiter
+        self.http = httpx.AsyncClient(base_url=base_url, timeout=15, transport=transport)
+
+    async def close(self):
+        await self.http.aclose()
+
+    async def request(self, method: str, path: str, **kwargs):
+        await self.limiter.acquire(self.key)
+        headers = {"Authorization": f"Bearer {self.key}"}
+        headers.update(kwargs.pop("headers", {}))
+        response = await self.http.request(method, path, headers=headers, **kwargs)
+        response.raise_for_status()
+        return response.json()
+
+    async def shipment(self, awb: str):
+        return await self.request("GET", f"/v1/shipments/{awb}")
+
+    async def pincode(self, pin: str):
+        return await self.request("GET", f"/v1/pincodes/{pin}")
+
+    async def ndr_pages(self):
+        page = 1
+        while page:
+            result = await self.request("GET", "/v1/ndr", params={"status": "open", "page": page, "per_page": 50})
+            yield result["data"]
+            page = result.get("next_page")
+
+    async def write(self, awb: str, action: str, payload: dict, key: str):
+        routes = {"reattempt": "reattempt", "address_update": "address", "prepaid": "payment-mode",
+                  "rto": "rto", "opt_out": "opt-out"}
+        return await self.request("POST", f"/v1/shipments/{awb}/{routes[action]}",
+                                  json=payload, headers={"Idempotency-Key": key})
+
+
+def effect_landed(shipment: dict, action: str, payload: dict) -> bool:
+    if action == "reattempt":
+        attempt = shipment.get("next_attempt") or {}
+        return shipment.get("status") == "REATTEMPT_SCHEDULED" and all(
+            attempt.get(field) == payload.get(field) for field in ("date", "slot"))
+    if action == "address_update":
+        address = shipment.get("address") or {}
+        return all(address.get(field) == payload.get(field) for field in ("line1", "landmark", "city", "pincode"))
+    if action == "prepaid":
+        return shipment.get("payment_mode") == "PREPAID_PENDING" and bool(shipment.get("payment_link"))
+    if action == "rto":
+        return shipment.get("status") == "RTO_CONFIRMED"
+    if action == "opt_out":
+        return shipment.get("opted_out") is True
+    return False
+
+
+async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dict, key: str):
+    """Read after ambiguous writes. The caller persists the key and operation first."""
+    for attempt in range(4):
+        try:
+            await client.write(awb, action, payload, key)
+            return "SUCCEEDED"
+        except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as error:
+            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500:
+                raise
+            shipment = await client.shipment(awb)
+            if effect_landed(shipment, action, payload):
+                return "SUCCEEDED_RECONCILED"
+            if attempt == 3:
+                raise
+            await asyncio.sleep(min(2 ** attempt, 8) + random.uniform(0, 0.25))

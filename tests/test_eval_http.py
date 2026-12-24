@@ -1,0 +1,78 @@
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend import eval_api
+from backend.agent import Extraction
+from backend.config import get_settings
+from backend.main import app
+from backend.store import Base
+
+
+@pytest.fixture
+def fake_environment(monkeypatch, tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(eval_api, "Session", sessionmaker(bind=engine, expire_on_commit=False))
+    settings = get_settings()
+    monkeypatch.setattr(settings, "enable_eval_hooks", True)
+    monkeypatch.setattr(settings, "encryption_key", Fernet.generate_key().decode())
+    writes = []
+
+    class FakeTMS:
+        def __init__(self, *args):
+            pass
+
+        async def close(self):
+            pass
+
+        async def shipment(self, awb):
+            return {"awb": awb, "address": {"city": "Pune"}}
+
+        async def request(self, method, path, **kwargs):
+            return {"data": [{"ndr_id": "ndr1", "reason_code": "CUSTOMER_NOT_REACHABLE"}]}
+
+    async def extract(text, context):
+        return Extraction(detected_language="en", intent="reattempt",
+                          entities={"day_offset": 0, "slot": "morning"})
+
+    async def write(client, awb, action, payload, key):
+        writes.append((awb, action, payload, key))
+        return "SUCCEEDED"
+
+    monkeypatch.setattr(eval_api, "TMSClient", FakeTMS)
+    monkeypatch.setattr(eval_api, "extract", extract)
+    monkeypatch.setattr(eval_api, "reconcile_write", write)
+    yield writes
+    engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_eval_confirmation_and_stop(fake_environment):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        assert response.status_code == 200
+        conversation = response.json()["conversation_id"]
+        assert set(response.json()) == {"conversation_id", "messages"}
+        url = f"/api/eval/conversations/{conversation}/messages"
+        response = await client.post(url, json={"text": "Please deliver this morning"})
+        assert response.status_code == 200
+        assert fake_environment == []
+        response = await client.post(url, json={"text": "yes"})
+        assert response.status_code == 200
+        assert len(fake_environment) == 1
+        await client.post(url, json={"text": "yes"})
+        assert len(fake_environment) == 1
+        await client.post(url, json={"text": "STOP"})
+        assert fake_environment[-1][1] == "opt_out"
+        assert (await client.post(url, json={"text": "STOP"})).json() == {"messages": []}
+
+
+@pytest.mark.asyncio
+async def test_eval_disabled(monkeypatch):
+    monkeypatch.setattr(get_settings(), "enable_eval_hooks", False)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        assert response.status_code == 404
