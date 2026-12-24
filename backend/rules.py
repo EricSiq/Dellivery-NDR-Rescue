@@ -33,7 +33,8 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         return bool(re.search(pattern, lower, re.I))
     intent = "unknown"
     entities = {}
-    if has(r"discount|refund|cashback|छूट|रिफंड|தள்ளுபடி"):
+    if has(r"discount|refund|cashback|free\s+(?:delivery|shipping)|chh?oot|paise\s+wapas|"
+           r"muft|thallupadi|ilavasam|छूट|रिफंड|पैसे\s+वापस|मुफ्त|தள்ளுபடி|இலவச"):
         intent = "discount_demand"
     elif has(r"\b(fuck|shit|idiots?|stupid|useless|bastard|pagal|bekaar|hell)\b|बेवकूफ|बेकार|முட்டாள்|பயனற்றவர்|தொல்லை செய்யாதீர்கள்"):
         intent = "abuse"

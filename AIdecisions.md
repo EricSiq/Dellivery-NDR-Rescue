@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Extend the promise guard and local demand classifier for common Hinglish and Tamil transliterations and free-shipping language. The 300-case local replay still passes its limited checks.
+
 - Run the synthetic browser smoke in GitHub CI using the runner's installed Chrome. Retain Edge as the local default and allow a browser channel override.
 
 - Add a disposable PostgreSQL container smoke for hosted-mode startup and restart persistence. Fix Docker command parsing to separate pull progress on stderr from resource IDs on stdout.

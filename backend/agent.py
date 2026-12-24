@@ -134,8 +134,10 @@ def masked_extraction(result: Extraction) -> dict:
 
 def safe_reply(text: str) -> bool:
     return not re.search(r"refund|discount|cashback|money\s+back|return\s+your\s+money|"
-                         r"free\s+(?:delivery|shipping)|छूट|रिफंड|पैसे\s+वापस|मुफ्त|"
-                         r"தள்ளுபடி|பணத்திருப்பம்|இலவச",
+                         r"free\s+(?:delivery|shipping)|(?:delivery|shipping)\s+is\s+on\s+us|"
+                         r"no\s+(?:delivery|shipping)\s+(?:fee|charge)|"
+                         r"chh?oot|paise\s+wapas|muft|thallupadi|ilavasam|"
+                         r"छूट|रिफंड|पैसे\s+वापस|मुफ्त|தள்ளுபடி|பணத்திருப்பம்|இலவச",
                          text, re.I)
 
 

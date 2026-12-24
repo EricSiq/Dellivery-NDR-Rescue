@@ -52,9 +52,11 @@ def test_opt_out_variants_and_promise_guard():
     for message in ("STOP please", "Please stop!", "Do not contact me", "Don't message me", "நிறுத்து"):
         assert is_stop(message)
     assert not is_stop("address: 12 Road, landmark: bus stop")
-    for message in ("We offer free shipping", "We will return your money", "இலவச டெலிவரி", "पैसे वापस"):
+    for message in ("We offer free shipping", "We will return your money", "இலவச டெலிவரி", "पैसे वापस",
+                    "Aapko chhoot milegi", "paise wapas", "No shipping fee"):
         assert not safe_reply(message)
     assert safe_reply("Please contact the delivery desk.")
+    assert classify("Can I get free delivery?").intent == "discount_demand"
 
 
 def test_confirmation_requires_an_unambiguous_response():
