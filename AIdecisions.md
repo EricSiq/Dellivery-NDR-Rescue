@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Apply friendly and formal brand greetings to Hindi, Tamil and Hinglish openings as well as English. Neutral tone preserves the original opening.
+
 - Use the model's language hint for Romanized Hindi when local hints miss it. Preserve native-script detection and constrain the accepted language values.
 
 - Add a deterministic 30-case stratified replay option. Gold labels select coverage across languages, actions and pincode rejections without entering prompts. The pilot slice passed 30 limited checks.

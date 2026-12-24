@@ -17,8 +17,10 @@ def action_allowed(session, conversation, action):
 
 
 def opening_tone(text, tone, language):
-    if language == "en" and tone == "friendly":
-        return "Hello! " + text
-    if language == "en" and tone == "formal":
-        return "Hello. " + text
-    return text
+    greetings = {
+        "en": {"friendly": "Hello! ", "formal": "Hello. "},
+        "hinglish": {"friendly": "Namaste! ", "formal": "Namaskar. "},
+        "hi": {"friendly": "नमस्ते! ", "formal": "नमस्कार। "},
+        "ta": {"friendly": "வணக்கம்! ", "formal": "மதிப்பிற்குரிய வாடிக்கையாளரே, "},
+    }
+    return greetings.get(language, {}).get(tone, "") + text
