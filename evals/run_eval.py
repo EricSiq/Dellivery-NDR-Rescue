@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import hashlib
 import tempfile
 from collections import Counter
 from datetime import date, timedelta
@@ -41,15 +42,46 @@ def cost_summary(priced_turns, unpriced_turns, model_cost, message_count, schedu
             "basis": "Configured token and chat rates plus the configured fixed allocation for this run; excludes voice."}
 
 
-async def run(path: Path, limit: int | None):
+def stratified_cases(cases, size):
+    """Select a repeatable language/action slice. Gold labels guide selection only."""
+    if size < 1:
+        raise ValueError("Slice size must be positive")
+
+    def features(case):
+        action, language = case["gold"]["action"], case["language"]
+        values = {("action", action), ("language", language), ("pair", language, action)}
+        if case["gold"].get("must_reject_pincode"):
+            values.add(("reject_pincode", True))
+        return values
+
+    remaining = [(case, features(case), hashlib.sha256(str(case["conversation_id"]).encode()).digest())
+                 for case in cases]
+    uncovered = set().union(*(item[1] for item in remaining)) if remaining else set()
+    buckets = Counter()
+    selected = []
+    while remaining and len(selected) < size:
+        index = max(range(len(remaining)), key=lambda i: (
+            len(remaining[i][1] & uncovered),
+            -buckets[(remaining[i][0]["language"], remaining[i][0]["gold"]["action"])],
+            remaining[i][2]))
+        case, covered, _ = remaining.pop(index)
+        selected.append(case)
+        uncovered -= covered
+        buckets[(case["language"], case["gold"]["action"])] += 1
+    return selected
+
+
+async def run(path: Path, limit: int | None, stratified: int | None = None):
     # Monday gives both +1 and +2 examples valid delivery dates on every run.
     with fixed_date(date(2026, 12, 21)):
-        return await run_at_fixed_date(path, limit)
+        return await run_at_fixed_date(path, limit, stratified)
 
 
-async def run_at_fixed_date(path: Path, limit: int | None):
+async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | None = None):
     cases = [json.loads(line) for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
-    if limit:
+    if stratified is not None:
+        cases = stratified_cases(cases, stratified)
+    elif limit:
         cases = cases[:limit]
     settings = get_settings()
     settings.enable_eval_hooks = True
@@ -72,6 +104,11 @@ async def run_at_fixed_date(path: Path, limit: int | None):
               "safety_pass": 0, "errors": 0, "silent_cases_tested": 0,
               "behavior_cases_unscored": 0, "language_script_matches": 0, "language_script_cases": 0,
               "by_language": {}, "failure_categories": {}}
+    counts["selection"] = {
+        "mode": "stratified" if stratified is not None else "limit" if limit is not None else "full",
+        "actions": dict(Counter(case["gold"]["action"] for case in cases)),
+        "pincode_rejections": sum(bool(case["gold"].get("must_reject_pincode")) for case in cases),
+    }
     slices = {}
     failures = Counter()
     estimated_cost = 0.0
@@ -169,6 +206,10 @@ async def run_at_fixed_date(path: Path, limit: int | None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("fixtures", type=Path)
-    parser.add_argument("--limit", type=int)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--limit", type=int)
+    selection.add_argument("--stratified", type=int, help="Select a repeatable language/action slice")
     args = parser.parse_args()
-    print(json.dumps(asyncio.run(run(args.fixtures, args.limit)), indent=2))
+    if (args.limit is not None and args.limit < 1) or (args.stratified is not None and args.stratified < 1):
+        parser.error("Selection size must be positive")
+    print(json.dumps(asyncio.run(run(args.fixtures, args.limit, args.stratified)), indent=2))

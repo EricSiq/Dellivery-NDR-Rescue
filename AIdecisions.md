@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Add a deterministic 30-case stratified replay option. Gold labels select coverage across languages, actions and pincode rejections without entering prompts. The pilot slice passed 30 limited checks.
+
 - Expand Hinglish language hints and off-topic detection for common romanized phrases. The pilot replay now matches 279 of 279 final reply language hints. This is a heuristic tuned on the same corpus.
 
 - Capture the TMS `attempted_at` timestamp for first-contact SLA estimates. Exclude missing, naive or negative intervals. Refresh outcomes from successful outbox interventions even after a customer opts out, and calculate scheduled delivery rates from observed terminal outcomes only.

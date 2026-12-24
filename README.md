@@ -45,6 +45,8 @@ The first response contains `conversation_id` and `messages`. The second contain
 
 ## Verification
 
+Add `--stratified 30` to the local replay command for a repeatable language/action slice including pincode rejection and safety cases. The selector uses gold labels to choose cases only. Run the full corpus for the release check.
+
 Run `uv run pytest -q` and `node --check frontend/app.js`. With Microsoft Edge installed, run `uv run --group browser python -m browser_tests.smoke` for an isolated headless console walkthrough. This exercises the synthetic UI without microphone access. To replay the external pilot corpus without TMS traffic, run `uv run python -m evals.run_eval PATH_TO_SAMPLE_CONVERSATIONS`. The corpus stays outside Git. The replay uses a fixed Monday in IST, a local mock TMS and the configured model or local rules. Its action, detail, safety and template checks are limited automated assertions. Review language quality and behavior manually.
 
 The opt-in command `uv run python -m evals.live_integration --execute-live` creates a disposable sandbox tenant and performs 20 write scenarios. It tests pagination, all five mutations, repeated confirmations, invalid pincodes and an injected lost acknowledgment. It consumes TMS quota and can take several minutes.
