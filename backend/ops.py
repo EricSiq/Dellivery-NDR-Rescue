@@ -362,12 +362,21 @@ async def simulator_message(identifier: str, body: eval_api.MessageRequest):
         response = await eval_api.message(identifier, body)
     finally:
         trace_context.reset(token)
-    with Session() as session:
-        query = select(Outbox).where(Outbox.conversation_id == identifier)
-        diagnostics["outbox"] = [{"operation": row.key[:12], "action": row.action,
-                                  "status": row.status, "attempts": row.attempts}
-                                 for row in session.scalars(query)]
+    diagnostics.update(inspector_status(identifier))
     return {**response, "inspector": diagnostics}
+
+
+@router.get("/simulator/{identifier}/inspector-status", dependencies=[Depends(authorize)])
+def inspector_status(identifier: str):
+    with Session() as session:
+        conversation = session.get(Conversation, identifier)
+        if not conversation or conversation.tenant_id != demo_tenant():
+            raise HTTPException(404, "Conversation not found")
+        query = select(Outbox).where(Outbox.conversation_id == identifier)
+        return {"state": conversation.state, "outbox": [
+            {"operation": row.key[:12], "action": row.action, "status": row.status,
+             "attempts": row.attempts, "next_attempt_at": row.next_attempt_at}
+            for row in session.scalars(query)]}
 
 
 async def sync_ndrs():

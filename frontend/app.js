@@ -94,6 +94,15 @@ document.getElementById("login").addEventListener("submit", async (event) => {
 
 let conversationId = "";
 let seenOperatorReplies = 0;
+let lastInspector = {};
+document.getElementById("refresh-inspector").onclick = async () => {
+  if (!conversationId) return;
+  try {
+    const current = await load("/api/ops/simulator/" + conversationId + "/inspector-status");
+    lastInspector = {...lastInspector, ...current};
+    document.getElementById("inspector").textContent = JSON.stringify(lastInspector, null, 2);
+  } catch (error) { status.textContent = error.message; }
+};
 for (const [id, fault] of [["wrong-slot", "wrong_slot"], ["lost-ack", "lost_ack"], ["clear-fault", "none"]]) {
   document.getElementById(id).onclick = async () => {
     try {
@@ -211,6 +220,7 @@ document.getElementById("start").onsubmit = async (event) => {
     const result = await post("/api/ops/simulator/start", {awb: document.getElementById("awb").value});
     conversationId = result.conversation_id;
     seenOperatorReplies = 0;
+    lastInspector = {};
     document.getElementById("chat").replaceChildren();
     result.messages.forEach(message => bubble(message.text, "agent"));
     document.getElementById("inspector").textContent = "Conversation " + conversationId;
@@ -226,7 +236,8 @@ document.getElementById("send").onsubmit = async (event) => {
     bubble(text, "customer");
     result.messages.forEach(message => bubble(message.text, "agent"));
     input.value = "";
-    document.getElementById("inspector").textContent = JSON.stringify(result.inspector || {}, null, 2);
+    lastInspector = result.inspector || {};
+    document.getElementById("inspector").textContent = JSON.stringify(lastInspector, null, 2);
   } catch (error) { status.textContent = error.message; }
 };
 

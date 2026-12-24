@@ -20,7 +20,7 @@ The FastAPI application in `backend/main.py` serves the static console and the A
 
 ## Operations
 
-`ops.py` provides on-demand NDR sync, queue filtering, takeover, operator replies, handback, policy editing, metrics and the simulator. The authenticated simulator can inspect the masked prompt, validated output, pincode flags and outbox status. An unverified customer claim about a missed rider visit is flagged for review.
+`ops.py` provides on-demand NDR sync, queue filtering, takeover, operator replies, handback, policy editing, metrics and the simulator. The authenticated simulator can inspect the masked prompt, validated output, pincode flags and outbox status. Refresh outbox status on demand without continuous database polling. An unverified customer claim about a missed rider visit is flagged for review.
 
 Sync checkpoints are committed with each page. The optional 60-second poller is off by default and skips overlapping syncs. Human takeover prevents new automated writes. A correction is verified against TMS state before a discrepancy is marked resolved.
 

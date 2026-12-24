@@ -24,6 +24,8 @@
 
 ## Earlier decisions
 
+- Refresh inspector outbox status on demand without a background poller. The authenticated view returns only an operation fingerprint, state, attempts and retry time.
+
 - Store full demo messages encrypted to support authorized Ops review. Keep the default timeline masked, require tenant-scoped Ops authentication for transcript reveal, and audit access. Production retention controls remain open.
 
 - A repeated confirmation for the same pending operation returns its reconciliation status without cancelling recovery or issuing another POST.
