@@ -2,6 +2,8 @@
 
 ## Model extraction audit
 
+The deployed synthetic address check initially exposed a model pincode placeholder longer than the schema's pincode limit. The validator now accepts bounded private placeholders, and restoration rejects tokens absent from the current request's vault. On revision `fb61a81`, Gemini passed the three-turn synthetic address round-trip, the eight-day request did not reach confirmation, and the injection case passed. Each supported language used Gemini in at least one of two additional runs. Some turns fell back to local rules, so provider availability remains a limitation.
+
 The model now classifies and extracts entities without generating customer replies. Customer-facing text remains template based. Instructions and masked customer data use separate provider roles, and the adapter records model and prompt versions. A malformed response falls back for that turn without putting the provider into cooldown. Rate limits, server errors and transport failures retain cooldown behavior. The 1,024-token output cap remains unchanged until live measurements confirm a lower limit accommodates model thinking tokens.
 
 The masking allowlist includes additional delivery vocabulary. Like any word allowlist, it cannot guarantee that an allowed word never coincides with a person's name or address. Synthetic tests do not establish privacy for all real inputs.

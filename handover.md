@@ -2,6 +2,10 @@
 
 ## Model audit follow-up
 
+The deployed revision `fb61a81` passed the synthetic Gemini address round-trip, out-of-window date and instruction-injection checks. The address case used Gemini on all three turns and reached confirmation with the expected synthetic fields. A previous run exposed a pincode placeholder rejected by the extraction length limit. The fix permits bounded privacy placeholders while retaining downstream pincode validation and unknown-token rejection.
+
+In two later four-language checks, each language used Gemini successfully in at least one run, though neither run used Gemini for every case. Other turns fell back to local rules. The TMS sandbox returned intermittent HTTP 500 responses during test setup and checks succeeded after retry. Groq was covered with mocked HTTP requests only because no Groq credentials were available locally. These synthetic checks do not establish model reliability across real conversations.
+
 The model request now separates instructions from masked customer input, supplies a compact Groq contract, and returns structured classification and entities without a generated reply. Gemini and Groq request formats are covered by mocked HTTP tests. Invalid model output no longer causes a provider-wide cooldown. Unknown privacy tokens are rejected, missing-city address drafts are retained, and fake-attempt turns include usage in metrics. Local and public live-model checks include synthetic address, out-of-window date and instruction-injection cases.
 
 The first hosted audit on revision `ca6f125` found Gemini proposed a three-day offset for “in eight days”. Deterministic grounding against the unmasked customer text now rejects an unmatched offset. The injection case passed. The address case fell back to local rules for its last turn and therefore did not establish an all-Gemini pass.
