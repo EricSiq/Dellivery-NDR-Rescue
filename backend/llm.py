@@ -4,6 +4,7 @@ import time
 from collections import defaultdict, deque
 
 import httpx
+from pydantic import ValidationError
 
 from backend.agent import Extraction, masked_extraction, script_language
 from backend.config import get_settings
@@ -157,8 +158,13 @@ async def extract(masked_text: str, context: dict) -> Extraction:
         trace("model_error", {"kind": "transport"})
         cooldown_until[provider] = time.monotonic() + settings.llm_cooldown_seconds
         raise ValueError("Model provider unavailable") from None
-    except (KeyError, IndexError, ValueError, TypeError):
-        trace("model_error", {"kind": "invalid_response"})
+    except ValidationError as error:
+        trace("model_error", {"kind": "schema", "fields": [
+            {"location": list(item["loc"]), "type": item["type"]}
+            for item in error.errors(include_input=False, include_context=False, include_url=False)]})
+        raise ValueError("Model provider response invalid") from None
+    except (KeyError, IndexError, ValueError, TypeError) as error:
+        trace("model_error", {"kind": "invalid_response", "error_type": type(error).__name__})
         raise ValueError("Model provider response invalid") from None
     finally:
         in_flight -= 1
