@@ -95,6 +95,13 @@ deterministic priority over a model-selected actionable intent. Its regression
 tests cover all four languages. The table above describes the earlier deployed
 revision and does not include the fix.
 
+The [post-fix smoke](../evals/results/memory_refund_postfix_2026-12-25.json)
+on revision `f032dbc` matched three refund pairs with no unsupported
+proposals. The Hindi pair initially had a schema fallback and was excluded.
+Its [targeted follow-up](../evals/results/memory_refund_hindi_followup_2026-12-25.json)
+used Gemini in both arms and produced no unsupported proposal. This smoke
+verifies the narrow guard case and does not re-estimate the ledger effect.
+
 ## Question and scope
 
 Does including the latest ledger snapshot in the model context reduce unsupported delivery proposals in these synthetic conversations? This measures a narrow, observable part of hallucination behavior. It does not measure all factual errors, overall model quality, customer satisfaction or production performance.
