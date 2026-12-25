@@ -4,6 +4,8 @@
 
 The eight-pair synthetic comparison on revision `e7584f5` found one unsupported structured-output flag without memory and none with memory on the second turn. Both arms had zero unsupported proposals and missed the same Tamil proposal. This small and partly ambiguous result does not establish that the ledger reduces hallucinations. The test also identified native-script combining marks being stripped during prompt masking. See [the evaluation](docs/memory-evaluation.md).
 
+After preserving combining marks in allowlisted native-script words, one paired live Tamil follow-up passed in both memory conditions. Unknown native-script words remain replaced with private tokens before punctuation sanitization. This does not make the allowlist a guarantee of complete PII removal.
+
 ## Frontend design system, UI/UX & QoL decisions
 
 The Ops console (`frontend/index.html`, `frontend/style.css`, `frontend/app.js`) was redesigned around an operational **paper-technical** design system documented in [docs/UIUXDesign.md](docs/UIUXDesign.md) and grounded in nine skills from [`github.com/mengto/skills`](https://github.com/mengto/skills): `operational-enterprise-ai`, `light-mode-paper-technical`, `split-layout-technical`, `container-lines`, `number-details`, `beautiful-shadows`, `segmented-field-menu`, `no-ai-design-slop`, and `animation-systems`. *(Because the browser subagent's Chrome DevTools session timed out awaiting the local remote-debugging approval dialog, the repository's README, tree, and `SKILL.md` files were read directly from GitHub's public API/raw endpoints.)*

@@ -56,3 +56,11 @@ The single additional model-output flag in the control was on the `change_draft`
 Both arms missed the expected proposal in the Tamil case. Investigation found that the masking sanitizer stripped native combining marks even from allowlisted words. A regression test and sanitizer correction were added after this run. The results above describe the pre-fix revision, not the corrected code.
 
 The observed difference of one flagged model output is too small and too ambiguous to establish that the ledger reduces hallucinations. Eight synthetic paired second turns cannot support a reliable production error rate. Further work needs a larger, representative, independently labeled dataset and repeated runs across languages, with provider failures reported separately.
+
+## Tamil follow-up after the masking fix
+
+On revision `b17dc09`, a separate, single paired Tamil day-then-slot check used Gemini on all four turns. Both conditions produced the expected proposal, with no unsupported structured-output flags, unsupported proposals or unsafe replies. This is a follow-up to the sanitizer correction, not an additional observation on revision `e7584f5`. One pair does not establish reliability across Tamil conversations. The [follow-up data](../evals/results/memory_ab_tamil_followup_2026-12-25.json) records the run.
+
+## Repeating the comparison
+
+Configure the disposable demo credentials outside Git, then run `uv run python -m evals.memory_ab https://YOUR-DEMO --execute-live --output PATH --delay-seconds 15 --failure-pause-seconds 65`. The script checks that the deployed revision remains unchanged during the run. Use `--case CASE_NAME` to select individual pairs. The output includes only synthetic case labels, model metadata and scores, without shipment identifiers, customer text or credentials. A non-Gemini turn is excluded from the model comparison.
