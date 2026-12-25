@@ -1,5 +1,11 @@
 # AI decisions
 
+## Model extraction audit
+
+The model now classifies and extracts entities without generating customer replies. Customer-facing text remains template based. Instructions and masked customer data use separate provider roles, and the adapter records model and prompt versions. A malformed response falls back for that turn without putting the provider into cooldown. Rate limits, server errors and transport failures retain cooldown behavior. The 1,024-token output cap remains unchanged until live measurements confirm a lower limit accommodates model thinking tokens.
+
+The masking allowlist includes additional delivery vocabulary. Like any word allowlist, it cannot guarantee that an allowed word never coincides with a person's name or address. Synthetic tests do not establish privacy for all real inputs.
+
 ## Audit follow-up
 
 Pincode rejection keeps the encrypted address draft and asks for a replacement in the customer's language. Ops queue reads accept an offset, background job progress is displayed in the console, and reminder timers are cancelled after STOP or a completed write. The Render Blueprint requests a Gemini key and specifies the configured default model. The demo still relies on a single process and local scheduled tasks.

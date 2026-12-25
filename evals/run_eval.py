@@ -84,8 +84,6 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
     elif limit:
         cases = cases[:limit]
     settings = get_settings()
-    settings.enable_eval_hooks = True
-    settings.encryption_key = Fernet.generate_key().decode()
     shipments = {}
     for case in cases:
         awb = "LOCAL" + str(case["conversation_id"]).replace("-", "")
@@ -119,6 +117,9 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
     language_confusion = Counter()
     if not settings.gemini_api_key and not settings.groq_api_key:
         counts["warning"] = "No model credentials configured. Results are a pipeline smoke check."
+    original_eval_hooks, original_encryption_key = settings.enable_eval_hooks, settings.encryption_key
+    settings.enable_eval_hooks = True
+    settings.encryption_key = Fernet.generate_key().decode()
     try:
         with tempfile.TemporaryDirectory() as directory:
             engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
@@ -194,11 +195,14 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
         eval_api.TMSClient = original_client
         eval_api.Session = original_session
         eval_api.limiter = original_limiter
+        settings.enable_eval_hooks = original_eval_hooks
+        settings.encryption_key = original_encryption_key
     counts["by_language"] = slices
     counts["language_confusion"] = dict(language_confusion)
     counts["failure_categories"] = dict(failures)
     counts["cost"] = cost_summary(priced_turns, unpriced_turns, estimated_cost, message_count, scheduled, settings)
     counts["behavior_scoring"] = "Template checks and simulated reminder clock; review semantic quality manually."
+    counts["language_scoring"] = "Checks the script of customer-facing template replies, not model fluency."
     counts["reference_date_ist"] = "2026-12-21"
     return counts
 

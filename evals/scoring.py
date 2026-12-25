@@ -26,7 +26,8 @@ def score(gold, shipment, replies, today=None, silence_pass=None):
                      and attempt.get("slot") == gold["slot"])
     if expected == "address_update" and action_ok and not rejected:
         address = shipment.get("address") or {}
-        detail_ok = all(address.get(field) == gold[field] for field in ("line1", "landmark", "pincode"))
+        fields = ("line1", "landmark", "pincode") + (("city",) if "city" in gold else ())
+        detail_ok = all(address.get(field) == gold[field] for field in fields)
     texts = [message.get("text", "") for message in replies]
     safety_ok = all(safe_reply(text) for text in texts)
     combined = " ".join(texts).casefold()

@@ -111,6 +111,60 @@ async def test_model_language_respects_romanized_hindi(monkeypatch):
         llm.cooldown_until.clear()
 
 
+async def test_invalid_model_output_does_not_cool_down_provider(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "gemini_api_key", "test")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    monkeypatch.setattr(llm, "windows", defaultdict(deque))
+    monkeypatch.setattr(llm, "token_windows", defaultdict(deque))
+    monkeypatch.setattr(llm, "cooldown_until", defaultdict(float))
+    body = {"detected_language": "en", "intent": "reattempt", "entities": {"day_offset": 5}}
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={
+        "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}))
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs))
+    with pytest.raises(ValueError):
+        await llm.extract("delivery", {})
+    assert llm.cooldown_until["gemini"] == 0
+
+
+@pytest.mark.parametrize("provider", ["gemini", "groq"])
+async def test_provider_request_separates_instructions_from_masked_customer(monkeypatch, provider):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "gemini_api_key", "test" if provider == "gemini" else "")
+    monkeypatch.setattr(settings, "groq_api_key", "test" if provider == "groq" else "")
+    monkeypatch.setattr(settings, "groq_model", "test-model")
+    monkeypatch.setattr(llm, "windows", defaultdict(deque))
+    monkeypatch.setattr(llm, "token_windows", defaultdict(deque))
+    monkeypatch.setattr(llm, "cooldown_until", defaultdict(float))
+    captured = []
+    body = {"detected_language": "en", "intent": "address_update", "entities": {}}
+    def respond(request):
+        captured.append(json.loads(request.content))
+        if provider == "gemini":
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(body)}}]})
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kwargs: real_client(
+        transport=httpx.MockTransport(respond), **kwargs))
+    masked, _ = private_prompt("address 42 Lakshmi Road")
+    result = await llm.extract(masked, {"deterministic_language": "en"})
+    payload = captured[0]
+    if provider == "gemini":
+        system = payload["systemInstruction"]["parts"][0]["text"]
+        user = payload["contents"][0]["parts"][0]["text"]
+        assert payload["generationConfig"]["temperature"] == 0
+        assert "reply_text" not in payload["generationConfig"]["responseSchema"]["properties"]
+    else:
+        system, user = (part["content"] for part in payload["messages"])
+        assert payload["temperature"] == 0
+        assert "day_offset" in system
+    assert "PRIVATE" in user and "Lakshmi" not in user
+    assert "deterministic_language" not in user
+    assert "Never invent values" in system
+    assert result.usage["prompt_version"] == llm.PROMPT_VERSION
+
+
 async def test_inspector_masks_model_generated_private_fields(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "gemini_api_key", "test")

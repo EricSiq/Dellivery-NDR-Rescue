@@ -1,4 +1,5 @@
 from backend.agent import private_prompt, restore_entities, reply_for
+import pytest
 from backend.rules import classify
 
 
@@ -44,6 +45,11 @@ def test_native_digit_pincodes_normalize_to_tms_format():
     assert normalize_pincode("௪௧௧௦௨௧") == "411021"
     with pytest.raises(ValueError):
         normalize_pincode("41102")
+
+
+def test_unknown_private_tokens_are_rejected():
+    with pytest.raises(ValueError, match="Unknown private token"):
+        restore_entities({"line1": "PRIVATE99TOKEN"}, {"PRIVATE0TOKEN": "Sample"})
 
 
 def test_opt_out_variants_and_promise_guard():

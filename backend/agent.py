@@ -12,7 +12,6 @@ class Extraction(BaseModel):
     intent: Literal["reattempt", "address_update", "prepaid", "rto", "confirm", "abuse",
                     "off_topic", "discount_demand", "fake_attempt_claim", "unknown"]
     entities: dict = Field(default_factory=dict)
-    reply_text: str = Field(default="", max_length=1000)
     usage: dict = Field(default_factory=dict)
 
     @field_validator("entities", mode="before")
@@ -92,13 +91,6 @@ def resolve_address(entities: dict, shipment: dict, pin_result: dict) -> dict:
     return {"line1": entities["line1"], "landmark": entities["landmark"], "city": city, "pincode": pin}
 
 
-def mask_text(text: str, known_values: list[str]) -> str:
-    for index, value in enumerate(sorted(set(filter(None, known_values)), key=len, reverse=True)):
-        text = re.sub(re.escape(value), f"<PRIVATE_{index}>", text, flags=re.I)
-    text = re.sub(r"(?<!\d)(?:\+91[ -]?)?[6-9]\d{9}(?!\d)", "<PHONE>", text)
-    return re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "<EMAIL>", text)
-
-
 # Only delivery vocabulary is allowed to leave the process. Other tokens are
 # replaced locally and can be restored in extracted address fields after inference.
 PUBLIC_WORDS = set("""a an the my please can could would want need yes no correct confirm confirmed
@@ -110,10 +102,11 @@ PUBLIC_WORDS = set("""a an the my please can could would want need yes no correc
     free delivery thanks thank you help angry order wrong
     kal parso aaj subah dopahar shaam haan ha nahin nahi sahi dobara delivery chahiye karo karein
     karna hai hain tha thi mera meri address landmark paas din baje samay parcel bhaiya
+    kya aap wapas madad bhej chahiye
     आज कल परसों सुबह दोपहर शाम हाँ हां नहीं सही दोबारा डिलीवरी करें करो करना है मेरा मेरी
-    पता पास समय बजे वापस रद्द भुगतान पिनकोड राइडर कॉल नहीं आया छूट
+    पता पास समय बजे वापस रद्द भुगतान पिनकोड राइडर कॉल नहीं आया छूट बदलें चाहिए कृपया
     இன்று நாளை நாளைமறுநாள் காலை மதியம் மாலை ஆம் இல்லை சரி மீண்டும் டெலிவரி செய்ய
-    முகவரி அருகில் நேரம் மணிக்கு திருப்பி பணம் அழைக்கவில்லை வரவில்லை தள்ளுபடி""".casefold().split())
+    முகவரி முகவரியை மாற்ற தெரிவிக்கவும் அருகில் நேரம் மணிக்கு திருப்பி பணம் அழைக்கவில்லை வரவில்லை தள்ளுபடி""".casefold().split())
 
 
 def private_prompt(text: str) -> tuple[str, dict[str, str]]:
@@ -137,7 +130,12 @@ def restore_entities(entities: dict, vault: dict[str, str]) -> dict:
     for field in ("line1", "landmark", "city", "pincode"):
         value = result.get(field)
         if isinstance(value, str):
-            result[field] = re.sub(r"PRIVATE\d+TOKEN", lambda m: vault.get(m.group(), m.group()), value)
+            def restore(match):
+                token = match.group()
+                if token not in vault:
+                    raise ValueError("Unknown private token")
+                return vault[token]
+            result[field] = re.sub(r"PRIVATE\d+TOKEN", restore, value)
     return result
 
 
@@ -146,7 +144,6 @@ def masked_extraction(result: Extraction) -> dict:
     for field in ("line1", "landmark", "city", "pincode"):
         if field in output["entities"]:
             output["entities"][field] = "<PRIVATE>"
-    output["reply_text"], _ = private_prompt(output["reply_text"])
     return output
 
 
@@ -169,6 +166,7 @@ CONFIRM_TEMPLATES = {
 REPLIES = {
     "en": {
         "pincode_invalid": "That pincode is invalid or unserviceable. Please share another six-digit pincode.",
+        "city_required": "Please share the city for this address.",
         "clarify": "Please tell us how we can help with your delivery.",
         "details": "Please share the delivery day and time slot, or the complete address and landmark.",
         "recorded": "Your confirmed request has been recorded.",
@@ -179,6 +177,7 @@ REPLIES = {
     },
     "hi": {
         "pincode_invalid": "यह पिनकोड अमान्य है या सेवा क्षेत्र में नहीं है। कृपया दूसरा छह अंकों का पिनकोड बताएं।",
+        "city_required": "कृपया इस पते का शहर बताएं।",
         "clarify": "कृपया बताएं कि डिलीवरी में हम आपकी कैसे मदद कर सकते हैं।",
         "details": "कृपया डिलीवरी का दिन और समय या पूरा पता और पास की पहचान बताएं।",
         "recorded": "आपका पुष्टि किया गया अनुरोध दर्ज हो गया है।",
@@ -189,6 +188,7 @@ REPLIES = {
     },
     "ta": {
         "pincode_invalid": "இந்த பின்கோடு செல்லாது அல்லது சேவை இல்லை. வேறு ஆறு இலக்க பின்கோடைத் தெரிவிக்கவும்.",
+        "city_required": "இந்த முகவரிக்கான நகரத்தைத் தெரிவிக்கவும்.",
         "clarify": "உங்கள் டெலிவரிக்கு எப்படி உதவலாம் என்று சொல்லுங்கள்.",
         "details": "டெலிவரி நாள் மற்றும் நேரம் அல்லது முழு முகவரி மற்றும் அடையாளத்தைத் தெரிவிக்கவும்.",
         "recorded": "உங்கள் உறுதிப்படுத்தப்பட்ட கோரிக்கை பதிவு செய்யப்பட்டது.",
@@ -199,6 +199,7 @@ REPLIES = {
     },
     "hinglish": {
         "pincode_invalid": "Yeh pincode invalid hai ya serviceable nahi hai. Koi aur six-digit pincode bataiye.",
+        "city_required": "Is address ka city bata dijiye.",
         "clarify": "Delivery mein hum kaise madad karein, bata dijiye.",
         "details": "Delivery ka din aur time slot ya poora address aur landmark bata dijiye.",
         "recorded": "Aapki confirmed request record ho gayi hai.",

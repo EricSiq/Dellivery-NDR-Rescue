@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from backend.agent import is_stop, mask_text, resolve_address, script_language, validate_slot
+from backend.agent import is_stop, private_prompt, resolve_address, script_language, validate_slot
 from backend.tms import effect_landed, operation_key
 
 
@@ -36,4 +36,4 @@ def test_address_requires_serviceability_and_city():
 def test_operation_identity_and_masking():
     assert operation_key("tenant", "awb", "ndr", "rto", {"a": 1, "b": 2}) == operation_key(
         "tenant", "awb", "ndr", "rto", {"b": 2, "a": 1})
-    assert "9876543210" not in mask_text("Call 9876543210 at Test Road", ["Test Road"])
+    assert "9876543210" not in private_prompt("Call 9876543210 at Test Road")[0]

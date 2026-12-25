@@ -432,6 +432,7 @@ async def process_message(identifier: str, request: MessageRequest):
                 draft_action = (conversation.pending or {}).get("draft_action")
                 draft = None
                 invalid_pincode = False
+                city_required = False
                 try:
                     settings = get_settings()
                     if not settings.gemini_api_key and not (settings.groq_api_key and settings.groq_model):
@@ -473,6 +474,7 @@ async def process_message(identifier: str, request: MessageRequest):
                         reply = REPLIES[language]["fake"]
                         conversation.events = [*conversation.events, {"type": "turn", "reply": reply,
                             "customer": safe, "transcript_sealed": seal({"customer": request.text, "reply": reply}),
+                            "usage": result.usage,
                             "language": language, "at": datetime.now(timezone.utc).isoformat()}]
                         session.commit()
                         return {"messages": [{"text": reply}]}
@@ -501,10 +503,13 @@ async def process_message(identifier: str, request: MessageRequest):
                                 invalid_pincode = True
                                 details.pop("pincode", None)
                                 draft = details or None
-                            elif details.get("line1") and details.get("landmark"):
+                            elif details.get("line1") and details.get("landmark") and (
+                                    details.get("city") or (shipment.get("address") or {}).get("city")):
                                 payload = resolve_address(details, shipment, pin_result)
                             else:
                                 draft = details
+                                city_required = bool(details.get("line1") and details.get("landmark") and
+                                                     not (details.get("city") or (shipment.get("address") or {}).get("city")))
                         else:
                             invalid_pincode = bool(pin)
                             trace("pincode_check", {"valid": False, "serviceable": False, "source": "local_format"})
@@ -532,6 +537,7 @@ async def process_message(identifier: str, request: MessageRequest):
                             if draft and action_allowed(session, conversation, action) else None)
                         conversation.state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
                         reply = (REPLIES[language]["pincode_invalid"] if invalid_pincode else
+                                 REPLIES[language]["city_required"] if city_required else
                                  POLICY_REPLIES[language].get(action, REPLIES[language]["clarify"]))
                 except (ValueError, KeyError, TypeError):
                     conversation.pending = None

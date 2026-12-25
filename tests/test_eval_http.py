@@ -184,6 +184,25 @@ async def test_model_cannot_invent_an_address(fake_environment, monkeypatch):
         assert fake_environment == []
 
 
+async def test_fake_attempt_records_model_usage(fake_environment, monkeypatch):
+    from backend.store import Conversation
+    async def extract(text, context):
+        return Extraction(detected_language="en", intent="fake_attempt_claim", entities={},
+                          usage={"provider": "gemini", "estimated_inr": 0.01})
+    monkeypatch.setattr(eval_api, "extract", extract)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        response = await client.post(f"/api/eval/conversations/{cid}/messages",
+                                     json={"text": "The rider never called"})
+        assert response.status_code == 200
+    with eval_api.Session() as session:
+        row = session.get(Conversation, cid)
+        assert row.suspected_fake_attempt
+        assert row.events[-1]["usage"]["estimated_inr"] == 0.01
+    assert fake_environment == []
+
+
 async def test_failed_read_cannot_leave_old_proposal_confirmable(fake_environment, monkeypatch):
     from backend.store import Conversation
 

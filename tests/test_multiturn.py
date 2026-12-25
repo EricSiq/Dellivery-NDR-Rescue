@@ -84,6 +84,18 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
             await say(cid, "முகவரி: ௧௨ மாதிரி சாலை, அருகில்: பள்ளி, பின்கோடு: ௪௧௧௦௨௧")
             await say(cid, "ஆம் சரி")
             assert demo_mock().shipments["DEMO0004"]["address"]["pincode"] == "411021"
+
+            demo_mock().shipments["DEMO0007"]["address"]["city"] = ""
+            cid = await start("DEMO0007")
+            response = await say(cid, "address: 12 Sample Road, near School, pincode 411021")
+            assert "city" in response[0]["text"].lower()
+            with sessions() as session:
+                pending = session.get(Conversation, cid).pending
+                assert eval_api.unseal(pending["draft"]) == {
+                    "line1": "12 Sample Road", "landmark": "School", "pincode": "411021"}
+            assert "confirm" in (await say(cid, "city: Pune"))[0]["text"].lower()
+            await say(cid, "Yes, correct")
+            assert demo_mock().shipments["DEMO0007"]["address"]["city"] == "Pune"
     finally:
         reference_date.reset(token)
         demo_mock.cache_clear()
