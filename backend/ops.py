@@ -624,3 +624,107 @@ async def recover(principal: Principal = Depends(require_operator)):
 def check_reminders(principal: Principal = Depends(require_operator)):
     from backend.reminders import advance
     return advance(tenant=resolve_tenant(principal))
+
+
+class RetentionRunRequest(BaseModel):
+    dry_run: bool = True
+    batch_size: int = Field(default=100, ge=1, le=500)
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+class LegalHoldCreate(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=128)
+    reason_code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
+
+
+class DeletionRequestBody(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=128)
+
+
+@router.get("/health/workers")
+def workers_health(principal: Principal = Depends(require_viewer)):
+    from backend.coordination import worker_health_summary
+    from backend.store import OutboundMessage
+    tenant = resolve_tenant(principal)
+    summary = worker_health_summary(Session, tenant_id=tenant)
+    with Session() as session:
+        outbound_failed = len(list(session.scalars(select(OutboundMessage.id).where(
+            OutboundMessage.tenant_id == tenant,
+            OutboundMessage.status.in_(["FAILED", "UNKNOWN_NEEDS_REVIEW"]),
+        ))))
+    summary["outbound_failed_or_unknown"] = outbound_failed
+    return summary
+
+
+@router.get("/retention/inventory")
+def retention_inventory(principal: Principal = Depends(require_admin)):
+    from backend.retention import DATA_INVENTORY
+    return {"inventory": list(DATA_INVENTORY)}
+
+
+@router.post("/retention/run")
+def retention_run(body: RetentionRunRequest, principal: Principal = Depends(require_admin)):
+    from backend.retention import run_retention
+    if not body.dry_run and not get_settings().retention_enabled:
+        raise HTTPException(403, "Retention deletion is disabled (RETENTION_ENABLED=false)")
+    return run_retention(
+        Session,
+        resolve_tenant(principal),
+        dry_run=body.dry_run,
+        batch_size=body.batch_size,
+        retention_days=body.retention_days,
+    )
+
+
+@router.get("/legal-holds")
+def get_legal_holds(active_only: bool = True, principal: Principal = Depends(require_admin)):
+    from backend.retention import list_legal_holds
+    return {"holds": list_legal_holds(Session, resolve_tenant(principal), active_only=active_only)}
+
+
+@router.post("/legal-holds")
+def add_legal_hold(body: LegalHoldCreate, principal: Principal = Depends(require_admin)):
+    from backend.retention import create_legal_hold
+    try:
+        return create_legal_hold(Session, resolve_tenant(principal), body.conversation_id,
+                                 body.reason_code, principal.actor_id)
+    except LookupError:
+        raise HTTPException(404, "Conversation not found") from None
+
+
+@router.post("/legal-holds/{hold_id}/release")
+def release_hold(hold_id: str, principal: Principal = Depends(require_admin)):
+    from backend.retention import release_legal_hold
+    try:
+        return release_legal_hold(Session, resolve_tenant(principal), hold_id)
+    except LookupError:
+        raise HTTPException(404, "Legal hold not found") from None
+
+
+@router.get("/deletions")
+def list_deletions(principal: Principal = Depends(require_admin)):
+    from backend.store import DeletionRequest
+    tenant = resolve_tenant(principal)
+    with Session() as session:
+        rows = session.scalars(
+            select(DeletionRequest)
+            .where(DeletionRequest.tenant_id == tenant)
+            .order_by(DeletionRequest.created_at.desc())
+            .limit(200)
+        )
+        return {"deletions": [{
+            "id": r.id, "target_id": r.target_id, "requested_by": r.requested_by,
+            "status": r.status, "summary": r.summary, "created_at": r.created_at.isoformat(),
+        } for r in rows]}
+
+
+@router.post("/deletions")
+def create_deletion(body: DeletionRequestBody, principal: Principal = Depends(require_admin)):
+    from backend.retention import execute_deletion_request
+    return execute_deletion_request(Session, resolve_tenant(principal), body.conversation_id, principal.actor_id)
+
+
+@router.post("/crypto/rotate")
+def rotate_crypto(limit: int = Query(default=100, ge=1, le=500), principal: Principal = Depends(require_admin)):
+    from backend.retention import rotate_tenant_ciphertexts
+    return rotate_tenant_ciphertexts(Session, resolve_tenant(principal), limit=limit)

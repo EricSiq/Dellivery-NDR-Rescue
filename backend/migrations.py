@@ -64,6 +64,12 @@ def _migration_003_messaging(connection: Connection) -> None:
     Base.metadata.create_all(bind=connection)
 
 
+def _migration_004_retention_and_holds(connection: Connection) -> None:
+    from backend.store import Base
+
+    Base.metadata.create_all(bind=connection)
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
@@ -79,6 +85,11 @@ MIGRATIONS: list[Migration] = [
         version="003_messaging",
         description="Add channel identity mapping, inbound webhook dedup, and outbound message queue",
         apply=_migration_003_messaging,
+    ),
+    Migration(
+        version="004_retention_and_holds",
+        description="Add legal holds, retention checkpoints, and deletion request audit ledger",
+        apply=_migration_004_retention_and_holds,
     ),
 ]
 

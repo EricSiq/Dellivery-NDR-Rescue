@@ -155,6 +155,40 @@ class OutboundMessage(Base):
     receipt_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class LegalHold(Base):
+    __tablename__ = "legal_holds"
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    reason_code = Column(String, nullable=False)
+    active = Column(Boolean, default=True, nullable=False, index=True)
+    created_by = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    released_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class RetentionCheckpoint(Base):
+    __tablename__ = "retention_checkpoints"
+    tenant_id = Column(String, primary_key=True)
+    category = Column(String, primary_key=True)
+    deleted_count = Column(Integer, default=0, nullable=False)
+    skipped_hold_count = Column(Integer, default=0, nullable=False)
+    last_run_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    state = Column(String, default="idle", nullable=False)
+
+
+class DeletionRequest(Base):
+    __tablename__ = "deletion_requests"
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    target_id = Column(String, nullable=False, index=True)
+    requested_by = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    summary = Column(JSON, default=dict, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
 def initialize():
     from backend.migrations import upgrade
 

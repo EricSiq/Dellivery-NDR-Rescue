@@ -313,13 +313,16 @@ def record_heartbeat(sessions, worker_id: str, role: str, status: str = "ok", me
             row.meta = safe_meta
 
 
-def worker_health_summary(sessions, stale_seconds: int = 90) -> dict:
+def worker_health_summary(sessions, stale_seconds: int = 90, tenant_id: str | None = None) -> dict:
     now = datetime.now(timezone.utc)
     with sessions() as session:
         workers = list(session.scalars(select(WorkerHeartbeat)))
-        active_outbox = list(session.scalars(
-            select(Outbox).where(Outbox.status.in_(["PENDING", "IN_FLIGHT", "NEEDS_REVIEW", "DEAD_LETTER"]))
-        ))
+        query = select(Outbox).where(Outbox.status.in_(["PENDING", "IN_FLIGHT", "NEEDS_REVIEW", "DEAD_LETTER"]))
+        if tenant_id is not None:
+            query = query.join(Conversation, Outbox.conversation_id == Conversation.id).where(
+                Conversation.tenant_id == tenant_id
+            )
+        active_outbox = list(session.scalars(query))
         items = []
         stale_count = 0
         for w in workers:
