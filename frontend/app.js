@@ -1,223 +1,645 @@
+/* Dellivery NDR Rescue Console — zero-dependency, XSS-safe (textContent only) UI. */
 let authorization = "";
-const status = document.getElementById("status");
+let loadedRows = [];
+let selectedConversationId = "";
+let conversationId = "";
+let seenOperatorReplies = 0;
+let lastInspector = {};
+
+const statusEl = document.getElementById("status");
+const statusStrip = document.getElementById("status-strip");
+const connPill = document.getElementById("conn-pill");
+const connLabel = document.getElementById("conn-label");
+
+function setStatus(message, tone = "info") {
+  statusEl.textContent = message;
+  statusStrip.dataset.tone = tone;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function badgeTone(value) {
+  const s = String(value || "").toUpperCase();
+  if (s.includes("RESOLVED") || s.includes("SUCCEEDED") || s === "DELIVERED") return "badge-ok";
+  if (s.includes("NEEDS_REVIEW") || s.includes("DEAD_LETTER") || s.includes("WRONG") || s.includes("DISCREPANCY")) return "badge-warn";
+  if (s.includes("TAKEOVER") || s.includes("CONFIRMATION") || s === "IN_FLIGHT") return "badge-info";
+  if (s.includes("OPTED_OUT") || s.includes("CANCELLED") || s.includes("FAILED") || s.includes("BLOCKED")) return "badge-bad";
+  if (s.includes("QUEUED") || s.includes("AWAITING") || s.includes("COLLECTING")) return "badge-accent";
+  return "";
+}
+
+function makeBadge(text, extraTone) {
+  return el("span", "badge " + (extraTone || badgeTone(text)), text || "UNKNOWN");
+}
+
+function fmtTime(iso) {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return String(iso);
+  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function fmtNumber(value, digits = 0) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  return Number(value).toFixed(digits);
+}
+
+/* Render free-tier friendly fetch helper: surfaces a calm waking hint after 3.5s. */
+async function timedFetch(path, options = {}) {
+  const previousText = statusEl.textContent;
+  const previousTone = statusStrip.dataset.tone || "info";
+  let showedWakeHint = false;
+  const timer = setTimeout(() => {
+    showedWakeHint = true;
+    setStatus("Waiting for sandbox server (Render free tier may take ~30s to wake)…", "busy");
+  }, 3500);
+  try {
+    return await fetch(path, options);
+  } finally {
+    clearTimeout(timer);
+    if (showedWakeHint && statusEl.textContent.startsWith("Waiting for sandbox server")) {
+      setStatus(previousText, previousTone);
+    }
+  }
+}
+
 async function load(path) {
-  const response = await fetch(path, {headers: {Authorization: authorization}});
+  const response = await timedFetch(path, { headers: { Authorization: authorization } });
   if (!response.ok) throw new Error("Request failed: " + response.status);
   return response.json();
 }
+
+async function post(path, body) {
+  const response = await timedFetch(path, {
+    method: "POST",
+    headers: { Authorization: authorization, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error("Request failed: " + response.status);
+  return response.json();
+}
+
+/* --- Metrics Rendering --- */
+function renderMetrics(data) {
+  const grid = document.getElementById("kpi-grid");
+  const rate = data.observed_scheduled_delivery_rate === null || data.observed_scheduled_delivery_rate === undefined
+    ? "—" : (data.observed_scheduled_delivery_rate * 100).toFixed(0) + "%";
+  const contactHint = data.first_contact_samples
+    ? `${data.first_contact_under_2min} <2m · ${data.first_contact_under_30min} <30m`
+    : "No SLA samples";
+  const costVal = data.estimated_model_inr === null || data.estimated_model_inr === undefined
+    ? "unpriced" : "₹" + fmtNumber(data.estimated_model_inr, 2);
+
+  const cards = [
+    ["Contacted", fmtNumber(data.contacted), "Distinct AWBs"],
+    ["Resolved", fmtNumber(data.resolved), "Workflow closed"],
+    ["Scheduled", fmtNumber(data.scheduled), "Reattempt verified"],
+    ["Observed delivered", fmtNumber(data.observed_delivered_rescues), "TMS DELIVERED"],
+    ["Delivery rate", rate, `${data.scheduled_with_terminal_outcome ?? 0} terminal outcomes`],
+    ["Median 1st contact", data.median_first_contact_minutes === null ? "—" : fmtNumber(data.median_first_contact_minutes, 1) + "m", contactHint],
+    ["Opted out", fmtNumber(data.opted_out), "STOP suppressed"],
+    ["Est. model cost", costVal, "INR estimated"],
+  ];
+
+  grid.replaceChildren(...cards.map(([label, value, hint]) => {
+    const card = el("div", "kpi-card");
+    card.append(el("span", "kpi-label", label), el("strong", "kpi-value", value), el("span", "kpi-hint", hint));
+    return card;
+  }));
+
+  const basis = document.getElementById("metrics-basis");
+  basis.replaceChildren(...["scope", "sla_basis", "delivery_rate_basis", "cost_basis"]
+    .filter(k => data[k]).map(k => el("li", "", data[k])));
+  document.getElementById("metrics-updated").textContent = "UPDATED " + fmtTime(new Date().toISOString());
+  document.getElementById("metrics").textContent = JSON.stringify(data, null, 2);
+}
+
+/* --- Outbox Rendering --- */
+function renderOutbox(rows) {
+  document.getElementById("outbox-count").textContent = rows.length + " OPS";
+  document.getElementById("outbox").textContent = JSON.stringify(rows, null, 2);
+  const wrap = document.getElementById("outbox-table-wrap");
+  if (!rows.length) {
+    wrap.replaceChildren(el("p", "muted-note", "No outbox write operations recorded yet."));
+    return;
+  }
+  const table = el("table", "data-table");
+  const thead = el("thead");
+  const hr = el("tr");
+  ["Operation", "Conversation", "Action", "Status"].forEach(label => hr.append(el("th", "", label)));
+  thead.append(hr);
+  const tbody = el("tbody");
+  for (const row of rows) {
+    const tr = el("tr");
+    const opCell = el("td");
+    opCell.append(el("code", "", row.operation));
+    const convCell = el("td");
+    convCell.append(el("code", "", String(row.conversation_id || "").slice(0, 10)));
+    const actionCell = el("td", "", row.action);
+    const statusCell = el("td");
+    statusCell.append(makeBadge(row.status));
+    tr.append(opCell, convCell, actionCell, statusCell);
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  wrap.replaceChildren(table);
+}
+
+/* --- Inspector Timeline & Explanation --- */
+function fmtSlot(value) {
+  if (value && typeof value === "object" && value.date && value.slot) {
+    return value.date + " · " + value.slot;
+  }
+  return typeof value === "object" ? JSON.stringify(value) : String(value ?? "—");
+}
+
+function renderExplainPanel(data, target) {
+  target.replaceChildren();
+  const handoff = data.handoff || {};
+  const prov = data.outcome_provenance || {};
+
+  // Handoff / pause banner
+  if (handoff.paused) {
+    const isOptOut = handoff.reason === "customer_opted_out";
+    const card = el("div", "insp-card " + (isOptOut ? "insp-card-bad" : "insp-card-warn"));
+    const head = el("div", "pane-head-row");
+    head.append(el("h3", "", "Automation paused"), makeBadge(handoff.reason || "paused", isOptOut ? "badge-bad" : "badge-warn"));
+    card.append(head);
+    if (handoff.evidence && (handoff.evidence.expected || handoff.evidence.observed)) {
+      const cmp = el("div", "compare-grid");
+      const exp = el("div", "compare-box");
+      exp.append(el("div", "mono-label", "EXPECTED SLOT"), el("div", "", fmtSlot(handoff.evidence.expected)));
+      const obs = el("div", "compare-box");
+      obs.append(el("div", "mono-label", "OBSERVED IN TMS"), el("div", "", fmtSlot(handoff.evidence.observed)));
+      cmp.append(exp, obs);
+      card.append(cmp);
+    }
+    if (Array.isArray(handoff.next_permitted_actions) && handoff.next_permitted_actions.length) {
+      const acts = el("div", "tl-meta");
+      acts.append(el("span", "mono-label", "NEXT ACTIONS:"));
+      handoff.next_permitted_actions.forEach(a => acts.append(el("span", "tl-chip", a)));
+      card.append(acts);
+    }
+    target.append(card);
+  }
+
+  // 5-Step Outcome Provenance Bar (docs/Explainability.md)
+  const provCard = el("div", "insp-card");
+  const provHead = el("div", "pane-head-row");
+  provHead.append(el("h3", "", "Outcome provenance"), makeBadge(data.policy_version || "policy-v1", "badge-accent"));
+  const steps = el("div", "prov-steps");
+  for (const [key, label] of [
+    ["requested", "Requested"],
+    ["confirmed", "Confirmed"],
+    ["submitted", "Submitted"],
+    ["verified", "Verified"],
+    ["delivered", "Delivered"],
+  ]) {
+    const done = Boolean(prov[key]);
+    const step = el("div", "prov-step");
+    step.dataset.done = done ? "true" : "false";
+    step.append(el("span", "prov-step-label", label), el("span", "prov-step-state", done ? "YES" : "NO"));
+    steps.append(step);
+  }
+  provCard.append(provHead, steps);
+  if (prov.observed_tms_status) {
+    provCard.append(el("div", "muted-note", "Observed TMS status: " + prov.observed_tms_status));
+  }
+  if (prov.unverified_rider_claim) {
+    const warn = el("div", "status-strip");
+    warn.dataset.tone = "warn";
+    warn.append(el("span", "status-dot"), el("span", "", "Unverified rider claim flagged for investigation — never treated as courier misconduct."));
+    provCard.append(warn);
+  }
+  target.append(provCard);
+
+  // Structured Decision Timeline
+  const timeline = Array.isArray(data.decision_timeline) ? data.decision_timeline : [];
+  if (timeline.length) {
+    const tlCard = el("div", "insp-card");
+    tlCard.append(el("h3", "", "Decision timeline (" + timeline.length + " events)"));
+    const list = el("ol", "timeline");
+    for (const item of timeline) {
+      const li = el("li", "tl-item");
+      const dot = el("span", "tl-dot");
+      dot.dataset.actor = item.actor || "system";
+      const body = el("div");
+      const head = el("div", "tl-head");
+      head.append(el("span", "tl-title", item.event_type), el("span", "tl-time", fmtTime(item.at)));
+      const meta = el("div", "tl-meta");
+      meta.append(el("span", "tl-chip", "actor:" + (item.actor || "system")));
+      for (const [k, v] of Object.entries(item)) {
+        if (["event_type", "actor", "category", "at"].includes(k)) continue;
+        meta.append(el("span", "tl-chip", k + "=" + (typeof v === "object" ? JSON.stringify(v) : String(v))));
+      }
+      body.append(head, meta);
+      li.append(dot, body);
+      list.append(li);
+    }
+    tlCard.append(list);
+    target.append(tlCard);
+  }
+
+  // Raw JSON disclosure (preserves machine-readable payload inspection)
+  const rawDetails = el("details", "subtle-details");
+  rawDetails.append(el("summary", "", "Raw explanation JSON"), el("pre", "code-well", JSON.stringify(data, null, 2)));
+  target.append(rawDetails);
+}
+
+function renderInspector(row) {
+  selectedConversationId = row.id;
+  document.querySelectorAll("#queue button").forEach(btn => {
+    btn.setAttribute("aria-pressed", btn.dataset.id === row.id ? "true" : "false");
+  });
+
+  const detail = document.getElementById("detail");
+  detail.replaceChildren();
+
+  // Header summary
+  const summary = el("div", "insp-summary");
+  const left = el("div");
+  left.append(el("div", "insp-awb", row.awb));
+  const meta = el("div", "insp-meta");
+  meta.append(makeBadge(row.state));
+  if (row.brand) meta.append(el("span", "tl-chip", row.brand));
+  if (row.suppressed) meta.append(makeBadge("OPTED_OUT", "badge-bad"));
+  if (row.suspected_fake_attempt) meta.append(makeBadge("UNVERIFIED CLAIM", "badge-warn"));
+  meta.append(el("span", "mono-label", "ID " + String(row.id).slice(0, 8)));
+  left.append(meta);
+  summary.append(left);
+  detail.append(summary);
+
+  // Evidence & privacy controls
+  const auditCard = el("div", "insp-card");
+  auditCard.append(el("h3", "", "Explainability, transcript & memory"));
+  const auditRow = el("div", "insp-btn-row");
+  const explainBtn = el("button", "btn btn-primary btn-sm", "Explain decision");
+  explainBtn.type = "button";
+  const reveal = el("button", "btn btn-secondary btn-sm", "Reveal transcript");
+  reveal.type = "button";
+  const memoryBtn = el("button", "btn btn-secondary btn-sm", "View memory");
+  memoryBtn.type = "button";
+  const forgetBtn = el("button", "btn btn-danger btn-sm", "Forget memory");
+  forgetBtn.type = "button";
+  auditRow.append(explainBtn, reveal, memoryBtn, forgetBtn);
+
+  const explanationWrap = el("div", "explain-wrap");
+  const transcript = el("pre", "code-well");
+  const memoryWell = el("pre", "code-well");
+
+  explainBtn.onclick = async () => {
+    if (explanationWrap.childNodes.length) {
+      explanationWrap.replaceChildren();
+      explainBtn.textContent = "Explain decision";
+      return;
+    }
+    try {
+      const result = await load("/api/ops/conversations/" + row.id + "/explain");
+      renderExplainPanel(result, explanationWrap);
+      explainBtn.textContent = "Hide explanation";
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+
+  reveal.onclick = async () => {
+    if (transcript.textContent) {
+      transcript.textContent = "";
+      reveal.textContent = "Reveal transcript";
+      return;
+    }
+    try {
+      const result = await load("/api/ops/conversations/" + row.id + "/transcript");
+      transcript.textContent = result.messages.map(m => m.role + ": " + m.text).join("\n") || "(no messages)";
+      reveal.textContent = "Hide transcript";
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+
+  memoryBtn.onclick = async () => {
+    if (memoryWell.textContent) {
+      memoryWell.textContent = "";
+      memoryBtn.textContent = "View memory";
+      return;
+    }
+    try {
+      const result = await load("/api/ops/conversations/" + row.id + "/memory");
+      memoryWell.textContent = JSON.stringify(result, null, 2);
+      memoryBtn.textContent = "Hide memory";
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+
+  forgetBtn.onclick = async () => {
+    try {
+      const response = await timedFetch("/api/ops/conversations/" + row.id + "/memory", {
+        method: "DELETE", headers: { Authorization: authorization },
+      });
+      if (!response.ok) throw new Error("Request failed: " + response.status);
+      const result = await response.json();
+      memoryWell.textContent = "";
+      memoryBtn.textContent = "View memory";
+      setStatus("Deleted " + result.deleted + " memory entries.", "ok");
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+
+  auditCard.append(auditRow, explanationWrap, transcript, memoryWell);
+  detail.append(auditCard);
+
+  // Human takeover & operator reply controls
+  const takeoverCard = el("div", "insp-card");
+  takeoverCard.append(el("h3", "", "Human takeover & handback"));
+  const reply = el("input");
+  reply.placeholder = "Operator reply";
+  const takeoverRow = el("div", "insp-btn-row");
+  const takeover = el("button", "btn btn-secondary btn-sm", "Take over");
+  takeover.type = "button";
+  takeover.onclick = async () => {
+    try {
+      const response = await timedFetch("/api/ops/conversations/" + row.id + "/takeover", {
+        method: "POST", headers: { Authorization: authorization },
+      });
+      setStatus(response.ok ? "Takeover active" : "Takeover failed: " + response.status, response.ok ? "info" : "error");
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  const handback = el("button", "btn btn-secondary btn-sm", "Hand back to automation");
+  handback.type = "button";
+  handback.onclick = async () => {
+    try {
+      await post("/api/ops/conversations/" + row.id + "/handback", {});
+      setStatus("Handback complete", "ok");
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  takeoverRow.append(takeover, handback);
+
+  const replyRow = el("div", "reply-row");
+  const sendReply = el("button", "btn btn-primary btn-sm", "Send as operator");
+  sendReply.type = "button";
+  sendReply.onclick = async () => {
+    try {
+      await post("/api/ops/conversations/" + row.id + "/reply", { text: reply.value });
+      setStatus("Operator reply sent", "ok");
+      reply.value = "";
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  replyRow.append(reply, sendReply);
+  takeoverCard.append(takeoverRow, replyRow);
+  detail.append(takeoverCard);
+
+  // TMS Discrepancy Recovery controls
+  const repairCard = el("div", "insp-card");
+  repairCard.append(el("h3", "", "Discrepancy recovery"));
+  const repairRow = el("div", "insp-btn-row");
+  const repair = el("button", "btn btn-warn btn-sm", "Correct local synthetic booking");
+  repair.type = "button";
+  repair.onclick = async () => {
+    try {
+      setStatus((await post("/api/ops/conversations/" + row.id + "/repair-demo", {})).state, "warn");
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  const verify = el("button", "btn btn-secondary btn-sm", "Verify corrected TMS state");
+  verify.type = "button";
+  verify.onclick = async () => {
+    try {
+      setStatus("Correction verified: " + (await post("/api/ops/conversations/" + row.id + "/verify-correction", {})).state, "ok");
+    } catch (error) { setStatus(error.message, "error"); }
+  };
+  repairRow.append(repair, verify);
+  repairCard.append(repairRow);
+  detail.append(repairCard);
+
+  // Compact raw events disclosure
+  const eventsDetails = el("details", "subtle-details");
+  eventsDetails.append(el("summary", "", "Masked events JSON (" + (row.events?.length || 0) + ")"),
+    el("pre", "code-well", JSON.stringify(row.events, null, 2)));
+  detail.append(eventsDetails);
+}
+
+/* --- Queue Rendering & Client Search --- */
+function renderQueue() {
+  const queue = document.getElementById("queue");
+  const query = document.getElementById("queue-search").value.trim().toLowerCase();
+  const visible = query
+    ? loadedRows.filter(row => (row.awb + " " + (row.brand || "") + " " + row.state).toLowerCase().includes(query))
+    : loadedRows;
+
+  document.getElementById("queue-count").textContent = String(visible.length);
+  queue.replaceChildren();
+
+  if (!visible.length) {
+    const empty = el("div", "empty-state");
+    empty.append(
+      el("p", "empty-title", loadedRows.length ? "No matching rows" : "Queue is empty"),
+      el("p", "empty-copy", loadedRows.length ? "Clear the search filter to see all loaded conversations." : "Click Sync NDRs to ingest open exceptions.")
+    );
+    queue.append(empty);
+    return;
+  }
+
+  for (const row of visible) {
+    const button = el("button", "queue-item");
+    button.type = "button";
+    button.dataset.id = row.id;
+    button.setAttribute("aria-pressed", row.id === selectedConversationId ? "true" : "false");
+
+    const top = el("div", "queue-item-top");
+    top.append(el("span", "queue-awb", row.awb), makeBadge(row.state));
+
+    const meta = el("div", "queue-item-meta");
+    if (row.brand) meta.append(el("span", "", row.brand), el("span", "", "·"));
+    meta.append(el("span", "", (row.events?.length || 0) + " events"));
+    if (row.suspected_fake_attempt) meta.append(makeBadge("CLAIM", "badge-warn"));
+    if (row.suppressed) meta.append(makeBadge("STOP", "badge-bad"));
+
+    button.append(top, meta);
+    button.onclick = () => renderInspector(row);
+    queue.append(button);
+  }
+}
+
+function renderAwbSuggestions() {
+  const host = document.getElementById("awb-suggestions");
+  const picks = loadedRows.filter(r => r.state === "QUEUED" && !r.suppressed).slice(0, 3);
+  host.replaceChildren(...picks.map(row => {
+    const btn = el("button", "chip-btn", row.awb);
+    btn.type = "button";
+    btn.title = "Fill sandbox AWB " + row.awb;
+    btn.onclick = () => { document.getElementById("awb").value = row.awb; };
+    return btn;
+  }));
+}
+
+/* --- Login / Load Queue --- */
+document.getElementById("queue-search").addEventListener("input", renderQueue);
+
 document.getElementById("login").addEventListener("submit", async (event) => {
   event.preventDefault();
   const username = document.getElementById("username").value;
   const password = document.getElementById("password").value;
-  authorization = "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), byte => String.fromCharCode(byte)).join(""));
+  authorization = "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), b => String.fromCharCode(b)).join(""));
   try {
     const filter = document.getElementById("queue-state").value;
     const rows = await load("/api/ops/conversations" + (filter ? "?state=" + encodeURIComponent(filter) : ""));
-    document.getElementById("poller").checked = (await load("/api/ops/poller")).enabled;
-    document.getElementById("metrics").textContent = JSON.stringify(await load("/api/ops/metrics"), null, 2);
-    const queue = document.getElementById("queue");
-    queue.replaceChildren();
-    status.textContent = rows.length + " conversations";
-    for (const row of rows) {
-      const button = document.createElement("button");
-      button.textContent = row.awb + " · " + row.state;
-      button.onclick = () => {
-        const detail = document.getElementById("detail");
-        const pre = document.createElement("pre");
-        pre.textContent = JSON.stringify(row.events, null, 2);
-        const reveal = document.createElement("button");
-        reveal.textContent = "Reveal transcript";
-        const transcript = document.createElement("pre");
-        reveal.onclick = async () => {
-          if (transcript.textContent) {
-            transcript.textContent = "";
-            reveal.textContent = "Reveal transcript";
-            return;
-          }
-          try {
-            const result = await load("/api/ops/conversations/" + row.id + "/transcript");
-            transcript.textContent = result.messages.map(message => message.role + ": " + message.text).join("\n");
-            reveal.textContent = "Hide transcript";
-          } catch (error) { status.textContent = error.message; }
-        };
-        const takeover = document.createElement("button");
-        takeover.textContent = "Take over";
-        takeover.onclick = async () => {
-          const response = await fetch("/api/ops/conversations/" + row.id + "/takeover", {
-            method: "POST", headers: {Authorization: authorization}
-          });
-          status.textContent = response.ok ? "Takeover active" : "Takeover failed: " + response.status;
-        };
-        const reply = document.createElement("input");
-        reply.placeholder = "Operator reply";
-        const sendReply = document.createElement("button");
-        sendReply.textContent = "Send as operator";
-        sendReply.onclick = async () => {
-          try {
-            await post("/api/ops/conversations/" + row.id + "/reply", {text: reply.value});
-            status.textContent = "Operator reply sent";
-            reply.value = "";
-          } catch (error) { status.textContent = error.message; }
-        };
-        const handback = document.createElement("button");
-        handback.textContent = "Hand back to automation";
-        handback.onclick = async () => {
-          try {
-            await post("/api/ops/conversations/" + row.id + "/handback", {});
-            status.textContent = "Handback complete";
-          } catch (error) { status.textContent = error.message; }
-        };
-        const repair = document.createElement("button");
-        repair.textContent = "Correct local synthetic booking";
-        repair.onclick = async () => {
-          try {
-            status.textContent = (await post("/api/ops/conversations/" + row.id + "/repair-demo", {})).state;
-          } catch (error) { status.textContent = error.message; }
-        };
-        const verify = document.createElement("button");
-        verify.textContent = "Verify corrected TMS state";
-        verify.onclick = async () => {
-          try {
-            status.textContent = "Correction verified: " + (await post(
-              "/api/ops/conversations/" + row.id + "/verify-correction", {})).state;
-          } catch (error) { status.textContent = error.message; }
-        };
-        detail.replaceChildren(pre, reveal, transcript, takeover, reply, sendReply, handback, repair, verify);
-      };
-      queue.append(button);
-    }
-    document.getElementById("outbox").textContent = JSON.stringify(await load("/api/ops/outbox"), null, 2);
+    loadedRows = rows;
+    connPill.dataset.connected = "true";
+    connLabel.textContent = "Connected · " + username;
+
+    const poller = await load("/api/ops/poller");
+    document.getElementById("poller").checked = poller.enabled;
+    renderMetrics(await load("/api/ops/metrics"));
+    renderQueue();
+    renderAwbSuggestions();
+    renderOutbox(await load("/api/ops/outbox"));
+    setStatus(rows.length + " conversations loaded", "ok");
   } catch (error) {
-    status.textContent = error.message;
+    connPill.dataset.connected = "false";
+    connLabel.textContent = "Signed out";
+    setStatus(error.message, "error");
   }
 });
 
-let conversationId = "";
-let seenOperatorReplies = 0;
-let lastInspector = {};
+/* --- Simulator Diagnostics --- */
+function renderInspectorTrace(data) {
+  const host = document.getElementById("inspector-cards");
+  const stats = [];
+  if (data.state) stats.push(["State", data.state]);
+  if (data.provider) stats.push(["Provider", data.provider]);
+  if (data.model) stats.push(["Model", data.model]);
+  if (data.prompt_version) stats.push(["Prompt", data.prompt_version]);
+  if (data.latency_ms !== undefined) stats.push(["Latency", fmtNumber(data.latency_ms) + " ms"]);
+  if (data.estimated_inr !== undefined && data.estimated_inr !== null) stats.push(["Est. Cost", "₹" + fmtNumber(data.estimated_inr, 4)]);
+  if (Array.isArray(data.outbox) && data.outbox.length) stats.push(["Outbox", data.outbox[0].status]);
+  host.replaceChildren(...stats.map(([label, val]) => {
+    const box = el("div", "trace-stat");
+    box.append(el("span", "", label), el("strong", "", val));
+    return box;
+  }));
+  document.getElementById("inspector").textContent = JSON.stringify(data, null, 2);
+}
+
 document.getElementById("refresh-inspector").onclick = async () => {
   if (!conversationId) return;
   try {
     const current = await load("/api/ops/simulator/" + conversationId + "/inspector-status");
-    lastInspector = {...lastInspector, ...current};
-    document.getElementById("inspector").textContent = JSON.stringify(lastInspector, null, 2);
-  } catch (error) { status.textContent = error.message; }
+    lastInspector = { ...lastInspector, ...current };
+    renderInspectorTrace(lastInspector);
+  } catch (error) { setStatus(error.message, "error"); }
 };
+
+/* --- Local Fault Demonstration --- */
 for (const [id, fault] of [["wrong-slot", "wrong_slot"], ["lost-ack", "lost_ack"], ["clear-fault", "none"]]) {
   document.getElementById(id).onclick = async () => {
     try {
-      await post("/api/ops/demo/fault", {fault});
-      status.textContent = "Local fault: " + fault;
-    } catch (error) { status.textContent = error.message; }
+      await post("/api/ops/demo/fault", { fault });
+      setStatus("Local fault: " + fault, fault === "none" ? "ok" : "warn");
+    } catch (error) { setStatus(error.message, "error"); }
   };
 }
+
+/* --- Poller & Maintenance Controls --- */
 document.getElementById("poller").onchange = async event => {
   try {
-    const result = await post("/api/ops/poller", {enabled: event.target.checked});
+    const result = await post("/api/ops/poller", { enabled: event.target.checked });
     event.target.checked = result.enabled;
-    status.textContent = result.enabled ? "60-second polling enabled" : "Polling disabled";
+    setStatus(result.enabled ? "60-second polling enabled" : "Polling disabled", "info");
   } catch (error) {
     event.target.checked = !event.target.checked;
-    status.textContent = error.message;
+    setStatus(error.message, "error");
   }
 };
+
 document.getElementById("recover").onclick = async () => {
-  try { status.textContent = JSON.stringify(await post("/api/ops/recover", {})); }
-  catch (error) { status.textContent = error.message; }
+  try { setStatus(JSON.stringify(await post("/api/ops/recover", {})), "info"); }
+  catch (error) { setStatus(error.message, "error"); }
 };
+
 document.getElementById("reminders").onclick = async () => {
-  try { status.textContent = JSON.stringify(await post("/api/ops/check-reminders", {})); }
-  catch (error) { status.textContent = error.message; }
+  try { setStatus(JSON.stringify(await post("/api/ops/check-reminders", {})), "info"); }
+  catch (error) { setStatus(error.message, "error"); }
 };
+
 document.getElementById("refresh-outcomes").onclick = async () => {
   try {
     let result = await post("/api/ops/refresh-outcomes", {});
     while (result.state === "running") {
-      status.textContent = "Outcome refresh running. Checked " + result.checked + ", errors " + result.errors + ".";
+      setStatus("Outcome refresh running. Checked " + result.checked + ", errors " + result.errors + ".", "busy");
       await new Promise(resolve => setTimeout(resolve, 3000));
       result = await load("/api/ops/refresh-outcomes");
     }
-    status.textContent = "Outcome refresh " + result.state + ". Checked " + result.checked + ", errors " + result.errors + ".";
-    if (result.state === "complete") document.getElementById("metrics").textContent = JSON.stringify(await load("/api/ops/metrics"), null, 2);
-  } catch (error) { status.textContent = error.message; }
+    setStatus("Outcome refresh " + result.state + ". Checked " + result.checked + ", errors " + result.errors + ".",
+      result.state === "complete" ? "ok" : "warn");
+    if (result.state === "complete") renderMetrics(await load("/api/ops/metrics"));
+  } catch (error) { setStatus(error.message, "error"); }
 };
+
+document.getElementById("sync").onclick = async () => {
+  try {
+    let result = await post("/api/ops/sync", {});
+    while (result.state === "running") {
+      setStatus("Sync running. Processed " + result.processed + ".", "busy");
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      result = await load("/api/ops/sync");
+    }
+    setStatus("Sync " + result.state + ". Processed " + result.processed + ". Reload the queue to see results.",
+      result.state === "complete" ? "ok" : "warn");
+  } catch (error) { setStatus(error.message, "error"); }
+};
+
+/* --- Brand Policies --- */
 document.getElementById("load-brands").onclick = async () => {
   try {
     const policies = await load("/api/ops/brands");
     const container = document.getElementById("brands");
     container.replaceChildren();
     for (const policy of policies) {
-      const form = document.createElement("form");
-      const title = document.createElement("strong");
-      title.textContent = policy.brand;
-      form.append(title);
-      const tone = document.createElement("select");
+      const form = el("form", "brand-card");
+      form.append(el("strong", "brand-card-title", policy.brand));
+      const tone = el("select");
       for (const name of ["neutral", "formal", "friendly"]) {
-        const option = document.createElement("option");
-        option.textContent = name;
+        const option = el("option", "", name);
         option.selected = name === policy.tone;
         tone.append(option);
       }
       form.append(tone);
+      const actionsWrap = el("div", "brand-actions");
       const checks = [];
       for (const action of ["reattempt", "address_update", "prepaid", "rto"]) {
-        const label = document.createElement("label");
-        const check = document.createElement("input");
+        const label = el("label", "brand-check");
+        const check = el("input");
         check.type = "checkbox";
         check.checked = policy.allowed_actions.includes(action);
         label.append(check, document.createTextNode(action));
         checks.push([action, check]);
-        form.append(label);
+        actionsWrap.append(label);
       }
-      const save = document.createElement("button");
-      save.textContent = "Save";
+      form.append(actionsWrap);
+      const save = el("button", "btn btn-primary btn-sm", "Save");
+      save.type = "submit";
       form.append(save);
       form.onsubmit = async event => {
         event.preventDefault();
         try {
-          const response = await fetch("/api/ops/brands/" + encodeURIComponent(policy.brand), {
-            method: "PUT", headers: {Authorization: authorization, "Content-Type": "application/json"},
-            body: JSON.stringify({tone: tone.value, allowed_actions: checks.filter(([, c]) => c.checked).map(([a]) => a)})
+          const response = await timedFetch("/api/ops/brands/" + encodeURIComponent(policy.brand), {
+            method: "PUT",
+            headers: { Authorization: authorization, "Content-Type": "application/json" },
+            body: JSON.stringify({ tone: tone.value, allowed_actions: checks.filter(([, c]) => c.checked).map(([a]) => a) }),
           });
           if (!response.ok) throw new Error("Save failed: " + response.status);
-          status.textContent = "Brand policy saved";
-        } catch (error) { status.textContent = error.message; }
+          setStatus("Brand policy saved", "ok");
+        } catch (error) { setStatus(error.message, "error"); }
       };
       container.append(form);
     }
-  } catch (error) { status.textContent = error.message; }
+  } catch (error) { setStatus(error.message, "error"); }
 };
-document.getElementById("operator-refresh").onclick = async () => {
-  if (!conversationId) return;
-  try {
-    const result = await load("/api/ops/simulator/" + conversationId + "/operator-messages");
-    result.messages.slice(seenOperatorReplies).forEach(message => bubble(message.text, "agent"));
-    seenOperatorReplies = result.messages.length;
-  } catch (error) { status.textContent = error.message; }
-};
-document.getElementById("sync").onclick = async () => {
-  try {
-    let result = await post("/api/ops/sync", {});
-    while (result.state === "running") {
-      status.textContent = "Sync running. Processed " + result.processed + ".";
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      result = await load("/api/ops/sync");
-    }
-    status.textContent = "Sync " + result.state + ". Processed " + result.processed + ". Reload the queue to see results.";
-  } catch (error) { status.textContent = error.message; }
-};
-async function post(path, body) {
-  const response = await fetch(path, {method: "POST", headers: {
-    Authorization: authorization, "Content-Type": "application/json"
-  }, body: JSON.stringify(body)});
-  if (!response.ok) throw new Error("Request failed: " + response.status);
-  return response.json();
-}
+
+/* --- Chat Simulator --- */
 function bubble(text, sender) {
-  const line = document.createElement("p");
-  line.className = sender;
-  line.textContent = text;
-  document.getElementById("chat").append(line);
+  const chat = document.getElementById("chat");
+  const line = el("p", sender, text);
+  chat.append(line);
+  chat.scrollTop = chat.scrollHeight;
   if (sender === "agent" && document.getElementById("read-aloud").checked && "speechSynthesis" in window) {
     const spoken = text.includes(": {") ? text.split(": {", 1)[0] : text;
     const utterance = new SpeechSynthesisUtterance(spoken);
@@ -225,33 +647,57 @@ function bubble(text, sender) {
     window.speechSynthesis.speak(utterance);
   }
 }
+
+document.querySelectorAll(".chip-btn[data-sample]").forEach(btn => {
+  btn.onclick = () => {
+    const input = document.getElementById("message");
+    input.value = btn.dataset.sample;
+    input.focus();
+  };
+});
+
+document.getElementById("operator-refresh").onclick = async () => {
+  if (!conversationId) return;
+  try {
+    const result = await load("/api/ops/simulator/" + conversationId + "/operator-messages");
+    const fresh = result.messages.slice(seenOperatorReplies);
+    fresh.forEach(message => bubble(message.text, "agent"));
+    seenOperatorReplies = result.messages.length;
+    setStatus(fresh.length ? fresh.length + " operator reply received" : "No new operator replies", "info");
+  } catch (error) { setStatus(error.message, "error"); }
+};
+
 document.getElementById("start").onsubmit = async (event) => {
   event.preventDefault();
   try {
-    const result = await post("/api/ops/simulator/start", {awb: document.getElementById("awb").value});
+    const result = await post("/api/ops/simulator/start", { awb: document.getElementById("awb").value });
     conversationId = result.conversation_id;
     seenOperatorReplies = 0;
     lastInspector = {};
     document.getElementById("chat").replaceChildren();
     result.messages.forEach(message => bubble(message.text, "agent"));
+    document.getElementById("sim-session-badge").textContent = "ACTIVE";
+    document.getElementById("inspector-cards").replaceChildren();
     document.getElementById("inspector").textContent = "Conversation " + conversationId;
-  } catch (error) { status.textContent = error.message; }
+  } catch (error) { setStatus(error.message, "error"); }
 };
+
 document.getElementById("send").onsubmit = async (event) => {
   event.preventDefault();
   if (!conversationId) return;
   const input = document.getElementById("message");
   const text = input.value;
   try {
-    const result = await post("/api/ops/simulator/" + conversationId + "/messages", {text});
+    const result = await post("/api/ops/simulator/" + conversationId + "/messages", { text });
     bubble(text, "customer");
     result.messages.forEach(message => bubble(message.text, "agent"));
     input.value = "";
     lastInspector = result.inspector || {};
-    document.getElementById("inspector").textContent = JSON.stringify(lastInspector, null, 2);
-  } catch (error) { status.textContent = error.message; }
+    renderInspectorTrace(lastInspector);
+  } catch (error) { setStatus(error.message, "error"); }
 };
 
+/* --- Voice Demo (consent & continuous eligibility gated) --- */
 document.getElementById("listen").onclick = async () => {
   const voiceStatus = document.getElementById("voice-status");
   if (!document.getElementById("consent").checked || !conversationId) {
@@ -314,3 +760,12 @@ document.getElementById("listen").onclick = async () => {
     voiceStatus.textContent = "Microphone or speech service unavailable.";
   }
 };
+
+/* --- Segmented Navigation Active State --- */
+const segLinks = Array.from(document.querySelectorAll(".seg-link"));
+segLinks.forEach(link => {
+  link.addEventListener("click", () => {
+    segLinks.forEach(other => other.removeAttribute("aria-current"));
+    link.setAttribute("aria-current", "location");
+  });
+});

@@ -3,82 +3,307 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dellivery NDR Rescue</title>
+  <title>Dellivery · NDR Rescue Console</title>
+  <meta name="description" content="Operations console for verified Cash-on-Delivery NDR resolution, deterministic policy explainability, and safe human handoff.">
   <link rel="stylesheet" href="/ui/style.css">
 </head>
 <body>
-  <header><strong>Dellivery</strong><span>NDR Rescue Console</span></header>
-  <main>
-    <section>
-      <h1>Operations</h1>
-      <form id="login">
-        <label>Demo username <input id="username" required value="demo"></label>
-        <label>Demo password <input id="password" type="password" required></label>
-        <button>Load queue</button>
-      </form>
-      <p id="status" role="status"></p>
-      <button id="sync" type="button">Sync NDRs</button>
-      <label><input id="poller" type="checkbox"> Poll every 60 seconds</label>
-      <button id="recover" type="button">Recover pending writes</button>
-      <button id="reminders" type="button">Check reminders</button>
-      <button id="refresh-outcomes" type="button">Refresh delivery outcomes</button>
-      <label>Queue state
-        <select id="queue-state">
-          <option value="">All</option>
-          <option>QUEUED</option>
-          <option>AWAITING_CUSTOMER</option>
-          <option>COLLECTING_DETAILS</option>
-          <option>AWAITING_CONFIRMATION</option>
-          <option>HUMAN_TAKEOVER</option>
-          <option>RESOLVED</option>
-          <option>OPTED_OUT</option>
-        </select>
-      </label>
-      <pre id="metrics"></pre>
-      <div id="queue"></div>
-    </section>
-    <section>
-      <h2>Chat simulator</h2>
-      <form id="start"><label>Sandbox AWB <input id="awb" required></label><button>Start chat</button></form>
-      <div id="chat" aria-live="polite"></div>
-      <form id="send"><label>Customer message <input id="message" required></label><button>Send</button></form>
-      <button id="operator-refresh" type="button">Check for operator replies</button>
-      <details>
-        <summary>Local fault demonstration</summary>
-        <button id="wrong-slot" type="button">Simulate wrong slot on next reattempt</button>
-        <button id="lost-ack" type="button">Simulate lost acknowledgment</button>
-        <button id="clear-fault" type="button">Clear fault</button>
-      </details>
-      <details>
-        <summary>Browser voice demo</summary>
-        <label><input id="consent" type="checkbox"> I consent to microphone use for this demo. My browser may send audio to its speech service.</label>
-        <label>Speech language
-          <select id="speech-language">
-            <option value="en-IN">English / Hinglish</option>
-            <option value="hi-IN">Hindi</option>
-            <option value="ta-IN">Tamil</option>
-          </select>
-        </label>
-        <label><input id="read-aloud" type="checkbox"> Read agent replies aloud using the browser speech service</label>
-        <button id="listen" type="button">Speak</button>
-        <p id="voice-status" role="status"></p>
-      </details>
-      <details><summary>Behind the Scenes</summary>
-        <button id="refresh-inspector" type="button">Refresh outbox status</button>
-        <pre id="inspector"></pre>
-      </details>
-    </section>
-    <section>
-      <h2>Conversation inspector</h2>
-      <div id="detail">Select a conversation from the queue.</div>
-      <details><summary>Outbox status</summary><pre id="outbox"></pre></details>
-      <details>
-        <summary>Brand policy</summary>
-        <button id="load-brands" type="button">Load policies</button>
-        <div id="brands"></div>
-      </details>
-    </section>
-  </main>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+            <path d="M10 2.2 17 6.1v7.8L10 17.8 3 13.9V6.1L10 2.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="m7.2 10.2 1.9 1.9 3.9-4.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <strong class="brand-name">Dellivery</strong>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-sub">NDR Rescue Console</span>
+        <span class="env-badge">SANDBOX</span>
+      </div>
+
+      <nav class="seg-nav" aria-label="Console sections">
+        <a href="#workspace" class="seg-link" aria-current="location">Workspace</a>
+        <a href="#metrics-section" class="seg-link">Metrics</a>
+        <a href="#outbox-section" class="seg-link">Outbox</a>
+        <a href="#policies-section" class="seg-link">Policies</a>
+      </nav>
+
+      <div class="conn-pill" id="conn-pill" data-connected="false">
+        <span class="conn-dot" aria-hidden="true"></span>
+        <span id="conn-label">Signed out</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="page-frame container-lines">
+    <main class="shell">
+
+      <!-- Command & Auth Bar -->
+      <section class="panel control-bar corner-squares" id="workspace" aria-label="Operations access and controls">
+        <span class="corner top-left" aria-hidden="true"></span>
+        <span class="corner top-right" aria-hidden="true"></span>
+        <span class="corner bottom-left" aria-hidden="true"></span>
+        <span class="corner bottom-right" aria-hidden="true"></span>
+
+        <div class="control-top">
+          <div class="control-title">
+            <h1>Operations</h1>
+            <p class="subtitle">Deterministic NDR rescue with masked audit trails, explicit confirmation gates, and human takeover.</p>
+          </div>
+          <form id="login" class="login-form">
+            <label class="field-compact">
+              <span>Demo username</span>
+              <input id="username" autocomplete="username" required value="demo">
+            </label>
+            <label class="field-compact">
+              <span>Demo password</span>
+              <input id="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+            </label>
+            <button type="submit" class="btn btn-primary">Load queue</button>
+          </form>
+        </div>
+
+        <div class="status-strip" data-tone="info" id="status-strip">
+          <span class="status-dot" aria-hidden="true"></span>
+          <p id="status" role="status">Enter demo Ops credentials to load the NDR queue. Credentials stay in browser memory only.</p>
+        </div>
+
+        <div class="action-bar">
+          <div class="action-group">
+            <button id="sync" type="button" class="btn btn-primary btn-sm">Sync NDRs</button>
+            <button id="refresh-outcomes" type="button" class="btn btn-secondary btn-sm">Refresh delivery outcomes</button>
+            <button id="recover" type="button" class="btn btn-secondary btn-sm">Recover pending writes</button>
+            <button id="reminders" type="button" class="btn btn-secondary btn-sm">Check reminders</button>
+          </div>
+          <div class="action-group action-group-end">
+            <label class="toggle-chip">
+              <input id="poller" type="checkbox">
+              <span>Poll every 60 seconds</span>
+            </label>
+            <label class="select-chip">
+              <span class="sr-label">Queue state</span>
+              <select id="queue-state">
+                <option value="">All states</option>
+                <option>QUEUED</option>
+                <option>AWAITING_CUSTOMER</option>
+                <option>COLLECTING_DETAILS</option>
+                <option>AWAITING_CONFIRMATION</option>
+                <option>HUMAN_TAKEOVER</option>
+                <option>RESOLVED</option>
+                <option>OPTED_OUT</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Verified Metrics Interlude -->
+      <section class="panel metrics-panel" id="metrics-section" aria-label="Verified pilot metrics">
+        <div class="section-head">
+          <div>
+            <h2>Pilot outcomes</h2>
+            <p class="muted-note">Observed TMS status only. Scheduled reattempts are never counted as delivered.</p>
+          </div>
+          <span class="mono-label" id="metrics-updated">AWAITING LOAD</span>
+        </div>
+        <div class="kpi-grid" id="kpi-grid">
+          <div class="kpi-card"><span class="kpi-label">Contacted</span><strong class="kpi-value">—</strong><span class="kpi-hint">Distinct AWBs</span></div>
+          <div class="kpi-card"><span class="kpi-label">Resolved</span><strong class="kpi-value">—</strong><span class="kpi-hint">Workflow closed</span></div>
+          <div class="kpi-card"><span class="kpi-label">Scheduled</span><strong class="kpi-value">—</strong><span class="kpi-hint">Reattempt verified</span></div>
+          <div class="kpi-card"><span class="kpi-label">Observed delivered</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS DELIVERED</span></div>
+          <div class="kpi-card"><span class="kpi-label">Delivery rate</span><strong class="kpi-value">—</strong><span class="kpi-hint">Terminal outcomes</span></div>
+          <div class="kpi-card"><span class="kpi-label">Median 1st contact</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes from NDR</span></div>
+          <div class="kpi-card"><span class="kpi-label">Opted out</span><strong class="kpi-value">—</strong><span class="kpi-hint">STOP suppressed</span></div>
+          <div class="kpi-card"><span class="kpi-label">Est. model cost</span><strong class="kpi-value">—</strong><span class="kpi-hint">INR estimated</span></div>
+        </div>
+        <details class="subtle-details">
+          <summary>Metric basis &amp; raw JSON</summary>
+          <ul class="basis-list" id="metrics-basis"></ul>
+          <pre id="metrics" class="code-well"></pre>
+        </details>
+      </section>
+
+      <!-- Main 3-Column Technical Split Workspace -->
+      <div class="workspace-grid">
+
+        <!-- Left Pane: Queue -->
+        <section class="panel pane queue-pane" aria-label="NDR conversation queue">
+          <div class="pane-head">
+            <div class="pane-head-row">
+              <h2>Queue</h2>
+              <span class="count-badge" id="queue-count">0</span>
+            </div>
+            <input id="queue-search" type="search" class="search-input" placeholder="Filter AWB or brand…" aria-label="Filter loaded queue by AWB or brand">
+          </div>
+          <div id="queue" class="queue-list">
+            <div class="empty-state">
+              <p class="empty-title">No conversations loaded</p>
+              <p class="empty-copy">Sign in with <strong>Load queue</strong>, or click <strong>Sync NDRs</strong> to pull open sandbox exceptions.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Center Pane: Conversation Inspector & Explainability -->
+        <section class="panel pane inspector-pane" aria-label="Conversation inspector">
+          <div class="pane-head">
+            <div class="pane-head-row">
+              <h2>Conversation inspector</h2>
+              <span class="mono-label">POLICY-V1</span>
+            </div>
+            <p class="muted-note">Read-only masked evidence, deterministic policy outcomes, takeover controls, and TMS discrepancy recovery.</p>
+          </div>
+          <div id="detail" class="inspector-body">
+            <div class="empty-state">
+              <p class="empty-title">Select a conversation</p>
+              <p class="empty-copy">Choose an AWB from the queue to inspect its decision timeline, provenance, policy checks, memory ledger, or take over the thread.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Pane: Live Customer Chat Simulator -->
+        <section class="panel pane simulator-pane" aria-label="Customer chat simulator">
+          <div class="pane-head">
+            <div class="pane-head-row">
+              <h2>Chat simulator</h2>
+              <span class="mono-label" id="sim-session-badge">IDLE</span>
+            </div>
+            <form id="start" class="inline-form">
+              <label class="field-grow">
+                <span class="sr-label">Sandbox AWB</span>
+                <input id="awb" placeholder="Sandbox AWB (e.g. DEMO0001)" required>
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Start chat</button>
+            </form>
+            <div class="awb-suggestions" id="awb-suggestions" aria-label="Quick AWB suggestions"></div>
+          </div>
+
+          <div id="chat" class="chat-stream" aria-live="polite">
+            <div class="chat-empty">Start a chat with a sandbox AWB to test English, Hinglish, Hindi, Tamil, confirmation gates, or STOP suppression.</div>
+          </div>
+
+          <div class="composer-wrap">
+            <div class="quick-chips" aria-label="Sample customer messages">
+              <button type="button" class="chip-btn" data-sample="Deliver tomorrow morning">EN slot</button>
+              <button type="button" class="chip-btn" data-sample="Kal subah deliver kar do">Hinglish</button>
+              <button type="button" class="chip-btn" data-sample="कल सुबह डिलीवरी कर दो">हिंदी</button>
+              <button type="button" class="chip-btn" data-sample="நாளை காலை டெலிவரி செய்யுங்கள்">தமிழ்</button>
+              <button type="button" class="chip-btn chip-btn-warn" data-sample="STOP">STOP</button>
+            </div>
+            <form id="send" class="inline-form">
+              <label class="field-grow">
+                <span class="sr-label">Customer message</span>
+                <input id="message" placeholder="Customer message…" required>
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+            </form>
+            <button id="operator-refresh" type="button" class="btn btn-ghost btn-sm btn-full">Check for operator replies</button>
+          </div>
+
+          <div class="pane-accordions">
+            <details class="tool-details">
+              <summary>Local fault demonstration</summary>
+              <div class="tool-body">
+                <p class="muted-note">Local synthetic TMS only. Inject a fault before the next confirmed reattempt to inspect reconciliation and handoff.</p>
+                <div class="btn-stack">
+                  <button id="wrong-slot" type="button" class="btn btn-warn btn-sm">Simulate wrong slot on next reattempt</button>
+                  <button id="lost-ack" type="button" class="btn btn-warn btn-sm">Simulate lost acknowledgment</button>
+                  <button id="clear-fault" type="button" class="btn btn-secondary btn-sm">Clear fault</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="tool-details">
+              <summary>Browser voice demo</summary>
+              <div class="tool-body">
+                <label class="check-row">
+                  <input id="consent" type="checkbox">
+                  <span>I consent to microphone use for this demo. My browser may send audio to its speech service.</span>
+                </label>
+                <label class="field-stack">
+                  <span>Speech language</span>
+                  <select id="speech-language">
+                    <option value="en-IN">English / Hinglish (en-IN)</option>
+                    <option value="hi-IN">Hindi (hi-IN)</option>
+                    <option value="ta-IN">Tamil (ta-IN)</option>
+                  </select>
+                </label>
+                <label class="check-row">
+                  <input id="read-aloud" type="checkbox">
+                  <span>Read agent replies aloud using the browser speech service</span>
+                </label>
+                <button id="listen" type="button" class="btn btn-secondary btn-sm">Speak</button>
+                <p id="voice-status" role="status" class="voice-status"></p>
+              </div>
+            </details>
+
+            <details class="tool-details">
+              <summary>Behind the Scenes</summary>
+              <div class="tool-body">
+                <div class="pane-head-row">
+                  <span class="muted-note">AIML trace &amp; outbox state</span>
+                  <button id="refresh-inspector" type="button" class="btn btn-secondary btn-sm">Refresh outbox status</button>
+                </div>
+                <div id="inspector-cards" class="trace-cards"></div>
+                <pre id="inspector" class="code-well"></pre>
+              </div>
+            </details>
+          </div>
+        </section>
+      </div>
+
+      <!-- Secondary Ops Panels: Outbox & Brand Policy -->
+      <div class="secondary-grid">
+        <section class="panel" id="outbox-section" aria-label="Outbox write ledger">
+          <details class="section-details" open>
+            <summary class="section-summary">
+              <span class="summary-left">
+                <span>Outbox status</span>
+                <span class="mono-label" id="outbox-count">0 OPS</span>
+              </span>
+            </summary>
+            <div class="section-details-body">
+              <div id="outbox-table-wrap" class="table-wrap">
+                <p class="muted-note">Load the queue to inspect idempotent TMS write operations.</p>
+              </div>
+              <details class="subtle-details">
+                <summary>Raw outbox JSON</summary>
+                <pre id="outbox" class="code-well"></pre>
+              </details>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel" id="policies-section" aria-label="Brand policy configuration">
+          <details class="section-details">
+            <summary class="section-summary">
+              <span class="summary-left">
+                <span>Brand policy</span>
+                <span class="mono-label">GUARDRAILS</span>
+              </span>
+            </summary>
+            <div class="section-details-body">
+              <div class="pane-head-row">
+                <p class="muted-note">Configure tone and deterministically allowed actions per brand.</p>
+                <button id="load-brands" type="button" class="btn btn-secondary btn-sm">Load policies</button>
+              </div>
+              <div id="brands" class="brands-grid"></div>
+            </div>
+          </details>
+        </section>
+      </div>
+
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <span>Dellivery NDR Rescue · Isolated Synthetic Sandbox</span>
+        <span class="mono-label">Zero PII in browser storage · Zero external font/analytics CDNs</span>
+      </div>
+    </footer>
+  </div>
+
   <script src="/ui/app.js"></script>
 </body>
 </html>
