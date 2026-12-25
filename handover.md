@@ -151,3 +151,7 @@ The deployed refund guard on revision f032dbcb passed the targeted multilingual 
 ## Customer workflow validation
 
 The [workflow review](docs/CustomerWorkflowValidation.md) records 181 passing tests, one skipped test, JavaScript syntax validation and the isolated Edge walkthrough. Live model quality and real microphone capture remain untested in this review.
+
+## Policy and reminder follow-up
+
+The [workflow validation](docs/CustomerWorkflowValidation.md) records the policy, timer and queue fixes. Local verification passed 187 tests with one skipped, JavaScript syntax validation and the isolated Edge walkthrough. The earlier memory study and its results remain unchanged.

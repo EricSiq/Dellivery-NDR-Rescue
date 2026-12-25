@@ -60,6 +60,34 @@ def test_reminder_then_handoff_once(database):
         assert session.get(Conversation, "other").reminder_sent is False
 
 
+def test_reminder_respects_current_brand_languages(database):
+    from backend.store import BrandConfig
+    tenant = eval_api.tenant_id("demo-key")
+    with database.begin() as session:
+        row = session.get(Conversation, "mine")
+        row.brand = "Wakefit"
+        row.events = [{"type": "turn", "language": "ta"}]
+        session.add(BrandConfig(tenant_id=tenant, brand="Wakefit", tone="neutral",
+                                allowed_actions=["reattempt"], allowed_languages=["hi"]))
+    reminders.advance(tenant=tenant, identifier="mine", sessions=database)
+    with database() as session:
+        assert session.get(Conversation, "mine").events[-1]["text"] == reminders.REMINDER_TEXT["hi"]
+
+
+async def test_handback_restarts_reminder(database, monkeypatch):
+    calls = []
+    with database.begin() as session:
+        row = session.get(Conversation, "mine")
+        row.state = "HUMAN_TAKEOVER"
+        row.reminder_sent = True
+    monkeypatch.setattr(reminders, "cancel", lambda cid: calls.append(("cancel", cid)))
+    monkeypatch.setattr(reminders, "schedule", lambda cid, now, sent=False: calls.append(("schedule", cid, sent)))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
+                                 auth=("demo", "password")) as client:
+        assert (await client.post("/api/ops/conversations/mine/handback")).status_code == 200
+    assert calls == [("cancel", "mine"), ("schedule", "mine", True)]
+
+
 async def test_queue_offset_and_validation(database):
     tenant = eval_api.tenant_id("demo-key")
     with database.begin() as session:

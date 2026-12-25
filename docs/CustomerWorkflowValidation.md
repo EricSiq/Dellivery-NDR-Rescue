@@ -59,3 +59,21 @@ locking, infrastructure-level rate limits, independent security review and
 real messaging-channel verification remain necessary for production use.
 Live model quality, actual microphone capture and audible playback were not
 tested in this review.
+
+## Follow-up on policy and reminders
+
+- Classification strips invisible characters and normalizes compatibility forms
+  for matching. Refund and discount requests ignore model entities before
+  producing the policy reply.
+- Unverified rider claims and operator handback restart the inactivity timer.
+  Reminders select a language allowed by the current brand policy.
+- Loading another queue page fetches only that page. Full refresh still updates
+  the poller, metrics and outbox.
+- The prepaid confirmation retains its shipment read to obtain the verified
+  payment link after either a direct or reconciled write. Avoiding it would
+  require changing the reconciliation return contract.
+
+The follow-up passed 187 tests with one skipped, JavaScript syntax validation
+and the isolated Edge walkthrough. Tests include zero-width and full-width
+refund text, a forged model token, timer rescheduling and changed brand
+language policies.

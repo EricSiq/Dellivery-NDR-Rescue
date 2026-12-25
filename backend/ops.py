@@ -309,6 +309,10 @@ async def handback(identifier: str):
                 raise HTTPException(409, "Verify the TMS correction before handback")
             row.state = "COLLECTING_DETAILS"
             row.events = [*row.events, {"type": "handback", "at": datetime.now(timezone.utc).isoformat()}]
+            reminded = row.reminder_sent
+        from backend import reminders
+        reminders.cancel(identifier)
+        reminders.schedule(identifier, datetime.now(timezone.utc), reminded)
     return {"state": "COLLECTING_DETAILS"}
 
 

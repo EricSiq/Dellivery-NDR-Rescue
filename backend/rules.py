@@ -1,7 +1,8 @@
 """Conservative local fallback for common delivery requests."""
 import re
+import unicodedata
 
-from backend.agent import Extraction, script_language
+from backend.agent import Extraction, script_language, strip_invisible
 from backend.clock import today_ist
 
 
@@ -33,8 +34,9 @@ def parse_address(text: str) -> dict:
 
 
 def classify(text: str, previous_intent: str | None = None) -> Extraction:
+    text = strip_invisible(text)
     language = script_language(text)
-    lower = text.casefold()
+    lower = unicodedata.normalize("NFKC", text).casefold()
     def has(pattern):
         return bool(re.search(pattern, lower, re.I))
     intent = "unknown"

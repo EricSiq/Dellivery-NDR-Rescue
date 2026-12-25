@@ -107,21 +107,26 @@ async function refreshWorkspace(append = false) {
   if (filter) params.set("state", filter);
   if (offset) params.set("offset", String(offset));
   const query = params.toString() ? "?" + params.toString() : "";
-  const [rows, poller, metricsData, outboxRows] = await Promise.all([
+  const [rows, ...workspace] = await Promise.all([
     load("/api/ops/conversations" + query),
-    load("/api/ops/poller"),
-    load("/api/ops/metrics"),
-    load("/api/ops/outbox"),
+    ...(append ? [] : [
+      load("/api/ops/poller"),
+      load("/api/ops/metrics"),
+      load("/api/ops/outbox"),
+    ]),
   ]);
   lastPageCount = rows.length;
   loadedRows = append ? [...loadedRows, ...rows.filter(r => !loadedRows.some(e => e.id === r.id))] : rows;
-  document.getElementById("poller").checked = poller.enabled;
   document.getElementById("load-more").hidden = lastPageCount < 200;
-  renderMetrics(metricsData);
+  if (!append) {
+    const [poller, metricsData, outboxRows] = workspace;
+    document.getElementById("poller").checked = poller.enabled;
+    renderMetrics(metricsData);
+    renderOutbox(outboxRows);
+  }
   populateQueueFilters();
   renderQueue();
   renderAwbSuggestions();
-  renderOutbox(outboxRows);
   return loadedRows;
 }
 

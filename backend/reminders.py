@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from backend.store import Conversation, Session
+from backend.policy import effective_language
 
 tasks = {}
 active = False
@@ -54,6 +55,7 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
             if age >= timedelta(minutes=15) and not row.reminder_sent:
                 row.reminder_sent = True
                 language = next((e["language"] for e in reversed(row.events) if "language" in e), "en")
+                language = effective_language(session, row.tenant_id, row.brand, language)
                 row.events = [*row.events, {"type": "reminder", "text": REMINDER_TEXT.get(language, REMINDER_TEXT["en"]),
                                             "at": now.isoformat()}]
                 reminded += 1

@@ -496,7 +496,7 @@ async def process_message(identifier: str, request: MessageRequest):
                     parsed = classify(request.text, draft_action)
                     if parsed.intent == "discount_demand":
                         action = "discount_demand"
-                    entities = restore_entities(result.entities, vault)
+                    entities = {} if action == "discount_demand" else restore_entities(result.entities, vault)
                     if action == "reattempt" and ({"day_offset", "slot"} & entities.keys()):
                         # Ground proposed time details in this turn. Previously
                         # collected values remain in the encrypted draft.
@@ -520,6 +520,9 @@ async def process_message(identifier: str, request: MessageRequest):
                             "language": language, "at": datetime.now(timezone.utc).isoformat()}]
                         memory.record(session, conversation, "turn", language)
                         session.commit()
+                        from backend import reminders
+                        reminders.cancel(identifier)
+                        reminders.schedule(identifier, datetime.now(timezone.utc), conversation.reminder_sent)
                         return {"messages": [{"text": reply}]}
                     if action == "reattempt":
                         try:

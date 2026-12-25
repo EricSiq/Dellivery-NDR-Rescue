@@ -180,3 +180,9 @@ Preserve the deterministic language hint before masking, persist successful writ
 ## Customer workflow hardening
 
 - Keep explicit instruction overrides local, normalize opt-out variants, bound API mutation bodies and reject cross-origin Ops mutations. Retain deterministic confirmation and TMS reconciliation.
+
+## Policy and reminder follow-up
+
+- Normalize invisible and compatibility characters for rule matching. Discard model entities for discount policy replies.
+- Restart inactivity timers after unverified rider claims and handback. Resolve reminder language against the current brand policy.
+- Keep the prepaid shipment read for verified payment links. Queue pagination now fetches only the requested page.
