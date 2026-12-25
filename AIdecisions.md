@@ -6,6 +6,8 @@ The model now classifies and extracts entities without generating customer repli
 
 The masking allowlist includes additional delivery vocabulary. Like any word allowlist, it cannot guarantee that an allowed word never coincides with a person's name or address. Synthetic tests do not establish privacy for all real inputs.
 
+Live validation found that Gemini converted “in eight days” into a three-day offset and proposed a date. A proposed model offset now must match a day parsed from the original customer text. Unrecognized date expressions therefore require clarification, including some valid phrases beyond the local parser's vocabulary.
+
 ## Audit follow-up
 
 Pincode rejection keeps the encrypted address draft and asks for a replacement in the customer's language. Ops queue reads accept an offset, background job progress is displayed in the console, and reminder timers are cancelled after STOP or a completed write. The Render Blueprint requests a Gemini key and specifies the configured default model. The demo still relies on a single process and local scheduled tasks.

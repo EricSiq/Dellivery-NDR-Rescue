@@ -203,6 +203,23 @@ async def test_fake_attempt_records_model_usage(fake_environment, monkeypatch):
     assert fake_environment == []
 
 
+async def test_model_cannot_invent_delivery_day(fake_environment, monkeypatch):
+    from backend.store import Conversation
+    async def extract(text, context):
+        return Extraction(detected_language="en", intent="reattempt",
+                          entities={"day_offset": 3, "slot": "morning"})
+    monkeypatch.setattr(eval_api, "extract", extract)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        for text in ("Deliver in eight days morning", "morning", "Deliver tomorrow morning"):
+            response = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": text})
+            assert response.status_code == 200
+            with eval_api.Session() as session:
+                assert session.get(Conversation, cid).state != "AWAITING_CONFIRMATION"
+    assert fake_environment == []
+
+
 async def test_failed_read_cannot_leave_old_proposal_confirmable(fake_environment, monkeypatch):
     from backend.store import Conversation
 

@@ -68,7 +68,7 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
             offset = 2
         elif has(r"tomorrow|\bkal\b|कल|நாளை"):
             offset = 1
-        elif has(r"today|\baaj\b|आज|இன்று"):
+        elif has(r"today|\baaj\b|आज|இன்று|\bthis\s+(?:morning|afternoon|evening)\b"):
             offset = 0
         else:
             weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

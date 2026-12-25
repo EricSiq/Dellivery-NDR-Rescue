@@ -4,6 +4,8 @@
 
 The model request now separates instructions from masked customer input, supplies a compact Groq contract, and returns structured classification and entities without a generated reply. Gemini and Groq request formats are covered by mocked HTTP tests. Invalid model output no longer causes a provider-wide cooldown. Unknown privacy tokens are rejected, missing-city address drafts are retained, and fake-attempt turns include usage in metrics. Local and public live-model checks include synthetic address, out-of-window date and instruction-injection cases.
 
+The first hosted audit on revision `ca6f125` found Gemini proposed a three-day offset for “in eight days”. Deterministic grounding against the unmasked customer text now rejects an unmatched offset. The injection case passed. The address case fell back to local rules for its last turn and therefore did not establish an all-Gemini pass.
+
 ## Latest audit follow-up
 
 The Ops API supports an `offset` query parameter for queue records after the first 200. Sync and outcome refresh display their progress in the console. Rejected pincodes retain address drafts and prompt for a replacement. Reminder tasks are cancelled on STOP and successful writes. A fresh Render Blueprint requests a Gemini key and supplies a model default. The public deployment must be checked separately after the updated revision is deployed.

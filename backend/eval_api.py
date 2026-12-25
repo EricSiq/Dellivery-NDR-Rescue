@@ -461,6 +461,14 @@ async def process_message(identifier: str, request: MessageRequest):
                         language = "hinglish"
                     action = result.intent
                     entities = restore_entities(result.entities, vault)
+                    if action == "reattempt" and "day_offset" in entities:
+                        # A model must not invent or silently alter the customer's day.
+                        # Local parsing sees the unmasked text and provides grounding.
+                        from backend.rules import classify
+                        parsed = classify(request.text, draft_action)
+                        grounded = parsed.entities.get("day_offset") if parsed.intent == "reattempt" else None
+                        if grounded != entities["day_offset"]:
+                            entities.pop("day_offset")
                     payload = None
                     if action == "fake_attempt_claim" and conversation.reason_code in {
                         "CUSTOMER_REFUSED", "CUSTOMER_NOT_REACHABLE"
