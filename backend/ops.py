@@ -19,7 +19,7 @@ from backend.tms import TMSClient
 from backend.recovery import recover_pending
 from backend.diagnostics import trace_context
 from backend.agent import safe_reply, private_prompt
-from backend.policy import ALL_ACTIONS, PILOT_BRANDS, get_policy
+from backend.policy import ALL_ACTIONS, ALL_LANGUAGES, PILOT_BRANDS, get_policy
 from backend.metrics import calculate
 from backend.tms import effect_landed
 from backend.clock import source_timestamp
@@ -53,6 +53,8 @@ def authorize(credentials: HTTPBasicCredentials = Depends(security)):
 class BrandPolicyUpdate(BaseModel):
     tone: Literal["neutral", "formal", "friendly"]
     allowed_actions: list[Literal["reattempt", "address_update", "prepaid", "rto"]]
+    allowed_languages: list[Literal["en", "hinglish", "hi", "ta"]] = Field(
+        default_factory=lambda: list(ALL_LANGUAGES), min_length=1)
 
 
 @router.get("/brands", dependencies=[Depends(authorize)])
@@ -76,7 +78,9 @@ def update_brand(brand: str, body: BrandPolicyUpdate):
             session.add(row)
         row.tone = body.tone
         row.allowed_actions = [action for action in ALL_ACTIONS if action in body.allowed_actions]
-    return {"brand": brand, "tone": body.tone, "allowed_actions": row.allowed_actions}
+        row.allowed_languages = [lang for lang in ALL_LANGUAGES if lang in body.allowed_languages]
+    return {"brand": brand, "tone": body.tone, "allowed_actions": row.allowed_actions,
+            "allowed_languages": row.allowed_languages}
 
 
 @router.get("/conversations", dependencies=[Depends(authorize)])
@@ -86,7 +90,8 @@ def conversations(state: str | None = None, offset: int = Query(default=0, ge=0)
         if state:
             query = query.where(Conversation.state == state)
         return [{"id": row.id, "awb": row.awb, "state": row.state, "suppressed": row.suppressed,
-                 "brand": row.brand, "suspected_fake_attempt": row.suspected_fake_attempt,
+                 "brand": row.brand, "reason_code": row.reason_code,
+                 "suspected_fake_attempt": row.suspected_fake_attempt,
                  "events": [{k: v for k, v in event.items() if k not in {"sealed", "transcript_sealed"}}
                             for event in row.events]}
                 for row in session.scalars(query.order_by(Conversation.created_at.desc(), Conversation.id.desc()).offset(offset).limit(200))]

@@ -4,6 +4,8 @@ A FastAPI application for resolving non-delivery reports, confirming customer re
 
 The application also keeps a data-minimized conversation ledger in its configured database. Its snapshots contain workflow facts and address-field presence, without customer text or address values. The default retention is seven days. See the [conversation memory design](docs/conversation-memory.md) for access, deletion and privacy limits.
 
+The [memory evaluation](docs/memory-evaluation.md) records the paired synthetic comparison and its limitations.
+
 ## Run locally
 
 Install Python 3.11+ and uv, then run `uv sync --frozen`. Copy `.env.example` to `.env` and set a Fernet key using `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep the generated key and all credentials private.
@@ -76,10 +78,10 @@ An optional [Render Blueprint](render.yaml) is included for an isolated sandbox 
 | TMS reads, pagination and confirmed writes | Implemented and tested against disposable sandbox |
 | Idempotency and lost-ACK reconciliation | Implemented with persistent attempt counts and recovery |
 | English, Hinglish, Hindi and Tamil | Local rules and templates implemented; paced synthetic Gemini checks passed for all four languages |
-| Ops queue, takeover, handback, policy editor and inspector | Local Edge synthetic walkthrough passed |
-| Reminder and silence handoff | Timed local events with restart recovery; external channel delivery remains unimplemented |
-| Browser voice | Consent- and state-gated Web Speech input and optional speech synthesis; availability depends on browser and its speech service |
-| Cost tracking | On-demand delivery observations and estimated cost with configured rates; excludes untracked voice costs |
+| Ops queue, takeover, handback, policy editor (tone/actions/languages) and inspector | Implemented with brand/reason/claim filters, `Load more` pagination, chat-bubble transcripts, and explainability |
+| Reminder and silence handoff | Timed local events across `AWAITING_CUSTOMER`, `COLLECTING_DETAILS`, and `AWAITING_CONFIRMATION` (idle clock resets on each turn); external channel delivery remains unimplemented |
+| Browser voice (NOT outbound PSTN) | Consent- and state-gated **inbound browser Web Speech** input and optional speech synthesis in the simulator; automated outbound PSTN/SIP calling for silent non-responders is **not implemented** |
+| Cost tracking | On-demand delivery observations, `Median resolve time`, `RTO confirmed`, and estimated cost with configured rates; excludes untracked voice costs |
 | Public hosting | Render console and readiness verified; disposable-tenant public write-back and STOP smoke passed |
 
 ## Live validation
@@ -90,20 +92,35 @@ For authenticated checks, securely load `OPS_USERNAME`, `OPS_PASSWORD` and `DEMO
 
 With the browser dependency group and Chrome installed, `uv run --group browser python -m browser_tests.public_voice https://dellivery-ndr-rescue-6lww.onrender.com --execute-live` checks native speech synthesis events in headless Chrome. It creates a demo conversation and does not access the microphone. Audible speaker output and microphone recognition require a separate interactive check.
 
-The Render demo uses a free PostgreSQL database. Render expires free databases after 30 days. Export needed data and arrange a replacement before expiry. See [Render free limits](https://render.com/docs/free). Demo credentials are kept outside Git.
+The Render demo uses a free PostgreSQL database. Render expires free databases after 30 days. Export needed data and arrange a replacement before expiry. See [Render free limits](https://render.com/docs/free).
+
+**Public demo Ops login:** Disposable sandbox-only Ops credentials (`OPS_USERNAME` / `OPS_PASSWORD`) are stored outside Git in `.env.ops.local` and Render environment variables — **provide the disposable demo login in the hackathon submission form** so graders can sign in using an incognito window without committing secrets to a public repository. Keep `DEMO_TMS_KEY` and `ENCRYPTION_KEY` strictly private.
 
 After 20 minutes without application requests, the first readiness response on revision `7ade747` took 28.4 seconds. The next took 109 ms. This is consistent with a free-instance wake-up. Allow for a slow first request during the walkthrough.
 
 Run `uv run python -m evals.live_models --provider gemini --execute-live --delay-seconds 7` with the provider key in the environment. The checks use synthetic messages. The live cost harness is `uv run python -m evals.live_cost --execute-live` and requires explicit INR token rates and messaging and fixed-cost allocations.
 
-The 25 December 2026 model-only sample scheduled four synthetic reattempts at an estimated ₹0.02273 each. It used standard paid-tier Gemini 3.5 Flash-Lite rates of $0.30 input and $2.50 output per million tokens, converted at ₹92.75/USD. Messaging and fixed allocations were set to zero for this sample. Actual invoices, messaging, voice and hosting costs can differ. See [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and the [reference exchange rate](https://currencyrate.live/usd-inr).
+### Unit economics: model-only vs. all-in pilot range
+
+| Basis | Value | Notes |
+| --- | --- | --- |
+| Measured model-only sample (25 Dec 2026) | **₹0.02273** / scheduled reattempt | 4 synthetic Gemini 3.5 Flash-Lite reattempts ($0.30/M input, $2.50/M output at ₹92.75/USD). Messaging, voice & fixed costs set to ₹0. See [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and [reference FX](https://currencyrate.live/usd-inr). |
+| Illustrative all-in target range (pilot brief) | **₹1.50 – ₹3.00** / rescued shipment | Budget target adding WhatsApp BSP session fees (~₹0.80–₹1.20), retry/template overhead, and optional voice fallback — vs. **₹150–₹200** saved per avoided RTO. Actual invoices will vary. |
 
 ## Walkthrough
 
 1. Start a synthetic chat, propose a delivery slot and confirm it. Show the outbox and the masked inspector.
-2. For the wrong-reschedule walkthrough with Ritu, enable the local wrong-slot fault, start a fresh reattempt and confirm it. Select the conversation to inspect the expected and observed slots. Correct the synthetic booking and verify the TMS state. The original discrepancy remains visible. In a live sandbox, an authorized operator must correct the booking in TMS before verification.
-3. Explain on-demand sync and the separate local and live tests. For Week 1, track contacted and resolved NDRs, median resolution time, RTO rate, delivered reattempt success and INR per delivered rescue using explicit denominators.
+2. For the wrong-reschedule walkthrough with Ritu, enable the local wrong-slot fault, start a fresh reattempt and confirm it. Select the conversation and click **Explain decision** to inspect the expected (`date · slot`) and observed slots. Correct the synthetic booking and verify the TMS state. The original discrepancy remains visible. In a live sandbox, an authorized operator must correct the booking in TMS before verification.
+3. Explain on-demand sync and the separate local and live tests.
+
+| Interview prompt | Key talking points |
+| --- | --- |
+| **Wrong reschedule (Ops head role-play)** | Show the immutable audit timeline (`action_proposed` → `customer_confirmation` → `write_discrepancy` with expected vs. observed slot), explain why automation paused into `HUMAN_TAKEOVER` rather than double-booking, verify the TMS correction, and preserve the original discrepancy event. |
+| **Scoping trade-offs** | Single-worker FastAPI + process-local locks/rate limiter kept the 5-day pilot deployable on Render free tier; browser Web Speech demonstrates voice UX while deferring outbound PSTN/WABA BSP/SSO/Alembic migrations to Phase 2. |
+| **Week-1 rollout metrics** | Contacted NDRs, resolved count, median 1st contact (`< 2 min` automated), median time to resolve (`< 2 hr`), observed `DELIVERED` rate among terminal scheduled outcomes, confirmed RTO rate, and ₹ per delivered rescue with explicit denominators. |
 
 ## AI usage log
 
-Codex assisted with planning, implementation, tests and documentation. Engineering choices and verification evidence are recorded in [AIdecisions.md](AIdecisions.md) and [handover.md](handover.md).
+- **Codex:** Initial planning, backend implementation, tests, live integration checks, and documentation.
+- **Antigravity / Gemini:** Layer-by-layer audits, PII redaction & explainability API, multilingual edge-case fixes, paper-technical Ops console overhaul (`docs/UIUXDesign.md`), real-user QA, security headers/CORS/Render audit fixes, and per-brand language/reminder/prepaid updates.
+- Engineering choices and verification evidence are recorded in [AIdecisions.md](AIdecisions.md) and [handover.md](handover.md).

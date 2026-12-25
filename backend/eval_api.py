@@ -17,7 +17,7 @@ from backend.store import Conversation, Outbox, Session
 from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed, operation_key, reconcile_write, retry_after_seconds
 from backend.llm import extract
 from backend.diagnostics import trace
-from backend.policy import action_allowed, get_policy, opening_tone
+from backend.policy import action_allowed, effective_language, get_policy, opening_tone
 from backend.clock import source_timestamp, today_ist
 from backend.locks import LockPool
 from backend import memory
@@ -246,8 +246,6 @@ async def start(request: StartRequest):
     language = {"english": "en", "hindi": "hi", "tamil": "ta"}.get(base_lang, base_lang)
     if language not in REPLIES:
         language = "en"
-    opening = LOCAL_OPENINGS.get(language, OPENINGS).get(
-        row.get("reason_code"), "How can we help with your delivery?")
     identifier = str(uuid.uuid4())
     tenant = tenant_id(request.tms_api_key)
     with Session.begin() as session:
@@ -255,6 +253,9 @@ async def start(request: StartRequest):
                     Conversation.awb == request.awb, Conversation.suppressed.is_(True))).first()
         suppressed = bool(prior or shipment.get("opted_out"))
         brand = row.get("brand", shipment.get("brand", ""))
+        language = effective_language(session, tenant, brand, language)
+        opening = LOCAL_OPENINGS.get(language, OPENINGS).get(
+            row.get("reason_code"), "How can we help with your delivery?")
         opening = opening_tone(opening, get_policy(session, tenant, brand)["tone"], language)
         queued = session.scalars(select(Conversation).where(Conversation.tenant_id == tenant,
             Conversation.awb == request.awb, Conversation.ndr_id == row["ndr_id"],
@@ -431,6 +432,14 @@ async def process_message(identifier: str, request: MessageRequest):
                 else:
                     conversation.state = "RESOLVED"
                     reply = REPLIES[previous_language]["recorded"]
+                    if action == "prepaid":
+                        try:
+                            latest = await client.shipment(conversation.awb)
+                            link = str(latest.get("payment_link") or "")
+                            if link.startswith("https://"):
+                                reply = f"{reply} {link}"
+                        except httpx.HTTPError:
+                            pass
             else:
                 # A new turn supersedes a proposal before any network call.
                 # Otherwise a failed read could leave the old action confirmable.
@@ -475,6 +484,7 @@ async def process_message(identifier: str, request: MessageRequest):
                     # that the local vocabulary did not recognize.
                     if language == "en" and result.detected_language in {"hinglish", "hi"}:
                         language = "hinglish"
+                    language = effective_language(session, conversation.tenant_id, conversation.brand, language)
                     action = result.intent
                     entities = restore_entities(result.entities, vault)
                     if action == "reattempt" and ({"day_offset", "slot"} & entities.keys()):
@@ -588,7 +598,10 @@ async def process_message(identifier: str, request: MessageRequest):
                     conversation.pending = None
                     reply = REPLIES[language]["details"]
             masked_customer, _ = private_prompt(request.text)
-            audit_reply = reply.split(": {", 1)[0] if conversation.state == "AWAITING_CONFIRMATION" else reply
+            audit_reply = (reply.split(": {", 1)[0] if conversation.state == "AWAITING_CONFIRMATION"
+                           else REPLIES[previous_language]["recorded"]
+                           if outcome and outcome.startswith("SUCCEEDED") and action == "prepaid"
+                           else reply)
             conversation.events = [*conversation.events, {"type": "turn", "state": conversation.state,
                                                            "customer": masked_customer, "reply": audit_reply,
                                                            "transcript_sealed": seal({"customer": request.text, "reply": reply}),
@@ -606,6 +619,10 @@ async def process_message(identifier: str, request: MessageRequest):
             memory.record(session, conversation, "confirmation" if outcome is not None else "turn",
                           language, memory_action, memory_details, outcome)
             session.commit()
+            from backend import reminders
+            reminders.cancel(identifier)
+            if conversation.state in reminders.WAIT_STATES and not conversation.suppressed:
+                reminders.schedule(identifier, datetime.now(timezone.utc), conversation.reminder_sent)
             return {"messages": [{"text": reply}]}
         finally:
             await client.close()

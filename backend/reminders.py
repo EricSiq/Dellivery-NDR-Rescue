@@ -16,22 +16,39 @@ REMINDER_TEXT = {
 }
 
 
+WAIT_STATES = ("AWAITING_CUSTOMER", "COLLECTING_DETAILS", "AWAITING_CONFIRMATION")
+
+
+def _aware(value):
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def idle_since(row):
+    """Latest non-reminder activity timestamp, falling back to created_at."""
+    latest = _aware(row.created_at)
+    for event in row.events or ():
+        if event.get("type") in {"reminder", "silence_handoff"} or not event.get("at"):
+            continue
+        try:
+            ts = _aware(datetime.fromisoformat(event["at"]))
+            if ts > latest:
+                latest = ts
+        except (ValueError, TypeError):
+            pass
+    return latest
+
+
 def advance(now=None, tenant=None, identifier=None, sessions=Session):
-    now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
+    now = _aware(now or datetime.now(timezone.utc))
     reminded = handed_off = 0
     with sessions.begin() as session:
-        query = select(Conversation).where(Conversation.state == "AWAITING_CUSTOMER")
+        query = select(Conversation).where(Conversation.state.in_(WAIT_STATES))
         if tenant is not None:
             query = query.where(Conversation.tenant_id == tenant)
         if identifier is not None:
             query = query.where(Conversation.id == identifier)
         for row in session.scalars(query):
-            created = row.created_at
-            if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
-            age = now - created
+            age = now - idle_since(row)
             if row.suppressed:
                 continue
             if age >= timedelta(minutes=15) and not row.reminder_sent:
@@ -49,8 +66,7 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
 
 async def wait_for_due(identifier, created, reminded):
     from backend.eval_api import conversation_locks
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
+    created = _aware(created)
     for minutes in ((30,) if reminded else (15, 30)):
         delay = (created + timedelta(minutes=minutes) - datetime.now(timezone.utc)).total_seconds()
         await asyncio.sleep(max(0, delay))
@@ -76,10 +92,10 @@ def resume():
     global active
     active = True
     with Session() as session:
-        rows = [(r.id, r.created_at, r.reminder_sent) for r in session.scalars(select(Conversation).where(
-            Conversation.state == "AWAITING_CUSTOMER", Conversation.suppressed.is_(False)))]
-    for identifier, created, reminded in rows:
-        schedule(identifier, created, reminded)
+        rows = [(r.id, idle_since(r), r.reminder_sent) for r in session.scalars(select(Conversation).where(
+            Conversation.state.in_(WAIT_STATES), Conversation.suppressed.is_(False)))]
+    for identifier, since, reminded in rows:
+        schedule(identifier, since, reminded)
 
 
 async def stop():

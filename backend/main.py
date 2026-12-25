@@ -65,9 +65,46 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                existing = {k.lower() for k, _ in headers}
+                def add(name, value):
+                    key = name.encode("latin-1")
+                    if key.lower() not in existing:
+                        headers.append((key, value.encode("latin-1")))
+                add("X-Content-Type-Options", "nosniff")
+                add("X-Frame-Options", "DENY")
+                add("Referrer-Policy", "no-referrer")
+                add("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
+                if path.startswith("/ui"):
+                    add("Cache-Control", "no-cache")
+                    add("Content-Security-Policy",
+                        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+                elif path.startswith("/api/ops"):
+                    add("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.exception_handler(httpx.HTTPError)

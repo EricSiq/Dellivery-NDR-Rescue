@@ -1,6 +1,7 @@
 /* Dellivery NDR Rescue Console — zero-dependency, XSS-safe (textContent only) UI. */
 let authorization = "";
 let loadedRows = [];
+let lastPageCount = 0;
 let selectedConversationId = "";
 let conversationId = "";
 let seenOperatorReplies = 0;
@@ -99,21 +100,29 @@ async function post(path, body) {
   return response.json();
 }
 
-async function refreshWorkspace() {
+async function refreshWorkspace(append = false) {
   const filter = document.getElementById("queue-state").value;
+  const offset = append ? loadedRows.length : 0;
+  const params = new URLSearchParams();
+  if (filter) params.set("state", filter);
+  if (offset) params.set("offset", String(offset));
+  const query = params.toString() ? "?" + params.toString() : "";
   const [rows, poller, metricsData, outboxRows] = await Promise.all([
-    load("/api/ops/conversations" + (filter ? "?state=" + encodeURIComponent(filter) : "")),
+    load("/api/ops/conversations" + query),
     load("/api/ops/poller"),
     load("/api/ops/metrics"),
     load("/api/ops/outbox"),
   ]);
-  loadedRows = rows;
+  lastPageCount = rows.length;
+  loadedRows = append ? [...loadedRows, ...rows.filter(r => !loadedRows.some(e => e.id === r.id))] : rows;
   document.getElementById("poller").checked = poller.enabled;
+  document.getElementById("load-more").hidden = lastPageCount < 200;
   renderMetrics(metricsData);
+  populateQueueFilters();
   renderQueue();
   renderAwbSuggestions();
   renderOutbox(outboxRows);
-  return rows;
+  return loadedRows;
 }
 
 async function refreshAndReselect(id, reopenExplain = false) {
@@ -126,6 +135,15 @@ async function refreshAndReselect(id, reopenExplain = false) {
         .find(b => b.textContent === "Explain decision");
       if (btn) btn.click();
     }
+  } else if (selectedConversationId === id) {
+    selectedConversationId = "";
+    const detail = document.getElementById("detail");
+    const box = el("div", "empty-state");
+    box.append(
+      el("p", "empty-title", "Conversation moved out of filter"),
+      el("p", "empty-copy", "Its state changed and no longer matches the active Queue state filter. Choose All states to keep viewing it.")
+    );
+    detail.replaceChildren(box);
   }
 }
 
@@ -145,8 +163,10 @@ function renderMetrics(data) {
     ["Resolved", fmtNumber(data.resolved), "Workflow closed"],
     ["Scheduled", fmtNumber(data.scheduled), "Reattempt verified"],
     ["Observed delivered", fmtNumber(data.observed_delivered_rescues), "TMS DELIVERED"],
+    ["RTO confirmed", fmtNumber(data.observed_rto_confirmed), "TMS RTO_CONFIRMED"],
     ["Delivery rate", rate, `${data.scheduled_with_terminal_outcome ?? 0} terminal outcomes`],
     ["Median 1st contact", data.median_first_contact_minutes === null ? "—" : fmtNumber(data.median_first_contact_minutes, 1) + "m", contactHint],
+    ["Median resolve time", data.median_resolution_minutes === null ? "—" : fmtNumber(data.median_resolution_minutes, 1) + "m", "Minutes to RESOLVED"],
     ["Opted out", fmtNumber(data.opted_out), "STOP suppressed"],
     ["Est. model cost", costVal, "INR estimated"],
   ];
@@ -334,7 +354,7 @@ function renderInspector(row) {
   auditRow.append(explainBtn, reveal, memoryBtn, forgetBtn);
 
   const explanationWrap = el("div", "explain-wrap");
-  const transcript = el("pre", "code-well");
+  const transcript = el("div", "transcript-stream");
   const memoryWell = el("pre", "code-well");
 
   explainBtn.onclick = async () => {
@@ -351,14 +371,22 @@ function renderInspector(row) {
   };
 
   reveal.onclick = async () => {
-    if (transcript.textContent) {
-      transcript.textContent = "";
+    if (transcript.childNodes.length) {
+      transcript.replaceChildren();
       reveal.textContent = "Reveal transcript";
       return;
     }
     try {
       const result = await load("/api/ops/conversations/" + row.id + "/transcript");
-      transcript.textContent = result.messages.map(m => m.role + ": " + m.text).join("\n") || "(no messages)";
+      if (!result.messages.length) {
+        transcript.replaceChildren(el("span", "muted-note", "(no messages)"));
+      } else {
+        transcript.replaceChildren(...result.messages.map(m => {
+          const p = el("p", "tx-bubble tx-" + (m.role || "agent"));
+          p.append(el("span", "tx-role", m.role || "agent"), document.createTextNode(m.text));
+          return p;
+        }));
+      }
       reveal.textContent = "Hide transcript";
     } catch (error) { setStatus(error.message, "error"); }
   };
@@ -409,7 +437,7 @@ function renderInspector(row) {
       const response = await timedFetch("/api/ops/conversations/" + row.id + "/takeover", {
         method: "POST", headers: { Authorization: authorization },
       });
-      if (!response.ok) throw new Error("Takeover failed: " + response.status);
+      if (!response.ok) throw new Error(await formatHttpError(response));
       await refreshAndReselect(row.id, wasExplained);
       setStatus("Takeover active", "info");
     } catch (error) { setStatus(error.message, "error"); }
@@ -478,13 +506,41 @@ function renderInspector(row) {
   detail.append(eventsDetails);
 }
 
+function populateQueueFilters() {
+  const brandSel = document.getElementById("queue-brand");
+  const reasonSel = document.getElementById("queue-reason");
+  const prevBrand = brandSel.value;
+  const prevReason = reasonSel.value;
+  const brands = [...new Set(loadedRows.map(r => r.brand).filter(Boolean))].sort();
+  const reasons = [...new Set(loadedRows.map(r => r.reason_code).filter(Boolean))].sort();
+  const allBrandsOpt = el("option", "", "All brands");
+  allBrandsOpt.value = "";
+  brandSel.replaceChildren(allBrandsOpt, ...brands.map(b => {
+    const o = el("option", "", b); o.value = b; return o;
+  }));
+  brandSel.value = brands.includes(prevBrand) ? prevBrand : "";
+  const allReasonsOpt = el("option", "", "All reasons");
+  allReasonsOpt.value = "";
+  reasonSel.replaceChildren(allReasonsOpt, ...reasons.map(r => {
+    const o = el("option", "", r); o.value = r; return o;
+  }));
+  reasonSel.value = reasons.includes(prevReason) ? prevReason : "";
+}
+
 /* --- Queue Rendering & Client Search --- */
 function renderQueue() {
   const queue = document.getElementById("queue");
   const query = document.getElementById("queue-search").value.trim().toLowerCase();
-  const visible = query
-    ? loadedRows.filter(row => (row.awb + " " + (row.brand || "") + " " + row.state).toLowerCase().includes(query))
-    : loadedRows;
+  const brandFilter = document.getElementById("queue-brand").value;
+  const reasonFilter = document.getElementById("queue-reason").value;
+  const claimOnly = document.getElementById("queue-claim-only").checked;
+  const visible = loadedRows.filter(row => {
+    if (brandFilter && row.brand !== brandFilter) return false;
+    if (reasonFilter && row.reason_code !== reasonFilter) return false;
+    if (claimOnly && !row.suspected_fake_attempt) return false;
+    if (query && !(row.awb + " " + (row.brand || "") + " " + (row.reason_code || "") + " " + row.state).toLowerCase().includes(query)) return false;
+    return true;
+  });
 
   document.getElementById("queue-count").textContent = String(visible.length);
   queue.replaceChildren();
@@ -534,6 +590,15 @@ function renderAwbSuggestions() {
 
 /* --- Login / Load Queue --- */
 document.getElementById("queue-search").addEventListener("input", renderQueue);
+document.getElementById("queue-brand").addEventListener("change", renderQueue);
+document.getElementById("queue-reason").addEventListener("change", renderQueue);
+document.getElementById("queue-claim-only").addEventListener("change", renderQueue);
+document.getElementById("load-more").onclick = async () => {
+  try {
+    const rows = await refreshWorkspace(true);
+    setStatus(rows.length + " conversations loaded", "ok");
+  } catch (error) { setStatus(error.message, "error"); }
+};
 document.getElementById("queue-state").addEventListener("change", async () => {
   if (!authorization) return;
   try {
@@ -624,6 +689,9 @@ document.getElementById("reminders").onclick = async () => {
 };
 
 document.getElementById("refresh-outcomes").onclick = async () => {
+  const btn = document.getElementById("refresh-outcomes");
+  if (btn.disabled) return;
+  btn.disabled = true;
   try {
     let result = await post("/api/ops/refresh-outcomes", {});
     while (result.state === "running") {
@@ -635,9 +703,13 @@ document.getElementById("refresh-outcomes").onclick = async () => {
       result.state === "complete" ? "ok" : "warn");
     if (result.state === "complete") renderMetrics(await load("/api/ops/metrics"));
   } catch (error) { setStatus(error.message, "error"); }
+  finally { btn.disabled = false; }
 };
 
 document.getElementById("sync").onclick = async () => {
+  const btn = document.getElementById("sync");
+  if (btn.disabled) return;
+  btn.disabled = true;
   try {
     let result = await post("/api/ops/sync", {});
     while (result.state === "running") {
@@ -649,6 +721,7 @@ document.getElementById("sync").onclick = async () => {
     setStatus("Sync " + result.state + ". Processed " + result.processed + ".",
       result.state === "complete" ? "ok" : "warn");
   } catch (error) { setStatus(error.message, "error"); }
+  finally { btn.disabled = false; }
 };
 
 /* --- Brand Policies --- */
@@ -679,18 +752,40 @@ document.getElementById("load-brands").onclick = async () => {
         checks.push([action, check]);
         actionsWrap.append(label);
       }
-      form.append(actionsWrap);
+      form.append(el("span", "brand-sub-label", "Allowed actions"), actionsWrap);
+      const langsWrap = el("div", "brand-actions");
+      const langChecks = [];
+      const currentLangs = Array.isArray(policy.allowed_languages) ? policy.allowed_languages : ["en", "hinglish", "hi", "ta"];
+      for (const [code, labelText] of [["en", "EN"], ["hinglish", "Hinglish"], ["hi", "HI (हिंदी)"], ["ta", "TA (தமிழ்)"]]) {
+        const label = el("label", "brand-check");
+        const check = el("input");
+        check.type = "checkbox";
+        check.checked = currentLangs.includes(code);
+        label.append(check, document.createTextNode(labelText));
+        langChecks.push([code, check]);
+        langsWrap.append(label);
+      }
+      form.append(el("span", "brand-sub-label", "Allowed languages"), langsWrap);
       const save = el("button", "btn btn-primary btn-sm", "Save");
       save.type = "submit";
       form.append(save);
       form.onsubmit = async event => {
         event.preventDefault();
+        const selectedLangs = langChecks.filter(([, c]) => c.checked).map(([l]) => l);
+        if (!selectedLangs.length) {
+          setStatus("Select at least one allowed language for " + policy.brand + ".", "warn");
+          return;
+        }
         try {
           requireAuth();
           const response = await timedFetch("/api/ops/brands/" + encodeURIComponent(policy.brand), {
             method: "PUT",
             headers: { Authorization: authorization, "Content-Type": "application/json" },
-            body: JSON.stringify({ tone: tone.value, allowed_actions: checks.filter(([, c]) => c.checked).map(([a]) => a) }),
+            body: JSON.stringify({
+              tone: tone.value,
+              allowed_actions: checks.filter(([, c]) => c.checked).map(([a]) => a),
+              allowed_languages: selectedLangs,
+            }),
           });
           if (!response.ok) throw new Error(await formatHttpError(response));
           setStatus("Brand policy saved", "ok");

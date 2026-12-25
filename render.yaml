@@ -23,7 +23,8 @@ services:
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       - key: ENCRYPTION_KEY
-        generateValue: true
+        # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+        sync: false
       - key: OPS_USERNAME
         value: demo
       - key: OPS_PASSWORD

@@ -66,6 +66,6 @@ Dellivery ships for ~2,000 D2C brands (pilot cohort: Wakefit, Plum, boAt, Sugar 
 | :--- | :--- | :--- |
 | **TMS drops HTTP response after executing a write** | Naive retry double-books courier (courier penalty) | Deterministic `Idempotency-Key` + **Read-Before-Retry** (`GET` shipment state before retrying any 5xx/timeout write). |
 | **Invalid or unserviceable pincode written to TMS** | Address rejected or delivery fails again | Require six digits and both TMS flags. For omitted city, use shipment `address.city` and confirm it before write-back. |
-| **LLM promises discount/refund or leaks PII** | Brand bills Dellivery (historical incident); Legal breach | Pre-LLM deterministic PII vault (`<PHONE_1>`, `<ADDR_1>`) + post-LLM promise-guardrail blocking discount/refund phrasing. |
+| **LLM promises discount/refund or leaks PII** | Brand bills Dellivery (historical incident); Legal breach | Pre-LLM deterministic PII vault (`PRIVATE{n}TOKEN` placeholders) + post-LLM promise-guardrail blocking discount/refund phrasing. |
 | **Sunday or >3-day slot booked by mistake** | Invalid courier dispatch; wrong reschedule | Deterministic date validator enforcing `today <= date <= today + 3 days` and auto-skipping Sundays before confirmation. |
-| **Background polling exhausts 30 RPM TMS quota** | Live customer write-backs & eval hooks stall | Dual-lane token bucket capped at 25 RPM where live writes (`HIGH`) strictly preempt background polling (`LOW`). |
+| **Background polling exhausts 30 RPM TMS quota** | Live customer write-backs & eval hooks stall | Rolling 60-second window capped at 25 RPM with 5 slots reserved for interactive customer requests and write reconciliation. |

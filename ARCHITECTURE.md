@@ -1,5 +1,41 @@
 # Implemented architecture
 
+## System diagram
+
+```mermaid
+flowchart LR
+    TMS["Mock / Sandbox TMS API (30 RPM, paginated, 5xx)"]
+    UI["Ops Console & Chat Simulator (/ui/, static HTML/CSS/JS)"]
+    EVAL["Automated Grader (/api/eval/conversations*)"]
+    API["FastAPI App (backend/main.py, SecurityHeadersMiddleware)"]
+    ORCH["Orchestrator (eval_api.py, ops.py, explain.py, policy.py)"]
+    AGENT["Agent & Safety (agent.py: PRIVATE{n}TOKEN, templates, rules.py)"]
+    LLM["LLM Adapter (llm.py: Gemini -> Groq -> Local Rules)"]
+    BG["Background Workers (recovery.py, reminders.py, sync_ndrs)"]
+    DB[("SQLAlchemy DB (PostgreSQL / SQLite)")]
+
+    EVAL --> API
+    UI --> API
+    API --> ORCH
+    ORCH --> AGENT
+    AGENT --> LLM
+    ORCH --> DB
+    ORCH --> TMS
+    BG --> DB
+    BG --> TMS
+```
+
+## Data model
+
+| Table | Primary Key | Purpose | Encrypted / Masked Fields |
+| --- | --- | --- | --- |
+| `conversations` | `id` | Workflow state, tenant/AWB/NDR link, `brand`, `reason_code`, `suppressed`, `suspected_fake_attempt`, `reminder_sent`, `ndr_at`, audit events | `credential` (Fernet), `pending` payloads/drafts (Fernet), event `transcript_sealed` (Fernet), default `events` masked |
+| `tms_outbox` | `key` (SHA-256) | Idempotent TMS write intent, attempt count, reconciliation status (`PENDING`, `IN_FLIGHT`, `SUCCEEDED`, `SUCCEEDED_RECONCILED`, `NEEDS_REVIEW`, `DEAD_LETTER`, `CANCELLED`), `next_attempt_at` | `payload` (Fernet-encrypted JSON) |
+| `conversation_memory` | `id` | Privacy-minimized workflow snapshot ledger with 7-day default TTL and tenant-scoped delete | Allow-listed vocab fields & address-field presence flags only (no raw text/values) |
+| `brand_configs` | `(tenant_id, brand)` | Per-brand `tone`, `allowed_actions`, and `allowed_languages` guardrails | Non-PII configuration |
+| `shipment_observations` | `(tenant_id, awb)` | Cached TMS delivery status (`DELIVERED`, `RTO_CONFIRMED`, etc.) for honest outcome metrics | Non-PII status string + timestamp |
+| `sync_checkpoints` | `tenant_id` | Paginated NDR sync cursor (`next_page`, `processed`, `state`) for crash/restart recovery | Non-PII cursor metadata |
+
 ## Request path
 
 The FastAPI application in `backend/main.py` serves the static console and the API. The anonymous eval routes are mounted only behind the `ENABLE_EVAL_HOOKS` check. Ops routes require HTTP Basic authentication and are scoped to the configured demo TMS key. The public eval response contains the documented message fields.

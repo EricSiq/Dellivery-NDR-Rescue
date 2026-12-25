@@ -68,6 +68,7 @@ class BrandConfig(Base):
     brand = Column(String, primary_key=True)
     tone = Column(String, default="neutral", nullable=False)
     allowed_actions = Column(JSON, default=list, nullable=False)
+    allowed_languages = Column(JSON, default=lambda: ["en", "hinglish", "hi", "ta"], nullable=False)
 
 
 class ShipmentObservation(Base):
@@ -96,6 +97,7 @@ def initialize():
             ("conversations", "ndr_at", "TIMESTAMP WITH TIME ZONE NULL"),
             ("tms_outbox", "attempts", "INTEGER NOT NULL DEFAULT 0"),
             ("tms_outbox", "next_attempt_at", "TIMESTAMP WITH TIME ZONE NULL"),
+            ("brand_configs", "allowed_languages", "JSON NOT NULL DEFAULT '[\"en\",\"hinglish\",\"hi\",\"ta\"]'"),
         ):
             if column not in {entry["name"] for entry in inspector.get_columns(table)}:
                 connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
