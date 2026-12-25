@@ -1,5 +1,7 @@
 # Implemented architecture
 
+The [production readiness assessment](docs/ProductionReadiness.md) and [implementation prompt](docs/ProductionImplementationPrompt.md) describe planned multi-worker coordination, messaging, identity and retention. These capabilities remain gated.
+
 ## System diagram
 
 ```mermaid

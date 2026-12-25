@@ -1,5 +1,7 @@
 # Conversation memory plan
 
+The [production readiness assessment](ProductionReadiness.md) tracks retention and deletion gaps beyond the ledger's current TTL. The [implementation prompt](ProductionImplementationPrompt.md) defines the production gates.
+
 ## Decision and purpose
 
 Use a small, conversation-scoped ledger of structured workflow facts to help interpret follow-up messages and to explain how a proposal was formed. Keep authoritative shipment reads, encrypted drafts, policy checks, customer confirmation and TMS reconciliation in their existing roles. Memory can reduce some grounding errors. It cannot guarantee that a model will not invent facts.

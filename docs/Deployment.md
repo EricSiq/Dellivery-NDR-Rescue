@@ -1,5 +1,7 @@
 # Deployment
 
+The current deployment is a single-worker demo. Follow the [production implementation gates](ProductionImplementationPrompt.md) and [readiness assessment](ProductionReadiness.md) before enabling real messaging or multiple workers.
+
 ## Current deployment
 
 The [public Render console](https://dellivery-ndr-rescue-6lww.onrender.com/) serves the static UI and FastAPI in one process. The readiness endpoint is `/health/ready`. Hosted mode uses PostgreSQL and a disposable TMS tenant. See [handover](../handover.md) for live validation results and limitations.

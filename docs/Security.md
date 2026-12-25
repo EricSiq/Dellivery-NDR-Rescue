@@ -1,5 +1,7 @@
 # Security, privacy and data integrity
 
+The [production readiness assessment](ProductionReadiness.md) records the initial threat model and owner decisions. The [implementation prompt](ProductionImplementationPrompt.md) defines identity, retention and independent review gates.
+
 Implementation status is recorded in [ARCHITECTURE.md](../ARCHITECTURE.md). The demo uses local tokenization, encrypted credentials and pending payloads, tenant-scoped Ops access, and deterministic action validation. Production data use still requires a privacy review, retention controls and shared coordination.
 
 The [conversation memory design](conversation-memory.md) describes the ledger's strict field allowlist, seven-day default retention, tenant-scoping and deletion boundaries. Ledger metadata remains linkable to a person and requires access controls.

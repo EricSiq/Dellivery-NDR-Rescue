@@ -2,9 +2,9 @@
 
 ## Implementation checkpoint
 
-The core API, local simulator, Ops console, reconciliation, local evaluation and container configuration are implemented. See [handover](handover.md) for current test results and remaining gates. Public hosting, live model quality and browser voice verification remain open. The schedule below is the original execution plan.
+The core API, local simulator, Ops console, reconciliation, local evaluation and container configuration are implemented. See [handover](handover.md) for current test results and remaining gates. Public hosting and synthetic live-model checks have been verified. Real microphone capture remains unverified. The [production implementation prompt](docs/ProductionImplementationPrompt.md) defines the next gated build. The schedule below is the original execution plan.
 
-| Phase | Current gate |
+| Phase | Historical gate |
 | --- | --- |
 | Foundation | Sandbox contracts probed, on-demand sync and quota controls tested. Docker and PostgreSQL CI pass. Render Blueprint prepared. Public cold-start and grader deadline remain unverified. |
 | Agent and safety | Local multilingual rules, encrypted multi-turn drafts, pincode checks, confirmation and STOP tests pass. Live model quality and provider quotas remain unverified. |

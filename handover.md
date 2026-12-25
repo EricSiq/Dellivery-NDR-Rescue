@@ -159,3 +159,9 @@ The [workflow validation](docs/CustomerWorkflowValidation.md) records the policy
 ## Production readiness planning
 
 Phase 0 baseline and threat model are documented in [ProductionReadiness.md](docs/ProductionReadiness.md). The [implementation prompt](docs/ProductionImplementationPrompt.md) contains phase gates and test requirements. Baseline tests passed 187 with one skipped; production integrations and approvals remain open.
+
+## Documentation consistency check
+
+Core architecture, data flow, security, deployment, testing, memory and decision
+documents now link to the production readiness assessment and phased prompt.
+The original five-day plan remains historical. Production gates remain open.

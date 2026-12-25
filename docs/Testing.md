@@ -1,5 +1,7 @@
 # Testing and evaluation plan
 
+Production acceptance gates for tenant isolation, distributed claims, messaging and retention are defined in the [implementation prompt](ProductionImplementationPrompt.md). They remain open as recorded in [Production readiness](ProductionReadiness.md).
+
 ## Current evidence
 
 The repository has automated pytest checks, a local 300-case replay, an optional headless Edge console smoke and an opt-in live sandbox suite. See [handover](../handover.md) for the latest results and limitations. Live microphone, model and hosted deployment verification remain open.

@@ -1,5 +1,7 @@
 # Data flow and layer contracts
 
+The [production implementation prompt](ProductionImplementationPrompt.md) defines planned authenticated messaging ingress, outbound queues and shared coordination. The flow below describes the current demo and intended boundaries.
+
 This flow combines the implemented demo with intended production boundaries. [Implemented architecture](../ARCHITECTURE.md) records the single-process limits. [References](References.md) records live sandbox observations and remaining idempotency questions. See also [Security](Security.md).
 
 ## Overview

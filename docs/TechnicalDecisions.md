@@ -1,5 +1,7 @@
 # Technical decisions before implementation
 
+The historical hackathon decisions below remain useful context. Production decisions and owner approvals are tracked in [Production readiness](ProductionReadiness.md) and the [implementation prompt](ProductionImplementationPrompt.md).
+
 Status: recommendations for the hackathon, not established implementation facts. The [discovery note](discovery.md), [architecture](system_architecture.md), and [references](References.md) supply context. Validate sandbox capabilities before committing to any TMS-specific behavior. Record decision owner, date, evidence, alternatives, and consequences as choices are made.
 
 ## Priority and scope
