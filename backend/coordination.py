@@ -194,6 +194,52 @@ def complete_outbox_fenced(
         return (result.rowcount or 0) == 1
 
 
+def complete_outbox_and_update_conversation(
+    sessions,
+    key: str,
+    worker_id: str,
+    fencing_token: int,
+    new_status: str,
+    conversation_id: str,
+    conv_updater,
+    next_attempt_at: datetime | None = None,
+    last_error_class: str | None = None,
+) -> bool:
+    """Atomically finalize outbox status AND update conversation in one DB transaction.
+
+    Rolls back cleanly if the caller lost its fencing token so conversation state
+    can never diverge from outbox status across crashes or competing workers.
+    """
+    with sessions.begin() as session:
+        conv = session.get(Conversation, conversation_id)
+        if conv is not None:
+            lock_shipment_xact(session, conv.tenant_id, conv.awb)
+            session.refresh(conv)
+        result = session.execute(
+            update(Outbox)
+            .where(
+                Outbox.key == key,
+                Outbox.lease_owner == worker_id,
+                Outbox.fencing_token == fencing_token,
+            )
+            .values(
+                status=new_status,
+                lease_owner=None,
+                lease_expires_at=None,
+                next_attempt_at=next_attempt_at,
+                last_error_class=last_error_class,
+            ),
+            execution_options={"synchronize_session": False},
+        )
+        if (result.rowcount or 0) != 1:
+            session.rollback()
+            return False
+        if conv is not None and conv_updater is not None:
+            conv_updater(conv)
+            conv.version = int(conv.version or 0) + 1
+        return True
+
+
 def claim_sync_checkpoint(
     sessions, tenant_id: str, worker_id: str, lease_seconds: int = 120, now: datetime | None = None
 ) -> int | None:

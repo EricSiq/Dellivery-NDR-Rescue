@@ -21,7 +21,7 @@ from backend.policy import action_allowed, effective_language, get_policy, openi
 from backend.clock import source_timestamp, today_ist
 from backend.locks import LockPool
 from backend import memory
-from backend.coordination import DatabaseRateLimiter, transition_conversation_cas
+from backend.coordination import DatabaseRateLimiter, lock_shipment_xact, transition_conversation_cas
 from backend.explain import POLICY_VERSION
 
 router = APIRouter(prefix="/api/eval")
@@ -51,6 +51,7 @@ class StartRequest(BaseModel):
 
 class MessageRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+    expected_version: int | None = Field(default=None, ge=0)
 
 
 from backend.crypto import cipher, seal, unseal
@@ -101,10 +102,12 @@ class WriteSuppressed(Exception):
 
 def complete_write(session, conversation, item):
     # Persist the outcome and state together, including after reconciliation.
-    session.refresh(conversation, attribute_names=["suppressed", "state"])
+    lock_shipment_xact(session, conversation.tenant_id, conversation.awb)
+    session.refresh(conversation, attribute_names=["suppressed", "state", "version"])
     if item.action != "opt_out" and not conversation.suppressed and conversation.state != "HUMAN_TAKEOVER":
         conversation.state = "RESOLVED"
         conversation.pending = None
+        conversation.version = int(conversation.version or 0) + 1
     session.commit()
     if conversation.state == "RESOLVED":
         from backend import reminders
@@ -135,15 +138,19 @@ async def execute_outbox(session, client, conversation, operation, action, paylo
     try:
         if item.attempts or action == "reattempt":
             shipment = await client.shipment(conversation.awb)
-            if effect_landed(shipment, action, payload):
+            if effect_landed(shipment, action, payload, key=operation, pre_timeline_count=item.pre_timeline_count):
                 item.status = "SUCCEEDED_RECONCILED"
                 item.next_attempt_at = None
                 complete_write(session, conversation, item)
                 return item.status
             if action == "reattempt" and (shipment.get("status") == "REATTEMPT_SCHEDULED" or shipment.get("next_attempt")):
                 raise WriteDiscrepancy(action, payload, shipment)
+            if item.pre_timeline_count is None and isinstance(shipment.get("timeline"), list):
+                item.pre_timeline_count = len(shipment["timeline"])
+                session.commit()
         result = await reconcile_write(client, conversation.awb, action, payload, operation,
-                                       record_attempt, item.attempts)
+                                       record_attempt, item.attempts,
+                                       pre_timeline_count=item.pre_timeline_count)
     except RuntimeError:
         item.status = "DEAD_LETTER"
         session.commit()
@@ -249,6 +256,7 @@ async def start(request: StartRequest):
     identifier = str(uuid.uuid4())
     tenant = tenant_id(request.tms_api_key)
     with Session.begin() as session:
+        lock_shipment_xact(session, tenant_id(request.tms_api_key), request.awb)
         prior = session.scalars(select(Conversation.id).where(Conversation.tenant_id == tenant,
                     Conversation.awb == request.awb, Conversation.suppressed.is_(True))).first()
         suppressed = bool(prior or shipment.get("opted_out"))
@@ -311,10 +319,16 @@ async def stop_conversation(identifier, text):
             language = script_language(text)
         scope = (row.tenant_id, row.awb)
         operation = operation_key(row.tenant_id, row.awb, row.ndr_id, "opt_out", {})
+        lock_shipment_xact(session, row.tenant_id, row.awb)
         peers = select(Conversation.id).where(Conversation.tenant_id == row.tenant_id, Conversation.awb == row.awb)
         peer_ids = list(session.scalars(peers))
-        session.execute(update(Conversation).where(Conversation.id.in_(peers)).values(
-            suppressed=True, state="OPTED_OUT", pending=None))
+        session.execute(
+            update(Conversation)
+            .where(Conversation.id.in_(peers))
+            .values(suppressed=True, state="OPTED_OUT", pending=None, version=Conversation.version + 1),
+            execution_options={"synchronize_session": False},
+        )
+        session.refresh(row)
         session.execute(update(Outbox).where(Outbox.conversation_id.in_(peers),
             Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
         event = {"type": "opt_out_requested", "state": "OPTED_OUT", "language": language,
@@ -355,8 +369,9 @@ async def stop_conversation(identifier, text):
     return {"messages": [{"text": REPLIES.get(language, REPLIES["en"])["stop"]}]}
 
 
-async def process_message(identifier: str, request: MessageRequest):
-    enabled()
+async def process_message(identifier: str, request: MessageRequest, *, internal: bool = False):
+    if not internal:
+        enabled()
     with Session() as session:
         conversation = session.get(Conversation, identifier)
         if not conversation:
@@ -379,6 +394,8 @@ async def process_message(identifier: str, request: MessageRequest):
                 return {"messages": []}
             elif conversation.suppressed or conversation.state in {"RESOLVED", "CLOSED_POLITELY"}:
                 return {"messages": []}
+            elif request.expected_version is not None and int(conversation.version or 0) != request.expected_version:
+                raise HTTPException(409, "Conversation state changed concurrently")
             elif is_confirmation(request.text) and (conversation.pending or {}).get("action"):
                 action = conversation.pending["action"]
                 payload = unseal(conversation.pending["payload"])
@@ -452,6 +469,7 @@ async def process_message(identifier: str, request: MessageRequest):
                 if (conversation.pending or {}).get("action"):
                     conversation.pending = None
                     conversation.state = "COLLECTING_DETAILS"
+                    conversation.version = int(conversation.version or 0) + 1
                     session.commit()
                 shipment = await client.shipment(conversation.awb)
                 session.refresh(conversation)
@@ -526,6 +544,7 @@ async def process_message(identifier: str, request: MessageRequest):
                             "usage": result.usage,
                             "language": language, "at": datetime.now(timezone.utc).isoformat()}]
                         memory.record(session, conversation, "turn", language)
+                        conversation.version = int(conversation.version or 0) + 1
                         session.commit()
                         from backend import reminders
                         reminders.cancel(identifier)
@@ -645,6 +664,7 @@ async def process_message(identifier: str, request: MessageRequest):
                 memory_details = payload
             memory.record(session, conversation, "confirmation" if outcome is not None else "turn",
                           language, memory_action, memory_details, outcome)
+            conversation.version = int(conversation.version or 0) + 1
             session.commit()
             from backend import reminders
             reminders.cancel(identifier)

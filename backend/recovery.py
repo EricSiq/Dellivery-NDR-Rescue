@@ -118,7 +118,7 @@ class LeaseLostError(Exception):
 
 async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, client_factory=None):
     """Recover an already-claimed outbox item without holding a DB transaction across HTTP calls."""
-    from backend.coordination import complete_outbox_fenced, increment_outbox_attempt_fenced
+    from backend.coordination import complete_outbox_and_update_conversation, complete_outbox_fenced, increment_outbox_attempt_fenced
     from backend.eval_api import WriteSuppressed, cipher, get_limiter, unseal
 
     sessions = sessions or Session
@@ -128,6 +128,7 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
             return None
         action = item.action
         attempts_used = int(item.attempts or 0)
+        pre_timeline_count = item.pre_timeline_count
         conversation_id = item.conversation_id
         raw_payload = item.payload
         conversation = session.get(Conversation, conversation_id)
@@ -154,7 +155,7 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
     )
     try:
         shipment = await client.shipment(awb)
-        if effect_landed(shipment, action, payload):
+        if effect_landed(shipment, action, payload, key=key, pre_timeline_count=pre_timeline_count):
             new_status = "SUCCEEDED_RECONCILED"
         else:
             with sessions() as session:
@@ -181,6 +182,13 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
                                             last_error_class=err)
                 return "failed" if ok else "stale_lease"
 
+            if pre_timeline_count is None and isinstance(shipment.get("timeline"), list):
+                pre_timeline_count = len(shipment["timeline"])
+                with sessions.begin() as session:
+                    outbox_row = session.get(Outbox, key)
+                    if outbox_row and outbox_row.lease_owner == worker_id and outbox_row.fencing_token == fencing_token:
+                        outbox_row.pre_timeline_count = pre_timeline_count
+
             def record_attempt():
                 if action != "opt_out":
                     with sessions() as check_session:
@@ -190,39 +198,46 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
                 if not increment_outbox_attempt_fenced(sessions, key, worker_id, fencing_token):
                     raise LeaseLostError()
 
-            new_status = await reconcile_write(client, awb, action, payload, key, record_attempt, attempts_used)
+            new_status = await reconcile_write(
+                client, awb, action, payload, key, record_attempt, attempts_used,
+                pre_timeline_count=pre_timeline_count,
+            )
 
-        # Commit status under fencing token FIRST so a stale worker never writes conversation state.
-        if not complete_outbox_fenced(sessions, key, worker_id, fencing_token, new_status):
+        # Single atomic DB transaction updates BOTH outbox status and conversation state under fencing token.
+        def _apply_recovered(conv):
+            if action != "opt_out" and not conv.suppressed and conv.state != "HUMAN_TAKEOVER":
+                conv.state = "RESOLVED"
+                conv.pending = None
+                conv.events = [*conv.events, {"type": "recovery", "state": "RESOLVED",
+                    "at": datetime.now(timezone.utc).isoformat()}]
+            elif action != "opt_out":
+                conv.events = [*conv.events, {"type": "recovery_observed", "action": action,
+                    "at": datetime.now(timezone.utc).isoformat()}]
+
+        if not complete_outbox_and_update_conversation(
+            sessions, key, worker_id, fencing_token, new_status,
+            conversation_id=conversation_id, conv_updater=_apply_recovered,
+        ):
             return "stale_lease"
-        with sessions.begin() as session:
-            conv = session.get(Conversation, conversation_id)
-            if conv:
-                if action != "opt_out" and not conv.suppressed and conv.state != "HUMAN_TAKEOVER":
-                    conv.state = "RESOLVED"
-                    conv.pending = None
-                    conv.events = [*conv.events, {"type": "recovery", "state": "RESOLVED",
-                        "at": datetime.now(timezone.utc).isoformat()}]
-                elif action != "opt_out":
-                    conv.events = [*conv.events, {"type": "recovery_observed", "action": action,
-                        "at": datetime.now(timezone.utc).isoformat()}]
         return "recovered"
     except WriteSuppressed:
         ok = complete_outbox_fenced(sessions, key, worker_id, fencing_token, "PENDING",
                                     last_error_class="WriteSuppressed")
         return "failed" if ok else "stale_lease"
     except WriteDiscrepancy as error:
-        if not complete_outbox_fenced(sessions, key, worker_id, fencing_token, "NEEDS_REVIEW",
-                                      last_error_class="WriteDiscrepancy"):
+        def _apply_discrepancy(conv):
+            if not conv.suppressed:
+                conv.state = "HUMAN_TAKEOVER"
+            conv.pending = None
+            conv.events = [*conv.events, {"type": "write_discrepancy", **error.evidence,
+                "at": datetime.now(timezone.utc).isoformat()}]
+
+        if not complete_outbox_and_update_conversation(
+            sessions, key, worker_id, fencing_token, "NEEDS_REVIEW",
+            conversation_id=conversation_id, conv_updater=_apply_discrepancy,
+            last_error_class="WriteDiscrepancy",
+        ):
             return "stale_lease"
-        with sessions.begin() as session:
-            conv = session.get(Conversation, conversation_id)
-            if conv:
-                if not conv.suppressed:
-                    conv.state = "HUMAN_TAKEOVER"
-                conv.pending = None
-                conv.events = [*conv.events, {"type": "write_discrepancy", **error.evidence,
-                    "at": datetime.now(timezone.utc).isoformat()}]
         return "failed"
     except LeaseLostError:
         return "stale_lease"

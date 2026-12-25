@@ -1,9 +1,11 @@
 """Channel abstraction, local fake adapter, signed inbound webhooks, and outbound delivery queue."""
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import time
 from typing import Protocol
@@ -15,11 +17,13 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend.config import get_settings
-from backend.coordination import is_postgres
+from backend.coordination import default_worker_id, is_postgres
 from backend.crypto import seal, unseal
-from backend.store import ChannelIdentity, Conversation, InboundEvent, OutboundMessage, Session
+from backend.store import ChannelBinding, ChannelIdentity, Conversation, InboundEvent, OutboundMessage, Session
 
 router = APIRouter(prefix="/api/webhooks/messaging")
+logger = logging.getLogger(__name__)
+_dispatch_task: asyncio.Task | None = None
 
 IST = ZoneInfo("Asia/Kolkata")
 APPROVED_TEMPLATES = frozenset({
@@ -361,6 +365,11 @@ async def inbound_webhook(channel: str, request: Request):
             raise HTTPException(422, "Invalid receipt event")
 
     conv_id = str(payload["conversation_id"]).strip() if payload.get("conversation_id") else None
+    sender_id = str(payload.get("sender_id") or "").strip() or None
+    msg_text = str(payload["text"]).strip() if isinstance(payload.get("text"), str) else None
+    if event_type == "message" and msg_text is not None and len(msg_text) > 4000:
+        raise HTTPException(422, "Message text too long")
+    sealed_inbound = seal({"text": msg_text, "sender_id": sender_id}) if event_type == "message" and msg_text else None
     payload_hash = hashlib.sha256(raw_body).hexdigest()
     try:
         with Session.begin() as session:
@@ -370,6 +379,14 @@ async def inbound_webhook(channel: str, request: Request):
             if claimed_tenant is not None and str(claimed_tenant) != mapping.tenant_id:
                 raise HTTPException(403, "Tenant identity mismatch")
             tenant_id = mapping.tenant_id
+            if event_type == "message" and sender_id:
+                binding = session.get(ChannelBinding, (channel, external_id, sender_id))
+                if binding is not None:
+                    if not binding.enabled or binding.tenant_id != tenant_id:
+                        raise HTTPException(403, "Channel sender binding denied")
+                    if conv_id is not None and conv_id != binding.conversation_id:
+                        raise HTTPException(403, "Channel sender conversation mismatch")
+                    conv_id = binding.conversation_id
             if conv_id is not None:
                 conv = session.get(Conversation, conv_id)
                 if not conv or conv.tenant_id != tenant_id:
@@ -381,6 +398,7 @@ async def inbound_webhook(channel: str, request: Request):
                 external_id=external_id,
                 conversation_id=conv_id,
                 payload_hash=payload_hash,
+                payload=sealed_inbound,
                 status="persisted",
             ))
     except IntegrityError:
@@ -396,3 +414,133 @@ async def inbound_webhook(channel: str, request: Request):
         return {"status": status, "event_id": event_id}
 
     return {"status": "persisted", "event_id": event_id}
+
+
+async def process_pending_inbound(sessions=None, limit: int = 20) -> dict:
+    """Process persisted encrypted inbound message events idempotently through the agent."""
+    from backend import eval_api
+    from backend.agent import is_stop
+
+    sessions = sessions or Session
+    processed = 0
+    failed = 0
+    skipped = 0
+    with sessions() as session:
+        rows = list(session.scalars(
+            select(InboundEvent)
+            .where(InboundEvent.status == "persisted", InboundEvent.payload.isnot(None))
+            .order_by(InboundEvent.received_at.asc(), InboundEvent.provider_event_id.asc())
+            .limit(max(1, min(limit, 100)))
+        ))
+        items = [(r.provider_event_id, r.tenant_id, r.channel, r.conversation_id, r.payload) for r in rows]
+
+    for event_id, tenant_id, channel, conv_id, sealed_payload in items:
+        if not conv_id:
+            with sessions.begin() as session:
+                row = session.get(InboundEvent, event_id)
+                if row and row.status == "persisted":
+                    row.status = "skipped_unbound"
+                    row.processed_at = datetime.now(timezone.utc)
+            skipped += 1
+            continue
+        try:
+            content = unseal(sealed_payload)
+            text = str(content.get("text") or "").strip()
+            if not text:
+                raise ValueError("Empty inbound message")
+            if is_stop(text):
+                result = await eval_api.stop_conversation(conv_id, text)
+                kind, template = "opt_out_ack", "ndr_opt_out_ack"
+            else:
+                async with eval_api.conversation_locks[conv_id]:
+                    result = await eval_api.process_message(
+                        conv_id, eval_api.MessageRequest(text=text), internal=True
+                    )
+                kind, template = "reply", "ndr_confirmation"
+            for idx, message in enumerate(result.get("messages") or []):
+                body = str(message.get("text") or "").strip()
+                if not body:
+                    continue
+                try:
+                    enqueue_outbound(
+                        sessions,
+                        tenant_id=tenant_id,
+                        conversation_id=conv_id,
+                        channel=channel,
+                        kind=kind,
+                        template_name=template,
+                        body=body,
+                        idempotency_key=f"reply:{event_id}:{idx}",
+                    )
+                except PermissionError:
+                    pass
+            with sessions.begin() as session:
+                row = session.get(InboundEvent, event_id)
+                if row and row.status == "persisted":
+                    row.status = "processed"
+                    row.processed_at = datetime.now(timezone.utc)
+            processed += 1
+        except Exception as error:
+            with sessions.begin() as session:
+                row = session.get(InboundEvent, event_id)
+                if row and row.status == "persisted":
+                    row.status = "failed"
+                    row.error_class = type(error).__name__
+                    row.processed_at = datetime.now(timezone.utc)
+            failed += 1
+    return {"processed": processed, "failed": failed, "skipped": skipped}
+
+
+async def dispatch_outbound_batch(
+    sessions=None,
+    adapter: ChannelAdapter | None = None,
+    worker_id: str | None = None,
+    limit: int = 20,
+    now: datetime | None = None,
+) -> dict:
+    sessions = sessions or Session
+    if not get_settings().outbound_messaging_enabled:
+        return {"disabled": True, "dispatched": 0}
+    adapter = adapter or LocalFakeChannel()
+    worker_id = worker_id or default_worker_id("outbound")
+    now = now or datetime.now(timezone.utc)
+    with sessions() as session:
+        ids = list(session.scalars(
+            select(OutboundMessage.id)
+            .where(
+                OutboundMessage.status == "QUEUED",
+                or_(OutboundMessage.next_attempt_at.is_(None), OutboundMessage.next_attempt_at <= now),
+            )
+            .order_by(OutboundMessage.created_at.asc(), OutboundMessage.id.asc())
+            .limit(max(1, min(limit, 100)))
+        ))
+    counts: dict[str, int] = {}
+    for msg_id in ids:
+        outcome = await dispatch_outbound_one(sessions, msg_id, adapter, worker_id, now=now)
+        counts[outcome] = counts.get(outcome, 0) + 1
+    return {"disabled": False, "dispatched": len(ids), "outcomes": counts}
+
+
+async def _outbound_loop(interval_seconds: int = 15):
+    worker_id = default_worker_id("outbound-loop")
+    while True:
+        try:
+            await process_pending_inbound(Session)
+            await dispatch_outbound_batch(Session, worker_id=worker_id)
+        except Exception as error:
+            logger.warning("Messaging worker iteration failed (%s)", type(error).__name__)
+        await asyncio.sleep(interval_seconds)
+
+
+def start_outbound_worker():
+    global _dispatch_task
+    if get_settings().outbound_messaging_enabled and (_dispatch_task is None or _dispatch_task.done()):
+        _dispatch_task = asyncio.create_task(_outbound_loop())
+
+
+async def stop_outbound_worker():
+    global _dispatch_task
+    if _dispatch_task is not None:
+        _dispatch_task.cancel()
+        await asyncio.gather(_dispatch_task, return_exceptions=True)
+        _dispatch_task = None

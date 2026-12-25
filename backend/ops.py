@@ -387,10 +387,12 @@ outcome_task: asyncio.Task | None = None
 outcome_status = {"state": "idle", "checked": 0, "errors": 0}
 
 
-async def refresh_outcomes():
+async def refresh_outcomes(tenant: str | None = None):
+    from backend.tenants import resolve_tenant_tms_key
     settings = get_settings()
-    tenant = demo_tenant()
-    client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.get_limiter())
+    tenant = tenant or demo_tenant()
+    tms_key = resolve_tenant_tms_key(Session, tenant)
+    client = TMSClient(settings.tms_base_url, tms_key, eval_api.get_limiter())
     client.max_rate_wait = None
     client.background = True
     try:
@@ -486,14 +488,25 @@ def inspector_status(identifier: str, principal: Principal = Depends(require_vie
             for row in session.scalars(query)]}
 
 
-async def sync_ndrs():
+async def sync_ndrs(tenant: str | None = None):
+    from backend.coordination import claim_sync_checkpoint, default_worker_id, release_sync_checkpoint
+    from backend.tenants import resolve_tenant_tms_key
     settings = get_settings()
-    tenant = demo_tenant()
-    client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.get_limiter())
+    tenant = tenant or demo_tenant()
+    tms_key = resolve_tenant_tms_key(Session, tenant)
+    use_lease = (settings.coordinator_mode or "local").strip().lower() == "database"
+    worker_id = default_worker_id("sync")
+    lease_token = None
+    if use_lease:
+        lease_token = claim_sync_checkpoint(Session, tenant, worker_id, lease_seconds=120)
+        if lease_token is None:
+            sync_status["state"] = "running"
+            return "lease_busy"
+    client = TMSClient(settings.tms_base_url, tms_key, eval_api.get_limiter())
     client.max_rate_wait = None
     client.background = True
     try:
-        credential = eval_api.cipher().encrypt(settings.demo_tms_key.encode()).decode()
+        credential = eval_api.cipher().encrypt(tms_key.encode()).decode()
         with Session.begin() as session:
             checkpoint = session.get(SyncCheckpoint, tenant)
             if not checkpoint:
@@ -519,6 +532,9 @@ async def sync_ndrs():
                 raise ValueError("Invalid pagination")
             with Session.begin() as session:
                 checkpoint = session.get(SyncCheckpoint, tenant)
+                if use_lease and (checkpoint is None or checkpoint.lease_owner != worker_id
+                                  or checkpoint.fencing_token != lease_token):
+                    return "stale_lease"
                 awbs = [row["awb"] for row in result["data"]]
                 existing = {tuple(item) for item in session.execute(select(Conversation.awb, Conversation.ndr_id).where(
                     Conversation.tenant_id == tenant, Conversation.awb.in_(awbs)))}
@@ -540,14 +556,21 @@ async def sync_ndrs():
                 checkpoint.state = "running" if next_page else "complete"
                 sync_status["processed"] = checkpoint.processed
             page_number = next_page
+        if use_lease and lease_token is not None:
+            release_sync_checkpoint(Session, tenant, worker_id, lease_token, state="complete")
         sync_status["state"] = "complete"
+        return "complete"
     except Exception as error:
         logger.warning("NDR sync failed (%s)", type(error).__name__)
         sync_status["state"] = "failed"
-        with Session.begin() as session:
-            checkpoint = session.get(SyncCheckpoint, tenant)
-            if checkpoint:
-                checkpoint.state = "failed"
+        if use_lease and lease_token is not None:
+            release_sync_checkpoint(Session, tenant, worker_id, lease_token, state="failed")
+        else:
+            with Session.begin() as session:
+                checkpoint = session.get(SyncCheckpoint, tenant)
+                if checkpoint:
+                    checkpoint.state = "failed"
+        return "failed"
     finally:
         await client.close()
 
@@ -732,6 +755,28 @@ def list_deletions(principal: Principal = Depends(require_admin)):
 def create_deletion(body: DeletionRequestBody, principal: Principal = Depends(require_admin)):
     from backend.retention import execute_deletion_request
     return execute_deletion_request(Session, resolve_tenant(principal), body.conversation_id, principal.actor_id)
+
+
+class TenantCredentialUpdate(BaseModel):
+    tms_api_key: str = Field(min_length=1, max_length=512)
+
+
+@router.get("/tenant/tms-credential/status")
+def tenant_credential_status(principal: Principal = Depends(require_admin)):
+    from backend.tenants import has_tenant_tms_key
+    tenant = resolve_tenant(principal)
+    return {"tenant_id": tenant, "configured": has_tenant_tms_key(Session, tenant)}
+
+
+@router.put("/tenant/tms-credential")
+def update_tenant_credential(body: TenantCredentialUpdate, principal: Principal = Depends(require_admin)):
+    from backend.tenants import set_tenant_tms_key
+    tenant = resolve_tenant(principal)
+    try:
+        set_tenant_tms_key(Session, tenant, body.tms_api_key, principal.actor_id)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from None
+    return {"tenant_id": tenant, "configured": True}
 
 
 @router.post("/crypto/rotate")

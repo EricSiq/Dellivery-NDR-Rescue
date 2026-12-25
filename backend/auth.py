@@ -67,6 +67,10 @@ def validate_auth_configuration(config) -> None:
             raise RuntimeError("ENABLE_EVAL_HOOKS must be false when AUTH_MODE=production")
         if config.demo_local_tms:
             raise RuntimeError("DEMO_LOCAL_TMS must be false when AUTH_MODE=production")
+        if (config.coordinator_mode or "local").strip().lower() != "database":
+            raise RuntimeError("COORDINATOR_MODE=database is required when AUTH_MODE=production")
+        if not config.require_postgres:
+            raise RuntimeError("REQUIRE_POSTGRES=true is required when AUTH_MODE=production")
         try:
             parse_production_principals(config.production_principals_json)
         except ValueError as err:

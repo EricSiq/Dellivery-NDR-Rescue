@@ -1,5 +1,7 @@
 """Data inventory, legal holds, tenant-scoped retention, deletion requests, and key rotation."""
+import asyncio
 from datetime import datetime, timedelta, timezone
+import logging
 import uuid
 
 from sqlalchemy import delete, select
@@ -15,8 +17,12 @@ from backend.store import (
     Outbox,
     OutboundMessage,
     RetentionCheckpoint,
+    Session,
     TmsRateEvent,
 )
+
+logger = logging.getLogger(__name__)
+_retention_task: asyncio.Task | None = None
 
 UNRESOLVED_OUTBOX = frozenset({"PENDING", "IN_FLIGHT", "NEEDS_REVIEW", "DEAD_LETTER"})
 _SENSITIVE_EVENT_KEYS = frozenset({"transcript_sealed", "sealed", "customer", "reply", "text"})
@@ -339,3 +345,36 @@ def rotate_tenant_ciphertexts(sessions, tenant_id: str, limit: int = 100, offset
         "rotated_outbox": rotated_outbox,
         "rotated_outbound": rotated_outbound,
     }
+
+
+def run_retention_all_tenants(sessions=None, *, batch_size: int = 100, dry_run: bool = False) -> dict:
+    sessions = sessions or Session
+    with sessions() as session:
+        tenants = sorted(set(session.scalars(select(Conversation.tenant_id).distinct())))
+    results = {}
+    for tenant in tenants:
+        results[tenant] = run_retention(sessions, tenant, dry_run=dry_run, batch_size=batch_size)
+    return results
+
+
+async def _retention_loop(interval_seconds: int = 3600):
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await asyncio.to_thread(run_retention_all_tenants, Session, batch_size=100, dry_run=False)
+        except Exception as error:
+            logger.warning("Scheduled retention failed (%s)", type(error).__name__)
+
+
+def start_retention_scheduler():
+    global _retention_task
+    if get_settings().retention_enabled and (_retention_task is None or _retention_task.done()):
+        _retention_task = asyncio.create_task(_retention_loop())
+
+
+async def stop_retention_scheduler():
+    global _retention_task
+    if _retention_task is not None:
+        _retention_task.cancel()
+        await asyncio.gather(_retention_task, return_exceptions=True)
+        _retention_task = None

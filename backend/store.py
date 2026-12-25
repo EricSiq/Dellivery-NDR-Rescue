@@ -54,6 +54,7 @@ class Outbox(Base):
     lease_expires_at = Column(DateTime(timezone=True), nullable=True)
     fencing_token = Column(Integer, default=0, nullable=False)
     last_error_class = Column(String, nullable=True)
+    pre_timeline_count = Column(Integer, nullable=True)
 
 
 class ConversationMemory(Base):
@@ -128,8 +129,30 @@ class InboundEvent(Base):
     external_id = Column(String, nullable=False)
     conversation_id = Column(String, nullable=True, index=True)
     payload_hash = Column(String, nullable=False)
-    status = Column(String, default="persisted", nullable=False)
+    payload = Column(JSON, nullable=True)
+    status = Column(String, default="persisted", nullable=False, index=True)
+    error_class = Column(String, nullable=True)
     received_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    processed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class ChannelBinding(Base):
+    __tablename__ = "channel_bindings"
+    channel = Column(String, primary_key=True)
+    external_id = Column(String, primary_key=True)
+    sender_id = Column(String, primary_key=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    enabled = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class TenantCredential(Base):
+    __tablename__ = "tenant_credentials"
+    tenant_id = Column(String, primary_key=True)
+    tms_api_key_encrypted = Column(Text, nullable=False)
+    updated_by = Column(String, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class OutboundMessage(Base):

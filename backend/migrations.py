@@ -70,6 +70,22 @@ def _migration_004_retention_and_holds(connection: Connection) -> None:
     Base.metadata.create_all(bind=connection)
 
 
+def _migration_005_runtime_integration(connection: Connection) -> None:
+    from backend.store import Base
+
+    Base.metadata.create_all(bind=connection)
+    for table, column, definition in (
+        ("tms_outbox", "pre_timeline_count", "INTEGER NULL"),
+        ("inbound_events", "payload", "JSON NULL"),
+        ("inbound_events", "error_class", "VARCHAR NULL"),
+        ("inbound_events", "processed_at", "TIMESTAMP WITH TIME ZONE NULL"),
+    ):
+        _ensure_column(connection, table, column, definition)
+    connection.execute(
+        text("CREATE INDEX IF NOT EXISTS ix_inbound_events_status ON inbound_events (status)")
+    )
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
@@ -90,6 +106,11 @@ MIGRATIONS: list[Migration] = [
         version="004_retention_and_holds",
         description="Add legal holds, retention checkpoints, and deletion request audit ledger",
         apply=_migration_004_retention_and_holds,
+    ),
+    Migration(
+        version="005_runtime_integration",
+        description="Add pre_timeline_count, encrypted inbound payload/processing state, channel bindings, and tenant TMS credentials",
+        apply=_migration_005_runtime_integration,
     ),
 ]
 

@@ -139,8 +139,14 @@ _TIMELINE_EVENTS = {
 }
 
 
-def _timeline_corroborates(shipment: dict, action: str, payload: dict) -> bool:
-    """Require matching timeline event whenever the TMS response includes a timeline list."""
+def _timeline_corroborates(
+    shipment: dict,
+    action: str,
+    payload: dict,
+    key: str | None = None,
+    pre_timeline_count: int | None = None,
+) -> bool:
+    """Require a matching timeline event (scoped past pre_timeline_count or tagged with key) when timeline is present."""
     if "timeline" not in shipment:
         return True
     timeline = shipment.get("timeline")
@@ -149,10 +155,18 @@ def _timeline_corroborates(shipment: dict, action: str, payload: dict) -> bool:
     expected = _TIMELINE_EVENTS.get(action)
     if not expected:
         return False
-    for entry in timeline:
+    start = 0
+    if pre_timeline_count is not None:
+        if len(timeline) <= pre_timeline_count:
+            return False
+        start = max(0, pre_timeline_count)
+    for entry in timeline[start:]:
         if isinstance(entry, str) and entry == expected:
             return True
         if isinstance(entry, dict) and entry.get("event") == expected:
+            entry_key = entry.get("idempotency_key") or entry.get("operation_key")
+            if key and entry_key is not None and str(entry_key) != str(key):
+                continue
             if action == "reattempt":
                 if "date" in entry and entry["date"] != payload.get("date"):
                     continue
@@ -162,8 +176,15 @@ def _timeline_corroborates(shipment: dict, action: str, payload: dict) -> bool:
     return False
 
 
-def effect_landed(shipment: dict, action: str, payload: dict) -> bool:
-    if not _timeline_corroborates(shipment, action, payload):
+def effect_landed(
+    shipment: dict,
+    action: str,
+    payload: dict,
+    *,
+    key: str | None = None,
+    pre_timeline_count: int | None = None,
+) -> bool:
+    if not _timeline_corroborates(shipment, action, payload, key=key, pre_timeline_count=pre_timeline_count):
         return False
     if action == "reattempt":
         attempt = shipment.get("next_attempt") or {}
@@ -194,23 +215,24 @@ class WriteDiscrepancy(Exception):
 
 
 async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dict, key: str,
-                          before_attempt=None, attempts_used: int = 0):
+                          before_attempt=None, attempts_used: int = 0,
+                          pre_timeline_count: int | None = None):
     """Read after ambiguous writes. The caller persists the key and operation first."""
     for attempt in range(attempts_used, 4):
         if before_attempt:
             before_attempt()
         try:
             response = await client.write(awb, action, payload, key)
-            if not effect_landed(response, action, payload):
+            if not effect_landed(response, action, payload, key=key, pre_timeline_count=pre_timeline_count):
                 response = await client.shipment(awb)
-                if not effect_landed(response, action, payload):
+                if not effect_landed(response, action, payload, key=key, pre_timeline_count=pre_timeline_count):
                     raise WriteDiscrepancy(action, payload, response)
             return "SUCCEEDED"
         except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as error:
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500:
                 raise
             shipment = await client.shipment(awb)
-            if effect_landed(shipment, action, payload):
+            if effect_landed(shipment, action, payload, key=key, pre_timeline_count=pre_timeline_count):
                 return "SUCCEEDED_RECONCILED"
             if action == "reattempt" and (shipment.get("status") == "REATTEMPT_SCHEDULED"
                                           or shipment.get("next_attempt")):

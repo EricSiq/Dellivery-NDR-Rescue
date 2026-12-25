@@ -51,9 +51,15 @@ async def lifespan(app):
     reminders.resume()
     recovery.resume()
     ops.start_services()
+    from backend.messaging import start_outbound_worker, stop_outbound_worker
+    from backend.retention import start_retention_scheduler, stop_retention_scheduler
+    start_outbound_worker()
+    start_retention_scheduler()
     try:
         yield
     finally:
+        await stop_retention_scheduler()
+        await stop_outbound_worker()
         await reminders.stop()
         await recovery.stop()
         await ops.stop_services()
