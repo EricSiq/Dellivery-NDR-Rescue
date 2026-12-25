@@ -189,6 +189,7 @@ async def takeover(identifier: str, principal: Principal = Depends(require_opera
 
 
 def take_over_locked(identifier: str, tenant: str | None = None, actor_id: str | None = None):
+    from backend.coordination import transition_conversation_cas
     tenant = demo_tenant() if tenant is None else tenant
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
@@ -196,15 +197,17 @@ def take_over_locked(identifier: str, tenant: str | None = None, actor_id: str |
             raise HTTPException(404, "Conversation not found")
         if row.suppressed:
             raise HTTPException(409, "Conversation opted out")
-        row.state = "HUMAN_TAKEOVER"
-        row.pending = None
-        session.execute(update(Outbox).where(Outbox.conversation_id == identifier,
-            Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
         event = {"type": "human_takeover", "at": datetime.now(timezone.utc).isoformat()}
         if actor_id:
             event["username"] = actor_id
-        row.events = [*row.events, event]
-        return {"state": row.state}
+        if not transition_conversation_cas(
+            session, identifier, int(row.version or 0),
+            state="HUMAN_TAKEOVER", pending=None, events=[*row.events, event],
+        ):
+            raise HTTPException(409, "Conversation state changed concurrently")
+        session.execute(update(Outbox).where(Outbox.conversation_id == identifier,
+            Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
+        return {"state": "HUMAN_TAKEOVER"}
 
 
 class DemoFault(BaseModel):
@@ -248,7 +251,7 @@ async def verify_correction_locked(identifier: str, tenant: str | None = None, a
             raise HTTPException(409, "No discrepancy to verify")
         payload = eval_api.unseal(item.payload) if "encrypted" in item.payload else item.payload
         credential = eval_api.cipher().decrypt(row.credential.encode()).decode()
-        client = TMSClient(get_settings().tms_base_url, credential, eval_api.limiter)
+        client = TMSClient(get_settings().tms_base_url, credential, eval_api.get_limiter())
         try:
             shipment = await client.shipment(row.awb)
         finally:
@@ -320,6 +323,7 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
 
 @router.post("/conversations/{identifier}/handback")
 async def handback(identifier: str, principal: Principal = Depends(require_operator)):
+    from backend.coordination import transition_conversation_cas
     tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
@@ -333,10 +337,14 @@ async def handback(identifier: str, principal: Principal = Depends(require_opera
                 Outbox.status.in_(["PENDING", "IN_FLIGHT", "NEEDS_REVIEW"]))).first()
             if unresolved:
                 raise HTTPException(409, "Verify the TMS correction before handback")
-            row.state = "COLLECTING_DETAILS"
-            row.events = [*row.events, {"type": "handback", "username": principal.actor_id,
-                                        "at": datetime.now(timezone.utc).isoformat()}]
             reminded = row.reminder_sent
+            if not transition_conversation_cas(
+                session, identifier, int(row.version or 0),
+                state="COLLECTING_DETAILS",
+                events=[*row.events, {"type": "handback", "username": principal.actor_id,
+                                      "at": datetime.now(timezone.utc).isoformat()}],
+            ):
+                raise HTTPException(409, "Conversation state changed concurrently")
         from backend import reminders
         reminders.cancel(identifier)
         reminders.schedule(identifier, datetime.now(timezone.utc), reminded)
@@ -382,7 +390,7 @@ outcome_status = {"state": "idle", "checked": 0, "errors": 0}
 async def refresh_outcomes():
     settings = get_settings()
     tenant = demo_tenant()
-    client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.limiter)
+    client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.get_limiter())
     client.max_rate_wait = None
     client.background = True
     try:
@@ -481,7 +489,7 @@ def inspector_status(identifier: str, principal: Principal = Depends(require_vie
 async def sync_ndrs():
     settings = get_settings()
     tenant = demo_tenant()
-    client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.limiter)
+    client = TMSClient(settings.tms_base_url, settings.demo_tms_key, eval_api.get_limiter())
     client.max_rate_wait = None
     client.background = True
     try:

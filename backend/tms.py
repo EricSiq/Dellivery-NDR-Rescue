@@ -130,7 +130,41 @@ class TMSClient:
                                   json=payload, headers={"Idempotency-Key": key})
 
 
+_TIMELINE_EVENTS = {
+    "reattempt": "REATTEMPT_SCHEDULED",
+    "address_update": "ADDRESS_UPDATED",
+    "prepaid": "PAYMENT_LINK_SENT",
+    "rto": "RTO_CONFIRMED",
+    "opt_out": "CUSTOMER_OPTED_OUT",
+}
+
+
+def _timeline_corroborates(shipment: dict, action: str, payload: dict) -> bool:
+    """Require matching timeline event whenever the TMS response includes a timeline list."""
+    if "timeline" not in shipment:
+        return True
+    timeline = shipment.get("timeline")
+    if not isinstance(timeline, list):
+        return False
+    expected = _TIMELINE_EVENTS.get(action)
+    if not expected:
+        return False
+    for entry in timeline:
+        if isinstance(entry, str) and entry == expected:
+            return True
+        if isinstance(entry, dict) and entry.get("event") == expected:
+            if action == "reattempt":
+                if "date" in entry and entry["date"] != payload.get("date"):
+                    continue
+                if "slot" in entry and entry["slot"] != payload.get("slot"):
+                    continue
+            return True
+    return False
+
+
 def effect_landed(shipment: dict, action: str, payload: dict) -> bool:
+    if not _timeline_corroborates(shipment, action, payload):
+        return False
     if action == "reattempt":
         attempt = shipment.get("next_attempt") or {}
         return shipment.get("status") == "REATTEMPT_SCHEDULED" and all(

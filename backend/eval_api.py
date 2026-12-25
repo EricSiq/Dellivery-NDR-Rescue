@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
-from backend.agent import (CONFIRM_TEMPLATES, Extraction, is_stop, is_confirmation, is_instruction_attack, private_prompt, restore_entities, masked_extraction,
+from backend.agent import (CONFIRM_TEMPLATES, Extraction, has_city_conflict, is_stop, is_confirmation, is_instruction_attack, private_prompt, restore_entities, masked_extraction,
                            resolve_address, normalize_pincode, script_language, validate_slot, REPLIES, POLICY_REPLIES)
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, Session
@@ -21,7 +21,7 @@ from backend.policy import action_allowed, effective_language, get_policy, openi
 from backend.clock import source_timestamp, today_ist
 from backend.locks import LockPool
 from backend import memory
-from backend.coordination import DatabaseRateLimiter
+from backend.coordination import DatabaseRateLimiter, transition_conversation_cas
 from backend.explain import POLICY_VERSION
 
 router = APIRouter(prefix="/api/eval")
@@ -415,10 +415,16 @@ async def process_message(identifier: str, request: MessageRequest):
                     return {"messages": [{"text": REPLIES[previous_language]["review"]}]}
                 if not session.get(Outbox, operation):
                     session.add(Outbox(key=operation, conversation_id=identifier, action=action, payload=seal(payload)))
-                conversation.state = "WRITING_TO_TMS"
-                conversation.events = [*conversation.events, audit_event("customer_confirmation",
-                    operation=operation[:12], **action_summary(action, payload))]
+                if not transition_conversation_cas(
+                    session, identifier, int(conversation.version or 0),
+                    state="WRITING_TO_TMS",
+                    events=[*conversation.events, audit_event("customer_confirmation",
+                        operation=operation[:12], **action_summary(action, payload))],
+                ):
+                    session.rollback()
+                    raise HTTPException(409, "Conversation state changed concurrently")
                 session.commit()
+                session.refresh(conversation)
                 outcome = await execute_outbox(session, client, conversation, operation, action, payload)
                 session.refresh(conversation)
                 if conversation.suppressed:
@@ -456,6 +462,7 @@ async def process_message(identifier: str, request: MessageRequest):
                 draft = None
                 invalid_pincode = False
                 city_required = False
+                city_conflict = False
                 window_error = None
                 try:
                     settings = get_settings()
@@ -560,7 +567,15 @@ async def process_message(identifier: str, request: MessageRequest):
                                 draft = details or None
                             elif details.get("line1") and details.get("landmark") and (
                                     details.get("city") or (shipment.get("address") or {}).get("city")):
-                                payload = resolve_address(details, shipment, pin_result)
+                                if has_city_conflict(details, shipment, pin_result):
+                                    city_conflict = True
+                                    details.pop("city", None)
+                                    draft = details or None
+                                    conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                        rule="city_conflict", result="conflict",
+                                        action="address_update", policy_version=POLICY_VERSION)]
+                                else:
+                                    payload = resolve_address(details, shipment, pin_result)
                             else:
                                 draft = details
                                 city_required = bool(details.get("line1") and details.get("landmark") and
@@ -602,6 +617,7 @@ async def process_message(identifier: str, request: MessageRequest):
                             if draft and action_allowed(session, conversation, action) else None)
                         conversation.state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
                         reply = (REPLIES[language]["pincode_invalid"] if invalid_pincode else
+                                 REPLIES[language]["city_conflict"] if city_conflict else
                                  REPLIES[language]["city_required"] if city_required else
                                  REPLIES[language][window_error] if window_error else
                                  POLICY_REPLIES[language].get(action, REPLIES[language]["clarify"]))

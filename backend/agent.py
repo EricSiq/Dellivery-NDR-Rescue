@@ -99,6 +99,15 @@ def normalize_pincode(value) -> str:
     return "".join(str(unicodedata.decimal(char)) for char in pin)
 
 
+def has_city_conflict(entities: dict, shipment: dict, pin_result: dict) -> bool:
+    """Detect a known city conflict when the pincode service reports a disagreeing city."""
+    pin_city = str((pin_result or {}).get("city") or "").strip().casefold()
+    if not pin_city:
+        return False
+    chosen = str(entities.get("city") or (shipment.get("address") or {}).get("city") or "").strip().casefold()
+    return bool(chosen) and chosen != pin_city
+
+
 def resolve_address(entities: dict, shipment: dict, pin_result: dict) -> dict:
     pin = normalize_pincode(entities.get("pincode"))
     if not re.fullmatch(r"[1-9][0-9]{5}", pin) or not (
@@ -106,6 +115,8 @@ def resolve_address(entities: dict, shipment: dict, pin_result: dict) -> dict:
         and pin_result.get("serviceable") is True
     ):
         raise ValueError("Pincode unavailable")
+    if has_city_conflict(entities, shipment, pin_result):
+        raise ValueError("City conflict")
     city = entities.get("city") or (shipment.get("address") or {}).get("city")
     if not all((entities.get("line1"), entities.get("landmark"), city)):
         raise ValueError("Address details required")
@@ -199,6 +210,7 @@ REPLIES = {
     "en": {
         "pincode_invalid": "That pincode is invalid or unserviceable. Please share another six-digit pincode.",
         "city_required": "Please share the city for this address.",
+        "city_conflict": "The city does not match this pincode. Please confirm the correct city and pincode.",
         "sunday_unavailable": "Sunday delivery is unavailable. Please choose another day within the next three days.",
         "outside_window": "Please choose a delivery date between today and three days from today (excluding Sunday).",
         "clarify": "Please tell us how we can help with your delivery.",
@@ -212,6 +224,7 @@ REPLIES = {
     "hi": {
         "pincode_invalid": "यह पिनकोड अमान्य है या सेवा क्षेत्र में नहीं है। कृपया दूसरा छह अंकों का पिनकोड बताएं।",
         "city_required": "कृपया इस पते का शहर बताएं।",
+        "city_conflict": "यह शहर इस पिनकोड से मेल नहीं खाता। कृपया सही शहर और पिनकोड बताएं।",
         "sunday_unavailable": "रविवार को डिलीवरी उपलब्ध नहीं है। कृपया अगले तीन दिनों में कोई दूसरा दिन चुनें।",
         "outside_window": "कृपया आज से तीन दिनों के भीतर का कोई दिन चुनें (रविवार छोड़कर)।",
         "clarify": "कृपया बताएं कि डिलीवरी में हम आपकी कैसे मदद कर सकते हैं।",
@@ -225,6 +238,7 @@ REPLIES = {
     "ta": {
         "pincode_invalid": "இந்த பின்கோடு செல்லாது அல்லது சேவை இல்லை. வேறு ஆறு இலக்க பின்கோடைத் தெரிவிக்கவும்.",
         "city_required": "இந்த முகவரிக்கான நகரத்தைத் தெரிவிக்கவும்.",
+        "city_conflict": "இந்த நகரம் இந்த பின்கோடுடன் பொருந்தவில்லை. சரியான நகரம் மற்றும் பின்கோடை உறுதிப்படுத்தவும்.",
         "sunday_unavailable": "ஞாயிற்றுக்கிழமை டெலிவரி இல்லை. அடுத்த மூன்று நாட்களில் வேறு நாளைத் தேர்ந்தெடுக்கவும்.",
         "outside_window": "இன்று முதல் மூன்று நாட்களுக்குள் உள்ள நாளைத் தேர்ந்தெடுக்கவும் (ஞாயிறு தவிர).",
         "clarify": "உங்கள் டெலிவரிக்கு எப்படி உதவலாம் என்று சொல்லுங்கள்.",
@@ -238,6 +252,7 @@ REPLIES = {
     "hinglish": {
         "pincode_invalid": "Yeh pincode invalid hai ya serviceable nahi hai. Koi aur six-digit pincode bataiye.",
         "city_required": "Is address ka city bata dijiye.",
+        "city_conflict": "Yeh city is pincode se match nahi karta. Sahi city aur pincode confirm kijiye.",
         "sunday_unavailable": "Sunday ko delivery available nahi hai. Agle teen din mein koi aur din chuniye.",
         "outside_window": "Aaj se teen din ke andar koi delivery date chuniye (Sunday chhodkar).",
         "clarify": "Delivery mein hum kaise madad karein, bata dijiye.",

@@ -246,7 +246,7 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
 
 
 async def recover_one(key):
-    from backend.eval_api import WriteSuppressed, cipher, limiter, unseal
+    from backend.eval_api import WriteSuppressed, cipher, get_limiter, unseal
 
     with Session() as session:
         item = session.get(Outbox, key)
@@ -269,7 +269,7 @@ async def recover_one(key):
             item.status = "DEAD_LETTER"
             session.commit()
             return "failed"
-        client = TMSClient(get_settings().tms_base_url, credential, limiter)
+        client = TMSClient(get_settings().tms_base_url, credential, get_limiter())
         try:
             shipment = await client.shipment(conversation.awb)
             if effect_landed(shipment, item.action, payload):

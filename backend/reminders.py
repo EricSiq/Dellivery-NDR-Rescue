@@ -2,8 +2,9 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
+from backend.config import get_settings
 from backend.store import Conversation, Session
 from backend.policy import effective_language
 
@@ -42,6 +43,7 @@ def idle_since(row):
 def advance(now=None, tenant=None, identifier=None, sessions=Session):
     now = _aware(now or datetime.now(timezone.utc))
     reminded = handed_off = 0
+    to_enqueue: list[tuple[str, str, str, str]] = []
     with sessions.begin() as session:
         query = select(Conversation).where(Conversation.state.in_(WAIT_STATES))
         if tenant is not None:
@@ -52,17 +54,66 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
             age = now - idle_since(row)
             if row.suppressed:
                 continue
+            version = int(row.version or 0)
             if age >= timedelta(minutes=15) and not row.reminder_sent:
-                row.reminder_sent = True
                 language = next((e["language"] for e in reversed(row.events) if "language" in e), "en")
                 language = effective_language(session, row.tenant_id, row.brand, language)
-                row.events = [*row.events, {"type": "reminder", "text": REMINDER_TEXT.get(language, REMINDER_TEXT["en"]),
-                                            "at": now.isoformat()}]
-                reminded += 1
+                text = REMINDER_TEXT.get(language, REMINDER_TEXT["en"])
+                res = session.execute(
+                    update(Conversation)
+                    .where(
+                        Conversation.id == row.id,
+                        Conversation.version == version,
+                        Conversation.suppressed.is_(False),
+                        Conversation.reminder_sent.is_(False),
+                        Conversation.state.in_(WAIT_STATES),
+                    )
+                    .values(
+                        reminder_sent=True,
+                        version=version + 1,
+                        events=[*row.events, {"type": "reminder", "text": text, "at": now.isoformat()}],
+                    ),
+                    execution_options={"synchronize_session": False},
+                )
+                if (res.rowcount or 0) == 1:
+                    reminded += 1
+                    to_enqueue.append((row.tenant_id, row.id, f"reminder:{row.id}", text))
             elif age >= timedelta(minutes=30) and row.reminder_sent:
-                row.state = "HUMAN_TAKEOVER"
-                row.events = [*row.events, {"type": "silence_handoff", "at": now.isoformat()}]
-                handed_off += 1
+                res = session.execute(
+                    update(Conversation)
+                    .where(
+                        Conversation.id == row.id,
+                        Conversation.version == version,
+                        Conversation.suppressed.is_(False),
+                        Conversation.reminder_sent.is_(True),
+                        Conversation.state.in_(WAIT_STATES),
+                    )
+                    .values(
+                        state="HUMAN_TAKEOVER",
+                        version=version + 1,
+                        events=[*row.events, {"type": "silence_handoff", "at": now.isoformat()}],
+                    ),
+                    execution_options={"synchronize_session": False},
+                )
+                if (res.rowcount or 0) == 1:
+                    handed_off += 1
+    if to_enqueue and get_settings().outbound_messaging_enabled:
+        from backend.messaging import enqueue_outbound
+        for tenant_id, conv_id, idem_key, text in to_enqueue:
+            try:
+                enqueue_outbound(
+                    sessions,
+                    tenant_id=tenant_id,
+                    conversation_id=conv_id,
+                    channel="whatsapp",
+                    kind="reminder",
+                    template_name="ndr_reminder",
+                    body=text,
+                    idempotency_key=idem_key,
+                    now=now,
+                )
+            except (LookupError, PermissionError, ValueError):
+                pass
     return {"reminded": reminded, "handed_off": handed_off}
 
 
