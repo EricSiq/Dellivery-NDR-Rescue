@@ -2,6 +2,8 @@
 
 A FastAPI application for resolving non-delivery reports, confirming customer requests and recording outcomes in the Dellivery TMS. The Ops console and chat simulator are served at `/ui/`.
 
+The application also keeps a data-minimized conversation ledger in its configured database. Its snapshots contain workflow facts and address-field presence, without customer text or address values. The default retention is seven days. See the [conversation memory design](docs/conversation-memory.md) for access, deletion and privacy limits.
+
 ## Run locally
 
 Install Python 3.11+ and uv, then run `uv sync --frozen`. Copy `.env.example` to `.env` and set a Fernet key using `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep the generated key and all credentials private.

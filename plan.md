@@ -98,3 +98,7 @@ Pincode `411021` returned both flags true. `41102` returned both false. The well
 | Validation | IST boundaries, Sunday, stale confirmation, malformed and valid-but-unserviceable pincodes, and city fallback. |
 
 For the sprint, use fast pytest checks and one browser walkthrough for the core controls. Defer formal restore drills, dedicated responsive QA, exhaustive device coverage and heavy sign-offs. Keep a simple recovery note for ambiguous writes and a bad deploy.
+
+## Conversation memory
+
+The bounded conversation ledger, data exclusions, lifecycle and tests are described in [Conversation memory plan](docs/conversation-memory.md). It supplements deterministic validation and does not authorize writes.

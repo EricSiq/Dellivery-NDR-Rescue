@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from backend.config import get_settings
 from backend.store import BrandConfig, Conversation, Outbox, Session, ShipmentObservation, SyncCheckpoint
-from backend import eval_api
+from backend import eval_api, memory
 from backend.tms import TMSClient
 from backend.recovery import recover_pending
 from backend.diagnostics import trace_context
@@ -96,6 +96,30 @@ async def transcript(identifier: str, response: Response, username: str = Depend
     response.headers["Cache-Control"] = "no-store"
     async with eval_api.conversation_locks[identifier]:
         return read_transcript(identifier, username)
+
+
+@router.get("/conversations/{identifier}/memory", dependencies=[Depends(authorize)])
+async def get_memory(identifier: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    async with eval_api.conversation_locks[identifier]:
+        with Session() as session:
+            row = session.get(Conversation, identifier)
+            if not row or row.tenant_id != demo_tenant():
+                raise HTTPException(404, "Conversation not found")
+            history = memory.entries(session, row)
+            return {"latest": history[0]["facts"] if history else {}, "entries": history}
+
+
+@router.delete("/conversations/{identifier}/memory", dependencies=[Depends(authorize)])
+async def delete_memory(identifier: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    async with eval_api.conversation_locks[identifier]:
+        with Session.begin() as session:
+            row = session.get(Conversation, identifier)
+            if not row or row.tenant_id != demo_tenant():
+                raise HTTPException(404, "Conversation not found")
+            count = memory.remove(session, row.tenant_id, row.id)
+            return {"deleted": count}
 
 
 def read_transcript(identifier: str, username: str):

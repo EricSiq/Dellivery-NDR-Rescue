@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from backend import store
+from backend import memory, store
 
 
 def test_postgres_schema_and_outbox(monkeypatch):
@@ -31,6 +31,14 @@ def test_postgres_schema_and_outbox(monkeypatch):
         with sessions() as session:
             assert session.get(store.Outbox, "test-key").attempts == 0
             assert session.get(store.Conversation, "test").tenant_id == "test-tenant"
+        monkeypatch.setattr(memory, "MAX_ENTRIES", 2)
+        with sessions.begin() as session:
+            conversation = session.get(store.Conversation, "test")
+            for _ in range(3):
+                memory.record(session, conversation, "turn", "en", "prepaid")
+            assert len(memory.entries(session, conversation)) == 2
+            assert memory.remove(session, "other-tenant", "test") == 0
+            assert memory.remove(session, "test-tenant", "test") == 2
     finally:
         engine.dispose()
         # Only the uniquely named schema created above is removed.

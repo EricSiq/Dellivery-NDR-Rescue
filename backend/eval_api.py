@@ -20,6 +20,7 @@ from backend.diagnostics import trace
 from backend.policy import action_allowed, get_policy, opening_tone
 from backend.clock import source_timestamp, today_ist
 from backend.locks import LockPool
+from backend import memory
 
 router = APIRouter(prefix="/api/eval")
 limiter = RateLimiter()
@@ -321,6 +322,9 @@ async def stop_conversation(identifier, text):
             # Suppression must survive an unavailable encryption key.
             pass
         row.events = [*row.events, event]
+        for peer in session.scalars(select(Conversation).where(Conversation.id.in_(peer_ids))):
+            peer_language = next((event["language"] for event in reversed(peer.events) if "language" in event), language)
+            memory.record(session, peer, "stop", peer_language, "opt_out")
         if not session.get(Outbox, operation):
             session.add(Outbox(key=operation, conversation_id=identifier, action="opt_out", payload={}))
     from backend import reminders
@@ -444,7 +448,8 @@ async def process_message(identifier: str, request: MessageRequest):
                     else:
                         try:
                             result = await extract(safe, {"state": conversation.state, "draft_action": draft_action,
-                                                          "deterministic_language": script_language(request.text)})
+                                                          "deterministic_language": script_language(request.text),
+                                                          "conversation_memory": memory.model_context(session, conversation)})
                         except ValueError:
                             from backend.rules import classify
                             result = classify(request.text, draft_action)
@@ -461,14 +466,15 @@ async def process_message(identifier: str, request: MessageRequest):
                         language = "hinglish"
                     action = result.intent
                     entities = restore_entities(result.entities, vault)
-                    if action == "reattempt" and "day_offset" in entities:
-                        # A model must not invent or silently alter the customer's day.
-                        # Local parsing sees the unmasked text and provides grounding.
+                    if action == "reattempt" and ({"day_offset", "slot"} & entities.keys()):
+                        # Ground proposed time details in this turn. Previously
+                        # collected values remain in the encrypted draft.
                         from backend.rules import classify
                         parsed = classify(request.text, draft_action)
-                        grounded = parsed.entities.get("day_offset") if parsed.intent == "reattempt" else None
-                        if grounded != entities["day_offset"]:
-                            entities.pop("day_offset")
+                        for field in ("day_offset", "slot"):
+                            grounded = parsed.entities.get(field) if parsed.intent == "reattempt" else None
+                            if field in entities and grounded != entities[field]:
+                                entities.pop(field)
                     payload = None
                     if action == "fake_attempt_claim" and conversation.reason_code in {
                         "CUSTOMER_REFUSED", "CUSTOMER_NOT_REACHABLE"
@@ -484,6 +490,7 @@ async def process_message(identifier: str, request: MessageRequest):
                             "customer": safe, "transcript_sealed": seal({"customer": request.text, "reply": reply}),
                             "usage": result.usage,
                             "language": language, "at": datetime.now(timezone.utc).isoformat()}]
+                        memory.record(session, conversation, "turn", language)
                         session.commit()
                         return {"messages": [{"text": reply}]}
                     if action == "reattempt":
@@ -558,6 +565,16 @@ async def process_message(identifier: str, request: MessageRequest):
                                                            "at": datetime.now(timezone.utc).isoformat(),
                                                            "language": language,
                                                            "usage": result.usage if "result" in locals() else {}}]
+            pending = conversation.pending or {}
+            memory_action = pending.get("action") or pending.get("draft_action")
+            memory_details = {}
+            if pending.get("payload") or pending.get("draft"):
+                memory_details = unseal(pending.get("payload") or pending["draft"])
+            elif "outcome" in locals():
+                memory_action = action
+                memory_details = payload
+            memory.record(session, conversation, "confirmation" if "outcome" in locals() else "turn",
+                          language, memory_action, memory_details, locals().get("outcome"))
             session.commit()
             return {"messages": [{"text": reply}]}
         finally:

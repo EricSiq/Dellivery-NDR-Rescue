@@ -12,7 +12,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from backend.config import get_settings
-from backend.store import database_url, engine, initialize
+from backend.store import Session, database_url, engine, initialize
 from cryptography.fernet import Fernet
 from backend.eval_api import router as eval_router
 from backend.ops import router as ops_router
@@ -40,6 +40,10 @@ def validate_hosted_configuration(config):
 async def lifespan(app):
     validate_hosted_configuration(settings)
     initialize()
+    from backend.memory import prune, start_cleanup, stop_cleanup
+    with Session.begin() as session:
+        prune(session)
+    start_cleanup()
     reminders.resume()
     recovery.resume()
     ops.start_services()
@@ -49,6 +53,7 @@ async def lifespan(app):
         await reminders.stop()
         await recovery.stop()
         await ops.stop_services()
+        await stop_cleanup()
         engine.dispose()
 
 

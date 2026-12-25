@@ -1,5 +1,9 @@
 # Handover
 
+## Conversation memory
+
+The demo stores data-minimized conversation snapshots in the configured application database. The default retention is seven days and can be changed with `MEMORY_RETENTION_DAYS`. Authenticated tenant-scoped Ops endpoints can inspect the latest snapshot or delete a conversation's ledger entries. Cleanup excludes expired facts from reads immediately and removes rows at startup, during active hourly cleanup, and on later writes for that conversation. Existing transcripts, encrypted drafts, outbox records and backups have separate retention requirements. See [conversation memory](docs/conversation-memory.md).
+
 ## Model audit follow-up
 
 The deployed revision `fb61a81` passed the synthetic Gemini address round-trip, out-of-window date and instruction-injection checks. The address case used Gemini on all three turns and reached confirmation with the expected synthetic fields. A previous run exposed a pincode placeholder rejected by the extraction length limit. The fix permits bounded privacy placeholders while retaining downstream pincode validation and unknown-token rejection.

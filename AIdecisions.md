@@ -1,5 +1,9 @@
 # AI decisions
 
+## Conversation memory
+
+A structured application-owned ledger records validated workflow snapshots rather than free-form conversation summaries. The model receives a bounded, untrusted summary. Deterministic confirmation, policy, shipment and time checks remain authoritative. Redaction lowers exposure but does not anonymize conversation identifiers or dates. The default seven-day retention is a demo choice and must be reviewed with the data owner.
+
 ## Model extraction audit
 
 The deployed synthetic address check initially exposed a model pincode placeholder longer than the schema's pincode limit. The validator now accepts bounded private placeholders, and restoration rejects tokens absent from the current request's vault. On revision `fb61a81`, Gemini passed the three-turn synthetic address round-trip, the eight-day request did not reach confirmation, and the injection case passed. Each supported language used Gemini in at least one of two additional runs. Some turns fell back to local rules, so provider availability remains a limitation.

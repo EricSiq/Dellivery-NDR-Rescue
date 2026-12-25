@@ -14,6 +14,8 @@ The model extracts classification and entities. Customer replies use templates. 
 
 ## Storage and recovery
 
+The conversation ledger stores minimal, validated workflow snapshots and address-field presence flags. It does not store customer text, address values, pincodes, names, contact details or model responses. A bounded, tenant-scoped latest snapshot may be supplied to the model as untrusted context. The [memory design](docs/conversation-memory.md) documents retention, deletion, pseudonymous metadata and the limits of this approach.
+
 `store.py` defines SQLAlchemy tables for conversations, outbox operations and brand policy. Credentials, pending action payloads and full transcripts are encrypted with the configured Fernet key. The default timeline stores masked customer text, safe replies, proposals, confirmations, write outcomes, state changes and usage metadata. Address summaries contain field names only. An authenticated, tenant-scoped transcript view decrypts messages on request and records access. The initial schema is created on startup, with additive upgrades for earlier demo databases.
 
 `recovery.py` checks incomplete outbox operations on startup and after transient failures. It reads the TMS before retrying, rechecks policy and date validity, and preserves the attempt budget. Exhausted or permanently rejected operations require operator review. The Ops console also provides a manual recovery action.

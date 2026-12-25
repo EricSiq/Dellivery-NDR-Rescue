@@ -3,6 +3,7 @@ from datetime import date
 import httpx
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -11,7 +12,7 @@ from backend.clock import reference_date
 from backend.config import get_settings
 from backend.demo_tms import demo_mock
 from backend.main import app
-from backend.store import Base, Conversation
+from backend.store import Base, Conversation, ConversationMemory
 from backend.tms import RateLimiter
 
 
@@ -75,6 +76,11 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
                 assert {"action_proposed", "customer_confirmation", "write_result"} <= {e["type"] for e in events}
                 assert "12 Sample Road" not in str(events)
                 assert "411021" not in str(events)
+                memory_rows = list(session.scalars(select(ConversationMemory).where(
+                    ConversationMemory.conversation_id == cid)))
+                assert memory_rows[-1].facts["write_status"] == "SUCCEEDED"
+                assert all("Sample Road" not in str(item.facts) and "411021" not in str(item.facts)
+                           for item in memory_rows)
 
             cid = await start("DEMO0003")
             await say(cid, "पता: १२ नमूना रोड, पास: स्कूल, पिनकोड: ४११०२१")

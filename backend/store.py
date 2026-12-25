@@ -52,6 +52,16 @@ class Outbox(Base):
     next_attempt_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class ConversationMemory(Base):
+    __tablename__ = "conversation_memory"
+    id = Column(String, primary_key=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True)
+    source = Column(String, nullable=False)
+    facts = Column(JSON, nullable=False)
+
+
 class BrandConfig(Base):
     __tablename__ = "brand_configs"
     tenant_id = Column(String, primary_key=True)

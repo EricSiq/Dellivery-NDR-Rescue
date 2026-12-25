@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     llm_concurrency: int = 4
     llm_timeout_seconds: float = 8
     llm_cooldown_seconds: int = 60
+    memory_enabled: bool = True
+    memory_retention_days: int = 7
     gemini_input_inr_per_million: float | None = None
     gemini_output_inr_per_million: float | None = None
     groq_input_inr_per_million: float | None = None

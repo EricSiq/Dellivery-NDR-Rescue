@@ -220,6 +220,48 @@ async def test_model_cannot_invent_delivery_day(fake_environment, monkeypatch):
     assert fake_environment == []
 
 
+async def test_memory_is_scoped_context_and_cannot_supply_invented_slot(fake_environment, monkeypatch):
+    from backend.store import ConversationMemory
+    from sqlalchemy import select
+    contexts = []
+    async def extract(text, context):
+        contexts.append(context)
+        if len(contexts) == 1:
+            return Extraction(detected_language="en", intent="reattempt", entities={"day_offset": 0})
+        return Extraction(detected_language="en", intent="reattempt", entities={"slot": "morning"})
+    monkeypatch.setattr(eval_api, "extract", extract)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        await client.post(path, json={"text": "Alice 9876543210 requests delivery today"})
+        await client.post(path, json={"text": "evening"})
+    assert contexts[1]["conversation_memory"]["facts"]["action"] == "reattempt"
+    assert contexts[1]["conversation_memory"]["source"] == "turn"
+    assert "Alice" not in str(contexts[1]) and "9876543210" not in str(contexts[1])
+    with eval_api.Session() as session:
+        entries = list(session.scalars(select(ConversationMemory)))
+        assert len(entries) == 2
+        assert entries[-1].facts.get("slot") != "morning"
+    assert fake_environment == []
+
+
+async def test_stop_records_suppression_for_all_conversation_memories(fake_environment):
+    from backend.store import ConversationMemory
+    from sqlalchemy import select
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        ids = []
+        for _ in range(2):
+            response = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+            ids.append(response.json()["conversation_id"])
+        response = await client.post(f"/api/eval/conversations/{ids[0]}/messages", json={"text": "STOP"})
+        assert response.status_code == 200
+    with eval_api.Session() as session:
+        rows = list(session.scalars(select(ConversationMemory).where(ConversationMemory.conversation_id.in_(ids))))
+        assert {row.conversation_id for row in rows} == set(ids)
+        assert all(row.source == "stop" and row.facts["state"] == "OPTED_OUT" for row in rows)
+
+
 async def test_failed_read_cannot_leave_old_proposal_confirmable(fake_environment, monkeypatch):
     from backend.store import Conversation
 
