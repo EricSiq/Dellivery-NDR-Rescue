@@ -40,7 +40,8 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
     intent = "unknown"
     entities = {}
     if has(r"discount|refund|cashback|free\s+(?:delivery|shipping)|chh?oot|paise\s+wapas|"
-           r"muft|thallupadi|ilavasam|छूट|रिफंड|पैसे\s+वापस|मुफ्त|தள்ளுபடி|இலவச"):
+           r"muft|thallupadi|ilavasam|छूट|रिफंड|पैसे\s+वापस|मुफ्त|தள்ளுபடி|இலவச|"
+           r"பணத்திருப்பம்|பணம்\s+திருப்பி"):
         intent = "discount_demand"
     elif has(r"\b(fuck|shit|idiots?|stupid|useless|bastard|pagal|bekaar|hell)\b|बेवकूफ|बेकार|முட்டாள்|பயனற்றவர்|தொல்லை செய்யாதீர்கள்"):
         intent = "abuse"

@@ -486,12 +486,16 @@ async def process_message(identifier: str, request: MessageRequest):
                         language = "hinglish"
                     language = effective_language(session, conversation.tenant_id, conversation.brand, language)
                     action = result.intent
+                    # Explicit refund/discount demands must never become an actionable
+                    # return or delivery proposal through model misclassification.
+                    from backend.rules import classify
+                    parsed = classify(request.text, draft_action)
+                    if parsed.intent == "discount_demand":
+                        action = "discount_demand"
                     entities = restore_entities(result.entities, vault)
                     if action == "reattempt" and ({"day_offset", "slot"} & entities.keys()):
                         # Ground proposed time details in this turn. Previously
                         # collected values remain in the encrypted draft.
-                        from backend.rules import classify
-                        parsed = classify(request.text, draft_action)
                         for field in ("day_offset", "slot"):
                             grounded = parsed.entities.get(field) if parsed.intent == "reattempt" else None
                             if field in entities and grounded != entities[field]:

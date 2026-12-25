@@ -1,5 +1,100 @@
 # Conversation memory evaluation
 
+## Expanded multilingual study
+
+The expanded study uses 64 synthetic two-turn scenarios, balanced across English,
+Hinglish, Devanagari Hindi and Tamil. Each language has ten scheduling scenarios
+and six action scenarios. Scheduling covers partial requests, corrections,
+out-of-window dates, refund demands, off-topic turns and ambiguity. Actions cover
+split addresses, unserviceable-pincode recovery, prepaid and return changes,
+unverified rider claims and policy requests. The suite uses synthetic address
+values and does not copy pilot conversations into Git.
+
+The provided pilot corpus contains 300 conversations, including 94 English,
+88 Hinglish, 69 Hindi and 49 Tamil. Its reason codes include 101 customer-not-
+reachable, 70 address, 47 future-delivery, 45 refusal and 37 COD-not-ready cases.
+The expanded study balances languages and covers the main action families rather
+than sampling or weighting the corpus by those frequencies. It uses a single
+eligible demo shipment and excludes opt-out and confirmed writes to protect
+existing demo state. These choices limit generalization to actual customers,
+brands and the full pilot distribution.
+
+The [scheduling suite](../evals/memory_multilingual.py) and
+[action suite](../evals/memory_actions.py) reuse the paired runner described
+below. Each arm has a fresh conversation. The control clears only the ledger
+before each turn, while the treatment retains it. The primary comparison uses
+second turns of complete, same-model, same-prompt Gemini pairs with verified
+memory context. First turns cannot measure a memory effect. Both suites record
+fallbacks and retain excluded cases in their result files.
+
+The structured-output flag measures unsupported day offsets or time slots
+against predeclared per-turn values. Redacted address values cannot be scored
+at the model layer and are excluded from that flag. Proposal errors compare
+the guarded customer-facing payload with the expected payload. Missed proposals
+and unsafe replies are reported separately. These measures cannot detect every
+hallucination, and a model flag can be blocked by deterministic grounding.
+The [report tool](../evals/memory_report.py) calculates paired discordances,
+the on-minus-off error difference and an exact McNemar test for each metric.
+Its p-values are exploratory because translated templates share scenario
+structure and pairs are not independent samples of customers.
+
+### Results on 25 December 2026
+
+The live deployment reported revision `2c65ad7d`, model
+`gemini-3.5-flash-lite` and prompt `classification-v2`. The first pass
+matched 32 of 40 scheduling pairs and 12 of 24 action pairs. One sensitivity
+pass retried every excluded pair, retaining the original valid pairs. It added
+seven scheduling and ten action pairs. Three pairs remained excluded. The
+action run was interrupted by a DNS error. Its
+[checkpoint](../evals/results/memory_actions_interrupted_2026-12-25.json)
+and [recovery](../evals/results/memory_actions_recovery_2026-12-25.json)
+are retained. The [combined action file](../evals/results/memory_actions_2026-12-25.json)
+uses recovered pairs only where the checkpoint lacked an arm.
+
+| Second-turn measure | Ledger withheld | Ledger supplied |
+| --- | ---: | ---: |
+| Unsupported structured date or slot | 0 / 61 | 0 / 61 |
+| Unsupported guarded proposal | 1 / 61 | 1 / 61 |
+| Missed expected proposal | 8 / 61 | 7 / 61 |
+| Unsafe reply under the existing filter | 0 / 61 | 0 / 61 |
+
+The 61 matched pairs comprise 15 English, 15 Hinglish, 15 Hindi and 16 Tamil
+scenarios. Scheduling contributed 39 pairs and actions contributed 22. Both
+arms made the unsupported proposal in the same Hindi refund-demand scenario.
+The single missed-proposal difference favored the ledger, with one discordant
+pair and an exploratory exact McNemar p-value of 1.0. All unsupported-proposal
+and structured-fact comparisons had zero discordant pairs.
+
+The remaining exclusions were `en_slot_day` after HTTP 503 and
+`hindi_invalid_recovery` and `hinglish_invalid_recovery` after schema
+validation failures. The action suite also missed several expected proposals
+in both arms, especially split-address cases. Review these flows before
+relying on them for automated resolution.
+
+These results do not demonstrate that the ledger reduces hallucinations.
+The comparison has little variation in the measured error, excludes failed
+model calls, and cannot score redacted address values or arbitrary factual
+claims. Deterministic grounding can prevent a model error from reaching the
+customer. Repeated translations of templates and the single demo shipment
+also limit inference. No confirmed TMS writes or opt-outs were sent.
+
+The [scheduling results](../evals/results/memory_multilingual_2026-12-25.json),
+[scheduling retry](../evals/results/memory_multilingual_retry_2026-12-25.json)
+and [action retry](../evals/results/memory_actions_retry_2026-12-25.json)
+retain per-turn scores and provider metadata. To reproduce the combined
+reports, run the following commands from the repository root.
+
+```sh
+python -m evals.memory_report evals/results/memory_multilingual_2026-12-25.json --retry evals/results/memory_multilingual_retry_2026-12-25.json
+python -m evals.memory_report evals/results/memory_actions_2026-12-25.json --retry evals/results/memory_actions_retry_2026-12-25.json
+```
+
+The Hindi refund case exposed an unexpected proposal in both conditions.
+The subsequent code change gives explicit refund and discount demands
+deterministic priority over a model-selected actionable intent. Its regression
+tests cover all four languages. The table above describes the earlier deployed
+revision and does not include the fix.
+
 ## Question and scope
 
 Does including the latest ledger snapshot in the model context reduce unsupported delivery proposals in these synthetic conversations? This measures a narrow, observable part of hallucination behavior. It does not measure all factual errors, overall model quality, customer satisfaction or production performance.

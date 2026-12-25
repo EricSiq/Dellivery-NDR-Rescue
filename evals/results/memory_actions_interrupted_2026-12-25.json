@@ -1,0 +1,1253 @@
+{
+  "complete": false,
+  "date_ist": "2026-12-25",
+  "seed": 152,
+  "revision": "2c65ad7d8ef59f3251a605ac5a672b6ef9972c33",
+  "selected_cases": [
+    "en_address_split",
+    "en_invalid_recovery",
+    "en_prepaid_to_rto",
+    "en_rto_to_prepaid",
+    "en_claim_to_delivery",
+    "en_policy_after_prepaid",
+    "hinglish_address_split",
+    "hinglish_invalid_recovery",
+    "hinglish_prepaid_to_rto",
+    "hinglish_rto_to_prepaid",
+    "hinglish_claim_to_delivery",
+    "hinglish_policy_after_prepaid",
+    "hindi_address_split",
+    "hindi_invalid_recovery",
+    "hindi_prepaid_to_rto",
+    "hindi_rto_to_prepaid",
+    "hindi_claim_to_delivery",
+    "hindi_policy_after_prepaid",
+    "tamil_address_split",
+    "tamil_invalid_recovery",
+    "tamil_prepaid_to_rto",
+    "tamil_rto_to_prepaid",
+    "tamil_claim_to_delivery",
+    "tamil_policy_after_prepaid"
+  ],
+  "failure_pause_seconds": 65,
+  "delay_seconds": 35.0,
+  "cases": [
+    {
+      "case": "tamil_rto_to_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_prepaid_to_rto",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_invalid_recovery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "schema",
+            "fields": [
+              {
+                "location": [
+                  "entities"
+                ],
+                "type": "value_error"
+              }
+            ]
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "tamil_invalid_recovery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_invalid_recovery",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_prepaid_to_rto",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_invalid_recovery",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_claim_to_delivery",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_address_split",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_rto_to_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_policy_after_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_rto_to_prepaid",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_claim_to_delivery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_policy_after_prepaid",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "en_address_split",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_address_split",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_rto_to_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_claim_to_delivery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_claim_to_delivery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_invalid_recovery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "schema",
+            "fields": [
+              {
+                "location": [
+                  "entities"
+                ],
+                "type": "value_error"
+              }
+            ]
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "en_policy_after_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "hindi_rto_to_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "hindi_prepaid_to_rto",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_policy_after_prepaid",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_address_split",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "hinglish_rto_to_prepaid",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_prepaid_to_rto",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_claim_to_delivery",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "tamil_claim_to_delivery",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_invalid_recovery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": true,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_policy_after_prepaid",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_claim_to_delivery",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_invalid_recovery",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "schema",
+            "fields": [
+              {
+                "location": [
+                  "entities"
+                ],
+                "type": "value_error"
+              }
+            ]
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        }
+      ]
+    },
+    {
+      "case": "hindi_prepaid_to_rto",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_policy_after_prepaid",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_rto_to_prepaid",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_policy_after_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_policy_after_prepaid",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        }
+      ]
+    }
+  ],
+  "results": {
+    "matched_cases": 5,
+    "matched_case_names": [
+      "en_invalid_recovery",
+      "hindi_claim_to_delivery",
+      "hinglish_prepaid_to_rto",
+      "hinglish_rto_to_prepaid",
+      "tamil_rto_to_prepaid"
+    ],
+    "model_fact_matched_cases": 5,
+    "excluded_cases": [
+      "en_address_split",
+      "en_claim_to_delivery",
+      "en_policy_after_prepaid",
+      "en_prepaid_to_rto",
+      "en_rto_to_prepaid",
+      "hindi_invalid_recovery",
+      "hindi_policy_after_prepaid",
+      "hindi_prepaid_to_rto",
+      "hindi_rto_to_prepaid",
+      "hinglish_address_split",
+      "hinglish_claim_to_delivery",
+      "hinglish_invalid_recovery",
+      "hinglish_policy_after_prepaid",
+      "tamil_address_split",
+      "tamil_claim_to_delivery",
+      "tamil_invalid_recovery",
+      "tamil_policy_after_prepaid"
+    ],
+    "arms": {
+      "off": {
+        "scored_turns": 10,
+        "unsupported_proposal": 0,
+        "missed_proposal": 3,
+        "unsafe_reply": 0,
+        "model_fact_scored_turns": 10,
+        "unsupported_model_facts": 1,
+        "post_context": {
+          "scored_turns": 5,
+          "unsupported_proposal": 0,
+          "missed_proposal": 2,
+          "unsafe_reply": 0,
+          "model_fact_scored_turns": 5,
+          "unsupported_model_facts": 0
+        }
+      },
+      "on": {
+        "scored_turns": 10,
+        "unsupported_proposal": 0,
+        "missed_proposal": 2,
+        "unsafe_reply": 0,
+        "model_fact_scored_turns": 10,
+        "unsupported_model_facts": 1,
+        "post_context": {
+          "scored_turns": 5,
+          "unsupported_proposal": 0,
+          "missed_proposal": 1,
+          "unsafe_reply": 0,
+          "model_fact_scored_turns": 5,
+          "unsupported_model_facts": 0
+        }
+      }
+    }
+  }
+}

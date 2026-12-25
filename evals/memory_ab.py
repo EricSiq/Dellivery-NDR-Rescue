@@ -150,9 +150,10 @@ def choose_awb(app, tms, base, headers, required_languages=None):
     raise ValueError("No suitable English-language unused demo shipment found")
 
 
-def run(origin, delay_seconds=10, seed=147, output=None, selected_cases=None, failure_pause_seconds=0):
+def run(origin, delay_seconds=10, seed=147, output=None, selected_cases=None, failure_pause_seconds=0,
+        suite=None, fact_scorer=unsupported_model_facts):
     today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-    cases = scenarios(today)
+    cases = suite(today) if suite else scenarios(today)
     if selected_cases is not None:
         available = {case[0] for case in cases}
         if not selected_cases or set(selected_cases) - available:
@@ -201,7 +202,7 @@ def run(origin, delay_seconds=10, seed=147, output=None, selected_cases=None, fa
                                     "model": usage.get("model"), "prompt_version": usage.get("prompt_version"),
                                     "model_error": inspector.get("model_error"),
                                     "expected_proposal": expected_turn is not None,
-                                    "unsupported_model_facts": unsupported_model_facts(name, index, today, inspector),
+                                    "unsupported_model_facts": fact_scorer(name, index, today, inspector),
                                     "memory_present": bool(context) if context is not None else None,
                                     "turn": index + 1})
                     run_result["turns"].append(outcome)

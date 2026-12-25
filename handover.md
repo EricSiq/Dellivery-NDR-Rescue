@@ -141,3 +141,7 @@ Use the authenticated Ops recovery button for pending operations. Recovery reads
 ## Audit follow-up
 
 The audit fixes cover language hints before masking, write completion recovery, canonical operation keys, address draft retention, Ops locking and ordering, reminder deduplication and public smoke selection. Supporting architecture and deployment documents now link to the implemented design. See the test results in the latest commit for verification.
+
+## Multilingual memory evaluation
+
+The [expanded study](docs/memory-evaluation.md) matched 61 of 64 synthetic pairs on revision 2c65ad7d. Both arms had zero second-turn structured date/slot flags and one unsupported proposal. The follow-up guard is covered by local regression tests. Verify the deployed guard with the synthetic Hindi refund scenario after the new revision is ready. Split-address completion and provider schema failures remain areas for investigation.

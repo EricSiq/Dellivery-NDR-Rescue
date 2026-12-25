@@ -171,3 +171,8 @@ The model-only cost sample used standard paid-tier token rates from [Google pric
 ## Audit follow-up
 
 Preserve the deterministic language hint before masking, persist successful write state atomically, and repair older interrupted state transitions on startup. Public checks select unused NDR shipments and share an IST-safe date helper. Ops validates sync rows and records transcript access without logging customer content.
+
+## Multilingual memory comparison
+
+- Compare ledger context in isolated paired synthetic conversations, with one retry of excluded pairs and explicit provider/context checks. The 61 matched pairs do not establish a reduction in hallucinations.
+- Give explicit refund and discount requests deterministic priority over actionable model classifications after the Hindi scenario produced an unexpected proposal. Retain regression tests across all four languages.
