@@ -168,6 +168,17 @@ Implemented Phases 1–4 plus Phase 5 telemetry/runbooks and completed a `/ponyt
 - Verification: `TEST_POSTGRES_URL=... uv run pytest -q` passed **203 tests, 0 skipped** against real PostgreSQL 16; `node --check frontend/app.js` passed; `uv run python -m scripts.check_secrets --history` reported **0 potential issues**.
 - Open external gates: Live BSP/WABA adapter, staging DR drill, independent security review, production identity/retention sign-off, and canary approval remain pending. All outbound flags default to `false`.
 
+## Runtime integration follow-up — 26 December 2026
+
+Wired all previously unused coordination, messaging, tenant-credential, and retention primitives into the live runtime:
+
+- **Distributed correctness (`005_runtime_integration`):** Production startup now requires `COORDINATOR_MODE=database` and `REQUIRE_POSTGRES=true`; `lock_shipment_xact()` serializes `(tenant_id, awb)` transitions in `eval_api.py` and atomic recovery; `conversations.version` increments on every turn/proposal/confirmation/STOP/fake-claim and stale `expected_version` confirmations return `409`; `recover_one_fenced()` updates `tms_outbox` and `conversations` in a single atomic fenced transaction (`complete_outbox_and_update_conversation`).
+- **Operation-bound timeline verification:** `tms_outbox.pre_timeline_count` captured pre-write so `effect_landed()` only corroborates new timeline entries (or entries matching `idempotency_key`/`operation_key`).
+- **Tenant credentials & sync leases:** Added `backend/tenants.py` (`tenant_credentials` encrypted store, demo fallback restricted to `AUTH_MODE=demo`) and `PUT`/`GET` admin endpoints; wired `claim_sync_checkpoint`/`release_sync_checkpoint` into `ops.sync_ndrs()`.
+- **End-to-end local messaging & scheduled retention:** Encrypted inbound webhook payloads, enforced `ChannelBinding` sender-to-conversation checks, added idempotent `process_pending_inbound()`, `dispatch_outbound_batch()`, and gated background loops for outbound messaging (`OUTBOUND_MESSAGING_ENABLED=false`) and retention (`RETENTION_ENABLED=false`).
+- **Verification:** `TEST_POSTGRES_URL=... uv run pytest -q` → **218 passed, 0 skipped, 1 Starlette deprecation warning** in 21.43s against real PostgreSQL 16; `node --check frontend/app.js` passed; `uv run python -m scripts.check_secrets --history` → **0 potential issues**.
+
+
 
 ## Documentation consistency check
 

@@ -44,7 +44,7 @@ def fake_environment(monkeypatch, tmp_path):
         return Extraction(detected_language="en", intent="reattempt",
                           entities={"day_offset": 0, "slot": "morning"})
 
-    async def write(client, awb, action, payload, key, before_attempt=None, attempts_used=0):
+    async def write(client, awb, action, payload, key, before_attempt=None, attempts_used=0, pre_timeline_count=None):
         if before_attempt:
             before_attempt()
         writes.append((awb, action, payload, key))

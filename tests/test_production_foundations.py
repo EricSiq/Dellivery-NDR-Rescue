@@ -116,7 +116,10 @@ def test_production_auth_validation_rejects_unsafe_modes():
             config.Settings(auth_mode="production", demo_local_tms=True, production_principals_json=principals_json)
         )
     with pytest.raises(RuntimeError, match="PRODUCTION_PRINCIPALS_JSON"):
-        auth.validate_auth_configuration(config.Settings(auth_mode="production", production_principals_json=""))
+        auth.validate_auth_configuration(config.Settings(
+            auth_mode="production", production_principals_json="",
+            coordinator_mode="database", require_postgres=True,
+        ))
 
 
 def test_production_rbac_and_tenant_isolation(tmp_path, monkeypatch):
