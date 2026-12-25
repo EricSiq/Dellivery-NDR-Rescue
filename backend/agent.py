@@ -135,7 +135,9 @@ def private_prompt(text: str) -> tuple[str, dict[str, str]]:
     # Include combining marks in native-script words. Punctuation is removed
     # except for separators used by address extraction.
     masked = re.sub(r"[\w\u0900-\u097f\u0b80-\u0bff]+", replace, text)
-    masked = re.sub(r"[^\w\s,.:;!?/-]", " ", masked)
+    # Preserve native-script combining marks in allowlisted words. Unknown
+    # native words have already been replaced with private tokens above.
+    masked = re.sub(r"[^\w\s,.:;!?/\-\u0900-\u097f\u0b80-\u0bff]", " ", masked)
     return masked, vault
 
 

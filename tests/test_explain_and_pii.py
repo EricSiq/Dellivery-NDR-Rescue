@@ -63,6 +63,14 @@ def test_private_prompt_masks_tamil_and_prompt_injection_and_rejects_spoofed_tok
         restore_entities({"line1": "PRIVATE999TOKEN"}, vault)
 
 
+def test_private_prompt_preserves_allowlisted_native_combining_marks():
+    for text in ("இன்று டெலிவரி செய்ய", "காலை", "कल सुबह डिलीवरी करें"):
+        masked, _ = private_prompt(text)
+        assert masked == text
+    masked, _ = private_prompt("முகவரி: 42 கோவில் தெரு")
+    assert "கோவில்" not in masked and "தெரு" not in masked and "42" not in masked
+
+
 def test_safe_reply_blocks_zero_width_obfuscated_promises():
     for text in ("re\u200bfund", "fr\u200bee delivery", "dis\u2060count", "पैसे\u200c वापस", "தள்ளு\u200bபடி"):
         assert not safe_reply(text)

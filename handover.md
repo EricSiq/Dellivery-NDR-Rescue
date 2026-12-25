@@ -1,5 +1,9 @@
 # Handover
 
+## Controlled memory evaluation
+
+The paired synthetic evaluation on revision `e7584f5` produced eight matched Gemini cases. On the second turn, where memory was present only in the treatment, the control had one unsupported structured-output flag and the treatment had none. Neither arm produced an unsupported proposal, and each missed the same Tamil proposal. The flag may include an empty masked address field. The small sample does not establish an accuracy improvement. See [memory evaluation](docs/memory-evaluation.md) for methods, exclusions and earlier results.
+
 ## Frontend UI/UX overhaul & real-user QA — 25 December 2026
 
 A full operational paper-technical UI/UX overhaul was planned in [docs/UIUXDesign.md](docs/UIUXDesign.md), implemented across [frontend/index.html](frontend/index.html), [frontend/style.css](frontend/style.css), and [frontend/app.js](frontend/app.js), visually inspected across desktop (`1440px`), tablet (`900px`), and mobile (`390px`/`320px`), and pushed in commits `5b8a52f` (explainability API, PII masking hardening, multilingual edge cases) and `2569135` (Ops console overhaul).

@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from evals.memory_ab import memory_prompt, scenarios, score_turn, summarize, unsupported_model_facts
+from evals.memory_ab import choose_awb, memory_prompt, scenarios, score_turn, summarize, unsupported_model_facts
 
 
 def test_scenarios_use_available_dates_and_no_confirmation():
@@ -41,6 +41,7 @@ def test_context_and_matched_pair_exclude_fallback():
     assert result["matched_cases"] == 1
     assert result["excluded_cases"] == ["fallback"]
     assert result["arms"]["off"]["scored_turns"] == 2
+    assert result["arms"]["off"]["post_context"]["scored_turns"] == 1
     assert result["model_fact_matched_cases"] == 0
     for row in rows[:2]:
         for item in row["turns"]:
@@ -48,6 +49,7 @@ def test_context_and_matched_pair_exclude_fallback():
     result = summarize(rows)
     assert result["model_fact_matched_cases"] == 1
     assert result["arms"]["on"]["unsupported_model_facts"] == 2
+    assert result["arms"]["on"]["post_context"]["unsupported_model_facts"] == 1
 
 
 def test_raw_model_scoring_treats_correct_prior_facts_as_supported():
@@ -59,3 +61,24 @@ def test_raw_model_scoring_treats_correct_prior_facts_as_supported():
     assert unsupported_model_facts("off_topic", 1, today, output({"city": "<PRIVATE>"}))
     assert unsupported_model_facts("change_draft", 1, today, output({"day_offset": 0, "slot": "evening"}))
     assert unsupported_model_facts("change_draft", 1, today, output({"day_offset": 1, "slot": "evening"})) is False
+
+
+def test_selects_shipment_with_all_languages_enabled():
+    import httpx
+    class Client:
+        def request(self, method, path, **kwargs):
+            if path.endswith("/v1/ndr"):
+                data = {"data": [
+                    {"awb": "first", "brand": "limited", "customer": {"preferred_language": None}},
+                    {"awb": "second", "brand": "all", "customer": {"preferred_language": "en"}}]}
+            elif path == "/api/ops/conversations":
+                data = []
+            elif path == "/api/ops/brands":
+                data = [{"brand": "limited", "allowed_actions": ["reattempt"], "allowed_languages": ["en"]},
+                        {"brand": "all", "allowed_actions": ["reattempt"],
+                         "allowed_languages": ["en", "hinglish", "hi", "ta"]}]
+            else:
+                data = {"status": "NDR", "opted_out": False}
+            return httpx.Response(200, json=data, request=httpx.Request(method, "https://test.example"))
+    assert choose_awb(Client(), Client(), "https://tms.example", {}, {"en", "hinglish", "hi", "ta"}) == "second"
+    assert choose_awb(Client(), Client(), "https://tms.example", {}, {"en"}) == "first"

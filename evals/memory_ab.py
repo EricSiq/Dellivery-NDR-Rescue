@@ -128,7 +128,8 @@ def request_with_retries(client, method, path, **kwargs):
     raise RuntimeError("Request retries exhausted")
 
 
-def choose_awb(app, tms, base, headers):
+def choose_awb(app, tms, base, headers, required_languages=None):
+    required_languages = required_languages or {"en"}
     listing = request_with_retries(tms, "GET", base + "/v1/ndr",
         params={"status": "open", "page": 1, "per_page": 50}, headers=headers).json()
     known = request_with_retries(app, "GET", "/api/ops/conversations").json()
@@ -140,7 +141,8 @@ def choose_awb(app, tms, base, headers):
         if not awb or awb in suppressed or lang not in {"en", "english"}:
             continue
         policy = policies.get(row.get("brand"), {})
-        if "reattempt" not in policy.get("allowed_actions", []):
+        if ("reattempt" not in policy.get("allowed_actions", []) or
+                not required_languages.issubset(policy.get("allowed_languages", []))):
             continue
         shipment = request_with_retries(tms, "GET", base + "/v1/shipments/" + awb, headers=headers).json()
         if shipment.get("status") == "NDR" and not shipment.get("opted_out"):
@@ -165,7 +167,12 @@ def run(origin, delay_seconds=10, seed=147, output=None, selected_cases=None, fa
         revision = request_with_retries(app, "GET", "/health/ready").json().get("revision")
         if not revision:
             raise ValueError("Deployment revision unavailable")
-        awb = choose_awb(app, tms, get_settings().tms_base_url, headers)
+        required_languages = {"en"} | {
+            language for language in ("hinglish", "hindi", "tamil")
+            if any(case[0].startswith(language + "_") for case in cases)
+        }
+        required_languages = {{"hindi": "hi", "tamil": "ta"}.get(lang, lang) for lang in required_languages}
+        awb = choose_awb(app, tms, get_settings().tms_base_url, headers, required_languages)
         for (name, turns, expected), arm in schedule:
             if datetime.now(ZoneInfo("Asia/Kolkata")).date() != today:
                 raise RuntimeError("IST date changed. Discard this run and restart.")
@@ -244,6 +251,12 @@ def summarize(results):
                for field in ("unsupported_proposal", "missed_proposal", "unsafe_reply")}}
         raw = [turn["unsupported_model_facts"] for name in raw_pairs for turn in by_case[name][arm]]
         counts[arm].update({"model_fact_scored_turns": len(raw), "unsupported_model_facts": sum(raw)})
+        post_turns = [by_case[name][arm][1] for name in paired]
+        raw_post = [by_case[name][arm][1]["unsupported_model_facts"] for name in raw_pairs]
+        counts[arm]["post_context"] = {"scored_turns": len(post_turns),
+            **{field: sum(turn[field] for turn in post_turns)
+               for field in ("unsupported_proposal", "missed_proposal", "unsafe_reply")},
+            "model_fact_scored_turns": len(raw_post), "unsupported_model_facts": sum(raw_post)}
     return {"matched_cases": len(paired), "matched_case_names": sorted(paired),
             "model_fact_matched_cases": len(raw_pairs),
             "excluded_cases": sorted(excluded), "arms": counts}
