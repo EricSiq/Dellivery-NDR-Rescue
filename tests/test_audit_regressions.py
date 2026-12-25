@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from backend import eval_api, recovery
 from backend.rules import classify
 from backend.store import Base, Conversation, Outbox
+from backend.tms import TMSClient, RateLimiter
 from evals.public_helpers import unused_ndr_awbs
 from evals import public_helpers
 
@@ -96,3 +97,20 @@ def test_complete_write_observes_concurrent_stop(tmp_path):
         assert session.get(Conversation, "c").state == "OPTED_OUT"
         assert session.get(Outbox, "k").status == "SUCCEEDED"
     engine.dispose()
+
+
+async def test_real_tms_client_serializes_authorization_and_write():
+    captured = []
+    def handle(request):
+        captured.append(request)
+        return httpx.Response(200, json={"ok": True})
+    client = TMSClient("https://tms.test", "sandbox-key", RateLimiter(limit=100),
+                       transport=httpx.MockTransport(handle))
+    try:
+        await client.write("AWB1", "address_update", {"pincode": "411021"}, "operation-key")
+    finally:
+        await client.close()
+    assert captured[0].headers["authorization"] == "Bearer sandbox-key"
+    assert captured[0].headers["idempotency-key"] == "operation-key"
+    assert captured[0].url.path == "/v1/shipments/AWB1/address"
+    assert captured[0].read() == b'{"pincode":"411021"}'
