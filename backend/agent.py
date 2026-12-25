@@ -26,8 +26,11 @@ class Extraction(BaseModel):
         if "day_offset" in clean and (type(clean["day_offset"]) is not int or not 0 <= clean["day_offset"] <= 3):
             raise ValueError("Invalid day offset")
         for key, maximum in (("slot", 20), ("line1", 300), ("landmark", 200), ("city", 100), ("pincode", 12)):
-            if key in clean and (not isinstance(clean[key], str) or len(clean[key]) > maximum):
-                raise ValueError("Invalid entity")
+            if key in clean:
+                value = clean[key]
+                placeholder = key == "pincode" and isinstance(value, str) and re.fullmatch(r"PRIVATE\d{1,4}TOKEN", value)
+                if not isinstance(value, str) or (len(value) > maximum and not placeholder):
+                    raise ValueError("Invalid entity")
         if "slot" in clean and clean["slot"] not in {"morning", "afternoon", "evening"}:
             raise ValueError("Invalid slot")
         return clean
