@@ -190,3 +190,13 @@ Preserve the deterministic language hint before masking, persist successful writ
 ## Production implementation planning
 
 - The [production prompt](docs/ProductionImplementationPrompt.md) defines gated phases for identity, distributed coordination, messaging, retention and security. The [readiness assessment](docs/ProductionReadiness.md) records baseline risks and owner decisions. External integrations remain disabled pending approval.
+
+## Production foundation implementation (Phases 1–5)
+
+- **Versioned migrations without Alembic bloat:** Added `backend/migrations.py` (`schema_migrations` table, transaction-safe forward-only migrations `001`–`004`) to keep the dependency footprint minimal while supporting both SQLite unit tests and PostgreSQL rolling upgrades.
+- **Strict demo/production auth split:** Added `backend/auth.py` (`AUTH_MODE=demo|production`). Production mode requires hashed bearer principals (`PRODUCTION_PRINCIPALS_JSON`), constant-time digest checks across all entries, role checks (`viewer`, `operator`, `admin`, `service`), tenant scoping on every resource, and refuses `ENABLE_EVAL_HOOKS=true`, `DEMO_LOCAL_TMS=true`, and unrestricted transcript reveal.
+- **Zero-downtime crypto rotation & redacted logs:** Centralized `MultiFernet` in `backend/crypto.py` (`ENCRYPTION_PREVIOUS_KEYS`) and structured JSON logging with `X-Correlation-ID` and secret/PII regex redaction in `backend/logging_config.py`.
+- **PostgreSQL coordination:** Added `backend/coordination.py` with `FOR UPDATE SKIP LOCKED` claims, fencing tokens, optimistic `conversations.version` CAS, `pg_advisory_xact_lock` rolling 60s TMS rate limiting reserving interactive slots, and fenced HTTP-outside-tx recovery in `backend/recovery.py`.
+- **Messaging & retention safety:** Added `backend/messaging.py` (raw-byte HMAC webhook verification, timestamp tolerance, tenant identity mapping, replay dedup, quiet-hours deferral, monotonic receipts, `LocalFakeChannel`) and `backend/retention.py` (data inventory, legal holds, opt-out tombstone preservation, unresolved-outbox protection, dry-run default, deletion audit ledger, paginated key rotation). Outbound flags default to `false`.
+- **Ponytail-audit fixes applied:** Validated receipt webhook payloads before persisting `InboundEvent` (avoiding 500s and burned `event_id`s), verified optional webhook `conversation_id` belongs to the webhook tenant, added deterministic ordering + `offset` pagination to `rotate_tenant_ciphertexts` and `run_retention`, offloaded `DatabaseRateLimiter` DB calls via `asyncio.to_thread`, and scoped `worker_health_summary` by `tenant_id`.
+

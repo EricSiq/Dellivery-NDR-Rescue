@@ -629,6 +629,7 @@ def check_reminders(principal: Principal = Depends(require_operator)):
 class RetentionRunRequest(BaseModel):
     dry_run: bool = True
     batch_size: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
     retention_days: int | None = Field(default=None, ge=1, le=3650)
 
 
@@ -672,6 +673,7 @@ def retention_run(body: RetentionRunRequest, principal: Principal = Depends(requ
         resolve_tenant(principal),
         dry_run=body.dry_run,
         batch_size=body.batch_size,
+        offset=body.offset,
         retention_days=body.retention_days,
     )
 
@@ -725,6 +727,7 @@ def create_deletion(body: DeletionRequestBody, principal: Principal = Depends(re
 
 
 @router.post("/crypto/rotate")
-def rotate_crypto(limit: int = Query(default=100, ge=1, le=500), principal: Principal = Depends(require_admin)):
+def rotate_crypto(limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0),
+                  principal: Principal = Depends(require_admin)):
     from backend.retention import rotate_tenant_ciphertexts
-    return rotate_tenant_ciphertexts(Session, resolve_tenant(principal), limit=limit)
+    return rotate_tenant_ciphertexts(Session, resolve_tenant(principal), limit=limit, offset=offset)

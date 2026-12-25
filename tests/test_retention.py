@@ -170,8 +170,11 @@ def test_rotate_tenant_ciphertexts_allows_dropping_old_key(tmp_path, monkeypatch
             production_principals_json=principals,
         )
         monkeypatch.setattr(crypto, "get_settings", lambda: rot_settings)
-        res = retention.rotate_tenant_ciphertexts(sessions, "t-a")
+        res = retention.rotate_tenant_ciphertexts(sessions, "t-a", limit=1, offset=0)
         assert res == {"rotated_conversations": 1, "rotated_outbox": 1, "rotated_outbound": 1}
+        assert retention.rotate_tenant_ciphertexts(sessions, "t-a", limit=1, offset=1) == {
+            "rotated_conversations": 0, "rotated_outbox": 0, "rotated_outbound": 0,
+        }
 
         # Drop old key entirely: every ciphertext still decrypts under new_key only.
         final_settings = config.Settings(

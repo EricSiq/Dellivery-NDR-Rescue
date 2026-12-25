@@ -121,6 +121,39 @@ def test_webhook_signature_tamper_replay_and_tenant_mapping(tmp_path, monkeypatc
             headers=_signed_headers(body, settings.messaging_webhook_secret),
         )
         assert r2.status_code == 200 and r2.json()["status"] == "duplicate"
+
+        # Invalid receipt status returns 422 without burning event_id.
+        bad_receipt = json.dumps({
+            "event_id": "evt-rcpt-1", "external_id": "biz-1", "type": "receipt",
+            "provider_message_id": "pm-1", "status": "BOGUS",
+        }).encode()
+        assert client.post(
+            "/api/webhooks/messaging/whatsapp", content=bad_receipt,
+            headers=_signed_headers(bad_receipt, settings.messaging_webhook_secret),
+        ).status_code == 422
+        good_receipt = json.dumps({
+            "event_id": "evt-rcpt-1", "external_id": "biz-1", "type": "receipt",
+            "provider_message_id": "pm-1", "status": "DELIVERED",
+        }).encode()
+        assert client.post(
+            "/api/webhooks/messaging/whatsapp", content=good_receipt,
+            headers=_signed_headers(good_receipt, settings.messaging_webhook_secret),
+        ).status_code == 200
+
+        # Cross-tenant conversation_id on webhook rejected.
+        with sessions.begin() as session:
+            session.add(store.Conversation(
+                id="c-tenant-b", awb="AWB-B", ndr_id="NDR-B", tenant_id="tenant-b",
+                credential=crypto.encrypt_text("dummy"), state="AWAITING_CUSTOMER", events=[],
+            ))
+        cross_conv = json.dumps({
+            "event_id": "evt-cross", "external_id": "biz-1", "type": "message",
+            "conversation_id": "c-tenant-b",
+        }).encode()
+        assert client.post(
+            "/api/webhooks/messaging/whatsapp", content=cross_conv,
+            headers=_signed_headers(cross_conv, settings.messaging_webhook_secret),
+        ).status_code == 403
     finally:
         engine.dispose()
 

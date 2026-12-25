@@ -160,6 +160,15 @@ The [workflow validation](docs/CustomerWorkflowValidation.md) records the policy
 
 Phase 0 baseline and threat model are documented in [ProductionReadiness.md](docs/ProductionReadiness.md). The [implementation prompt](docs/ProductionImplementationPrompt.md) contains phase gates and test requirements. Baseline tests passed 187 with one skipped; production integrations and approvals remain open.
 
+## Production foundation build & verification — 26 December 2026
+
+Implemented Phases 1–4 plus Phase 5 telemetry/runbooks and completed a `/ponytail-audit` pass with targeted fixes:
+
+- Commits on `main`: `c793278` (Phase 1: migrations, MultiFernet, redacted logging, RBAC), `ce7248f` (Phase 2: PG leases, fencing tokens, CAS, shared rate limiter), `24e833b` (Phase 3: messaging adapters, signed webhooks, outbound queue, receipts), `f76f2bd` (Phase 4: data inventory, legal holds, retention, deletion audit, key rotation, tenant-scoped worker health).
+- Verification: `TEST_POSTGRES_URL=... uv run pytest -q` passed **203 tests, 0 skipped** against real PostgreSQL 16; `node --check frontend/app.js` passed; `uv run python -m scripts.check_secrets --history` reported **0 potential issues**.
+- Open external gates: Live BSP/WABA adapter, staging DR drill, independent security review, production identity/retention sign-off, and canary approval remain pending. All outbound flags default to `false`.
+
+
 ## Documentation consistency check
 
 Core architecture, data flow, security, deployment, testing, memory and decision

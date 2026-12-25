@@ -352,7 +352,15 @@ async def inbound_webhook(channel: str, request: Request):
     claimed_tenant = payload.get("tenant_id")
     if not event_id or not external_id or event_type not in {"message", "receipt"}:
         raise HTTPException(422, "Invalid webhook event envelope")
+    receipt_provider_id = ""
+    receipt_status = ""
+    if event_type == "receipt":
+        receipt_provider_id = str(payload.get("provider_message_id") or "").strip()
+        receipt_status = str(payload.get("status") or "").strip().upper()
+        if not receipt_provider_id or receipt_status not in {"ACCEPTED", "DELIVERED", "FAILED"}:
+            raise HTTPException(422, "Invalid receipt event")
 
+    conv_id = str(payload["conversation_id"]).strip() if payload.get("conversation_id") else None
     payload_hash = hashlib.sha256(raw_body).hexdigest()
     try:
         with Session.begin() as session:
@@ -362,12 +370,16 @@ async def inbound_webhook(channel: str, request: Request):
             if claimed_tenant is not None and str(claimed_tenant) != mapping.tenant_id:
                 raise HTTPException(403, "Tenant identity mismatch")
             tenant_id = mapping.tenant_id
+            if conv_id is not None:
+                conv = session.get(Conversation, conv_id)
+                if not conv or conv.tenant_id != tenant_id:
+                    raise HTTPException(403, "Conversation tenant mismatch")
             session.add(InboundEvent(
                 provider_event_id=event_id,
                 tenant_id=tenant_id,
                 channel=channel,
                 external_id=external_id,
-                conversation_id=str(payload["conversation_id"]) if payload.get("conversation_id") else None,
+                conversation_id=conv_id,
                 payload_hash=payload_hash,
                 status="persisted",
             ))
@@ -378,8 +390,8 @@ async def inbound_webhook(channel: str, request: Request):
         status = apply_receipt(
             Session,
             tenant_id=tenant_id,
-            provider_message_id=str(payload.get("provider_message_id") or ""),
-            receipt_status=str(payload.get("status") or ""),
+            provider_message_id=receipt_provider_id,
+            receipt_status=receipt_status,
         )
         return {"status": status, "event_id": event_id}
 

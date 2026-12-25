@@ -182,6 +182,7 @@ def run_retention(
     *,
     dry_run: bool = True,
     batch_size: int = 100,
+    offset: int = 0,
     retention_days: int | None = None,
     now: datetime | None = None,
 ) -> dict:
@@ -190,6 +191,7 @@ def run_retention(
     days = max(1, retention_days if retention_days is not None else max(1, get_settings().memory_retention_days))
     cutoff = now - timedelta(days=days)
     limit = max(1, min(batch_size, 500))
+    skip = max(0, offset)
     candidates = 0
     scrubbed = 0
     skipped_hold = 0
@@ -202,6 +204,7 @@ def run_retention(
             select(Conversation)
             .where(Conversation.tenant_id == tenant_id, Conversation.created_at < cutoff)
             .order_by(Conversation.created_at.asc(), Conversation.id.asc())
+            .offset(skip)
             .limit(limit)
         ))
         for conv in rows:
@@ -267,14 +270,17 @@ def run_retention(
     }
 
 
-def rotate_tenant_ciphertexts(sessions, tenant_id: str, limit: int = 100) -> dict:
-    """Re-encrypt tenant ciphertexts under the current primary Fernet key."""
+def rotate_tenant_ciphertexts(sessions, tenant_id: str, limit: int = 100, offset: int = 0) -> dict:
+    """Re-encrypt tenant ciphertexts under the current primary Fernet key in deterministic pages."""
+    page_size = max(1, min(limit, 500))
+    skip = max(0, offset)
     rotated_conversations = 0
     rotated_outbox = 0
     rotated_outbound = 0
     with sessions.begin() as session:
         for conv in session.scalars(
-            select(Conversation).where(Conversation.tenant_id == tenant_id).limit(max(1, min(limit, 500)))
+            select(Conversation).where(Conversation.tenant_id == tenant_id)
+            .order_by(Conversation.id.asc()).offset(skip).limit(page_size)
         ):
             changed = False
             new_cred = rotate_token(conv.credential)
@@ -311,7 +317,8 @@ def rotate_tenant_ciphertexts(sessions, tenant_id: str, limit: int = 100) -> dic
                 rotated_conversations += 1
         for item in session.scalars(
             select(Outbox).join(Conversation, Outbox.conversation_id == Conversation.id)
-            .where(Conversation.tenant_id == tenant_id).limit(max(1, min(limit, 500)))
+            .where(Conversation.tenant_id == tenant_id)
+            .order_by(Outbox.key.asc()).offset(skip).limit(page_size)
         ):
             if isinstance(item.payload, dict) and "encrypted" in item.payload:
                 new_val = rotate_sealed(item.payload)
@@ -319,7 +326,8 @@ def rotate_tenant_ciphertexts(sessions, tenant_id: str, limit: int = 100) -> dic
                     item.payload = new_val
                     rotated_outbox += 1
         for msg in session.scalars(
-            select(OutboundMessage).where(OutboundMessage.tenant_id == tenant_id).limit(max(1, min(limit, 500)))
+            select(OutboundMessage).where(OutboundMessage.tenant_id == tenant_id)
+            .order_by(OutboundMessage.id.asc()).offset(skip).limit(page_size)
         ):
             if isinstance(msg.payload, dict) and "encrypted" in msg.payload:
                 new_val = rotate_sealed(msg.payload)

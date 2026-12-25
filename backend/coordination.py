@@ -286,7 +286,9 @@ class DatabaseRateLimiter:
         fingerprint = hashlib.sha256(key.encode("utf-8")).hexdigest()
         started = time.monotonic()
         while True:
-            ok, delay = self._try_acquire_sync(fingerprint, background, datetime.now(timezone.utc))
+            ok, delay = await asyncio.to_thread(
+                self._try_acquire_sync, fingerprint, background, datetime.now(timezone.utc)
+            )
             if ok:
                 return
             if max_wait is not None and (time.monotonic() - started + delay) > max_wait:
