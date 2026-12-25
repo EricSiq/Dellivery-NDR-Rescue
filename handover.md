@@ -155,3 +155,7 @@ The [workflow review](docs/CustomerWorkflowValidation.md) records 181 passing te
 ## Policy and reminder follow-up
 
 The [workflow validation](docs/CustomerWorkflowValidation.md) records the policy, timer and queue fixes. Local verification passed 187 tests with one skipped, JavaScript syntax validation and the isolated Edge walkthrough. The earlier memory study and its results remain unchanged.
+
+## Production readiness planning
+
+Phase 0 baseline and threat model are documented in [ProductionReadiness.md](docs/ProductionReadiness.md). The [implementation prompt](docs/ProductionImplementationPrompt.md) contains phase gates and test requirements. Baseline tests passed 187 with one skipped; production integrations and approvals remain open.

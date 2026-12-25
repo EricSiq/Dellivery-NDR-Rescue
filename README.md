@@ -6,6 +6,9 @@ The application also keeps a data-minimized conversation ledger in its configure
 
 The [memory evaluation](docs/memory-evaluation.md) records the paired synthetic comparison and its limitations.
 The [customer workflow validation](docs/CustomerWorkflowValidation.md) records edge cases, security checks and verification limits.
+The [production implementation prompt](docs/ProductionImplementationPrompt.md)
+and [readiness assessment](docs/ProductionReadiness.md) define the phased build
+and remaining owner decisions.
 
 ## Run locally
 

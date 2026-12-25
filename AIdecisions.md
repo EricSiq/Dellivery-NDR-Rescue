@@ -186,3 +186,7 @@ Preserve the deterministic language hint before masking, persist successful writ
 - Normalize invisible and compatibility characters for rule matching. Discard model entities for discount policy replies.
 - Restart inactivity timers after unverified rider claims and handback. Resolve reminder language against the current brand policy.
 - Keep the prepaid shipment read for verified payment links. Queue pagination now fetches only the requested page.
+
+## Production implementation planning
+
+- The [production prompt](docs/ProductionImplementationPrompt.md) defines gated phases for identity, distributed coordination, messaging, retention and security. The [readiness assessment](docs/ProductionReadiness.md) records baseline risks and owner decisions. External integrations remain disabled pending approval.
