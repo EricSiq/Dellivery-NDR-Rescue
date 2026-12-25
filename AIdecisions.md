@@ -176,3 +176,7 @@ Preserve the deterministic language hint before masking, persist successful writ
 
 - Compare ledger context in isolated paired synthetic conversations, with one retry of excluded pairs and explicit provider/context checks. The 61 matched pairs do not establish a reduction in hallucinations.
 - Give explicit refund and discount requests deterministic priority over actionable model classifications after the Hindi scenario produced an unexpected proposal. Retain regression tests across all four languages.
+
+## Customer workflow hardening
+
+- Keep explicit instruction overrides local, normalize opt-out variants, bound API mutation bodies and reject cross-origin Ops mutations. Retain deterministic confirmation and TMS reconciliation.

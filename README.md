@@ -5,6 +5,7 @@ A FastAPI application for resolving non-delivery reports, confirming customer re
 The application also keeps a data-minimized conversation ledger in its configured database. Its snapshots contain workflow facts and address-field presence, without customer text or address values. The default retention is seven days. See the [conversation memory design](docs/conversation-memory.md) for access, deletion and privacy limits.
 
 The [memory evaluation](docs/memory-evaluation.md) records the paired synthetic comparison and its limitations.
+The [customer workflow validation](docs/CustomerWorkflowValidation.md) records edge cases, security checks and verification limits.
 
 ## Run locally
 

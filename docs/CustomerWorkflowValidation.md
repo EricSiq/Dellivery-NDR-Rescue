@@ -1,0 +1,61 @@
+# Customer workflow validation
+
+## Scope
+
+The 25 December 2026 review used an isolated local database and synthetic
+TMS. No production customer data or live TMS writes were used. The tests exercise
+the HTTP workflow and the headless browser console. Model responses are mocked
+or use local rules in these tests, so the results do not establish live model
+accuracy or speech recognition quality.
+
+## Walkthrough and checks
+
+| Step | Evidence |
+| --- | --- |
+| Open a shipment and collect details | Local demo starts a conversation, accepts separate date and slot turns, and proposes a validated reattempt. |
+| Correct or abandon a proposal | A correction clears the old pending action. An ambiguous confirmation and an instruction to confirm do not write. Failed upstream reads cannot leave the old proposal confirmable. |
+| Update an address | Separate address fields survive an invalid or unserviceable pincode. The valid replacement uses the shipment city fallback and requires confirmation. |
+| Confirm and reconcile | Explicit confirmation creates one outbox operation. Injected lost acknowledgments trigger a read before retry with the same key. A wrong slot requires review. |
+| Opt out | STOP takes precedence over pending actions. Full-width and invisible-character variants and common English, Hinglish, Hindi and Tamil requests suppress further replies. |
+| Operator recovery | The browser smoke covers login, sync, chat, confirmation, STOP, inspection, policy editing, takeover and simulated speech eligibility. The local demo also tests correction and verification of a wrong slot. |
+
+## Adversarial checks and changes
+
+- Explicit instruction overrides, requests to bypass confirmation and requests
+  for the system prompt now stay local. They cannot produce an actionable model
+  proposal. Pattern matching covers selected examples and cannot detect every
+  adversarial instruction.
+- Ops mutations reject cross-origin browser requests. Authenticated command-line
+  clients without browser origin headers remain supported. The check supplements
+  HTTP Basic authentication and the browser same-origin policy.
+- API mutations now reject bodies larger than 64 KiB, including streamed bodies
+  without a declared length. Field-level validation remains in place.
+- Opt-out recognition normalizes compatibility characters and covers additional
+  no-contact phrases. Confirmation still requires an exact allowlisted response.
+- Tests reject path-like shipment identifiers and forged private tokens. The
+  UI uses text content for displayed user-controlled values. Address grounding,
+  schema validation and confirmation remain separate safeguards.
+
+## Verification
+
+Run from the repository root.
+
+```sh
+python -m pytest -q
+node --check frontend/app.js
+python -m browser_tests.smoke
+```
+
+The local run passed 181 tests with one skipped. JavaScript syntax validation
+and the isolated Edge walkthrough passed. Edge needed a host-level launch
+because its sandboxed launch was blocked by Windows permissions.
+
+## Limits and follow-up
+
+These checks are regression coverage, not a full penetration test. The public
+eval hooks deliberately remain unauthenticated when enabled for the grader.
+Restrict or disable them outside the intended demo environment. Distributed
+locking, infrastructure-level rate limits, independent security review and
+real messaging-channel verification remain necessary for production use.
+Live model quality, actual microphone capture and audible playback were not
+tested in this review.

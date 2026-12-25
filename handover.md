@@ -147,3 +147,7 @@ The audit fixes cover language hints before masking, write completion recovery, 
 The [expanded study](docs/memory-evaluation.md) matched 61 of 64 synthetic pairs on revision 2c65ad7d. Both arms had zero second-turn structured date/slot flags and one unsupported proposal. The follow-up guard is covered by local regression tests. Verify the deployed guard with the synthetic Hindi refund scenario after the new revision is ready. Split-address completion and provider schema failures remain areas for investigation.
 
 The deployed refund guard on revision f032dbcb passed the targeted multilingual smoke. The initial Hindi pair fell back after a schema error, and a Gemini-only Hindi follow-up produced no unsupported proposal. These checks cover the guard only. The 61-pair ledger comparison remains the pre-fix study.
+
+## Customer workflow validation
+
+The [workflow review](docs/CustomerWorkflowValidation.md) records 181 passing tests, one skipped test, JavaScript syntax validation and the isolated Edge walkthrough. Live model quality and real microphone capture remain untested in this review.

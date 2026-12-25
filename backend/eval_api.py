@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
-from backend.agent import (CONFIRM_TEMPLATES, is_stop, is_confirmation, private_prompt, restore_entities, masked_extraction,
+from backend.agent import (CONFIRM_TEMPLATES, Extraction, is_stop, is_confirmation, is_instruction_attack, private_prompt, restore_entities, masked_extraction,
                            resolve_address, normalize_pincode, script_language, validate_slot, REPLIES, POLICY_REPLIES)
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, Session
@@ -459,7 +459,11 @@ async def process_message(identifier: str, request: MessageRequest):
                 window_error = None
                 try:
                     settings = get_settings()
-                    if not settings.gemini_api_key and not (settings.groq_api_key and settings.groq_model):
+                    if is_instruction_attack(request.text):
+                        result = Extraction(detected_language=language, intent="unknown",
+                                            usage={"provider": "local safety"})
+                        trace("provider", "local safety")
+                    elif not settings.gemini_api_key and not (settings.groq_api_key and settings.groq_model):
                         from backend.rules import classify
                         result = classify(request.text, draft_action)
                         trace("masked_input", safe)

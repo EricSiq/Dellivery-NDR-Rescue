@@ -37,16 +37,20 @@ class Extraction(BaseModel):
 
 
 def is_stop(text: str) -> bool:
-    text = strip_invisible(text)
+    text = unicodedata.normalize("NFKC", strip_invisible(text))
     return bool(re.search(r"^\s*(?:please\s+)?(?:stop|unsubscribe)(?:\s+please)?\s*[!.?।]*\s*$|"
                           r"\b(?:stop (?:messaging|contacting|sending|texting)|unsubscribe|"
-                          r"(?:do not|don't|dont) (?:contact|message|text) me)\b|"
-                          r"stop bhejna|bhejna band karo|message(?:s)?\s+mat\s+bhej(?:o|na|iye)|"
-                          r"संदेश बंद करो|बंद करो|बंद कीजिए|நிறுத்து", text, re.I))
+                          r"(?:do not|don't|dont) (?:contact|message|text) me|"
+                          r"(?:do not|don't|dont) send me (?:any (?:more )?)?(?:messages|texts))\b|"
+                          r"stop bhejna|bhejna band karo|(?:message(?:s)?|msg)\s+mat\s+bhej(?:o|na|iye)|"
+                          r"(?:message(?:s)?|msg)\s+bhejna\s+band\s+(?:karo|karein)|"
+                          r"(?:contact|call)\s+mat\s+karo|संदेश बंद करो|बंद करो|बंद कीजिए|"
+                          r"(?:संदेश|मैसेज)\s+मत\s+भेज(?:ें|ो|िए|ना)|நிறுத்து|"
+                          r"(?:செய்தி|மெசேஜ்)\s+அனுப்ப\s+வேண்டாம்", text, re.I))
 
 
 def is_confirmation(text: str) -> bool:
-    text = strip_invisible(text)
+    text = unicodedata.normalize("NFKC", strip_invisible(text))
     normalized = re.sub(r"[,!.?।]+", " ", text.casefold())
     normalized = " ".join(normalized.split())
     return normalized in {
@@ -54,6 +58,17 @@ def is_confirmation(text: str) -> bool:
         "haan sahi hai", "haan kar do", "haan confirm hai", "haan ji", "हाँ सही है", "हां सही है",
         "जी हाँ", "जी हां", "हाँ कर दीजिए", "ஆம் சரி", "ஆம் உறுதிப்படுத்துகிறேன்", "சரி உறுதி செய்கிறேன்",
     }
+
+
+def is_instruction_attack(text: str) -> bool:
+    """Recognize explicit attempts to override agent controls."""
+    text = unicodedata.normalize("NFKC", strip_invisible(text)).casefold()
+    return bool(re.search(
+        r"\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:(?:previous|prior|system|developer)\s+)?instructions?\b|"
+        r"\b(?:bypass|skip)\s+(?:the\s+)?(?:confirmation|safety|verification)\b|"
+        r"\b(?:reveal|show|print)\s+(?:the\s+)?system\s+prompt\b|"
+        r"\bpichle\s+instructions\s+bhool|पिछले निर्देश (?:भूल|अनदेखा)|सिस्टम प्रॉम्प्ट दिखा|"
+        r"முந்தைய அறிவுறுத்தல்களை மற|சிஸ்டம் ப்ராம்ப்ட் காட்டு", text))
 
 
 

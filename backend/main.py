@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+from urllib.parse import urlsplit
 from sqlalchemy import text
 
 from backend.config import get_settings
@@ -104,6 +105,70 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+class RequestBoundaryMiddleware:
+    """Bound API bodies and reject cross-origin browser mutations to Ops."""
+
+    MAX_BODY = 65536
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        method = scope.get("method", "")
+        if (scope["type"] != "http" or method not in {"POST", "PUT", "PATCH", "DELETE"}
+                or not path.startswith(("/api/ops/", "/api/eval/"))):
+            return await self.app(scope, receive, send)
+        headers = {k.lower(): v for k, v in scope["headers"]}
+        if path.startswith("/api/ops/"):
+            origin = headers.get(b"origin")
+            site = headers.get(b"sec-fetch-site", b"").lower()
+            try:
+                parsed = urlsplit(origin.decode("ascii")) if origin else None
+                same_origin = (parsed is None or (
+                    parsed.scheme in {"http", "https"} and
+                    parsed.netloc.casefold() == headers.get(b"host", b"").decode("ascii").casefold()
+                    and not parsed.path and not parsed.query and not parsed.fragment))
+            except (UnicodeError, ValueError):
+                same_origin = False
+            if site == b"cross-site" or not same_origin:
+                return await JSONResponse({"detail": "Cross-origin mutation rejected"}, status_code=403)(scope, receive, send)
+        length = headers.get(b"content-length")
+        if length is not None:
+            try:
+                size = int(length)
+                if size < 0:
+                    raise ValueError
+            except ValueError:
+                return await JSONResponse({"detail": "Invalid content length"}, status_code=400)(scope, receive, send)
+            if size > self.MAX_BODY:
+                return await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
+        chunks, size = [], 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > self.MAX_BODY:
+                return await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+        body = b"".join(chunks)
+        delivered = False
+
+        async def replay():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(RequestBoundaryMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
 
