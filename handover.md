@@ -1,5 +1,30 @@
 # Handover
 
+## Public validation update — 25 December 2026
+
+The [public console and walkthrough](https://dellivery-ndr-rescue-6lww.onrender.com/) and readiness endpoint responded successfully. The public disposable-tenant smoke verified a scheduled reattempt in TMS, no duplicate write after repeated confirmation, an opt-out and suppression after STOP. The smoke creates a fresh sandbox tenant and does not expose its key.
+
+Render configuration was updated through the connected MCP for Gemini, the sandbox eval gate and the previously missing encryption key. Public eval initially returned 404 and then 503 before the updated deployment became live. Keep the encryption key stable once records exist. The hosted demo accepts anonymous eval requests and must remain isolated from production.
+
+The paced local Gemini validation passed five synthetic cases, including English, Hinglish, Hindi and Tamil. The four-case live model cost sample scheduled four reattempts using a local TMS and estimated ₹0.02273 in model tokens per scheduled reattempt. The estimate uses the rate assumptions in README and excludes messaging, hosting and voice.
+
+The approved initial setup provisioned free Render PostgreSQL and configured a disposable demo tenant and Ops login. The authenticated public smoke passed login, inspector, Gemini proposal, confirmed TMS write, STOP suppression and the recovery endpoint. The deployed inspector also returned Gemini and the expected language for English, Hinglish, Hindi and Tamil. Hosted synthetic turn estimates ranged from ₹0.02190 to ₹0.02314 at the documented token rates.
+
+The first readiness request after a 16-minute probe delay took 328 ms and the next took 94 ms. Deployments occurred during that interval. A later measurement on revision `7ade747` waited 20 minutes after deployment without app requests. The first readiness response took 28,375 ms and the next took 109 ms. This is consistent with a free-instance wake-up. Platform spin-down was not independently observed.
+
+The demo login and TMS key are in the ignored local `.env.ops.local` file. Render free PostgreSQL expires after 30 days. Native Chrome speech synthesis emitted start and end events on the public console in a headless test. Physical speaker output was not verified. Microphone testing was skipped at the user's request. The recovery endpoint was reachable; the public check did not inject a lost acknowledgment into the hosted service. Local reconciliation tests cover that fault.
+
+A database credential appeared in a tool result during setup. With approval, a replacement was created and configured on Render. The database showed one connection for the replacement and zero for the old credential. The old credential was revoked. Readiness and authenticated Ops reads passed afterward, with five conversations retained across deployment. Keep connection strings and all demo credentials out of Git.
+
+## Current follow-up
+
+- Real microphone recognition and audible speaker output remain unverified. Microphone testing was deferred by the user. Obtain fresh consent before testing it.
+- Validate the walkthrough with Ritu and measure delivered-rescue costs using actual delivery outcomes and spend.
+- Production messaging, distributed coordination, retention controls and a security review remain outside the public demo.
+- The final documented deployment `adbbb29` returned ready and authenticated Ops reads after the documentation push.
+
+## Historical notes
+
 The public service at https://dellivery-ndr-rescue-6lww.onrender.com/ returned 404 at the root on revision `ecf5197`, while `/ui/` and `/health/ready` returned 200. The root redirect fix was pushed in `db06228`. The deployed revision `ff54b50` returned 200 after redirecting the root to `/ui/`, and readiness returned 200.
 
 ## Public deployment access check
@@ -41,7 +66,7 @@ GitHub Verify passed on commits `3e84118` and `3712e6f`, including PostgreSQL, C
 
 Follow [README.md](README.md) for local synthetic setup, environment variables, demo login and commands. For a hosted instance, use PostgreSQL, HTTPS, one worker and a disposable TMS tenant. Enable the anonymous eval hooks only on the intended sandbox deployment.
 
-## Remaining work
+## Historical remaining work as of 24 December
 
 1. Configure real Gemini and Groq credentials and verify model availability, multilingual quality, quotas, pricing and data terms. Run a fresh model-assisted slice before a full corpus run.
 2. Deploy using [render.yaml](render.yaml) and the [deployment guide](docs/Deployment.md) when an authorized hosting account and managed PostgreSQL URL are configured. Measure cold/warm latency, verify public eval routes and Ops login in a fresh browser, and record the URL and revision in the README.
@@ -53,21 +78,3 @@ Follow [README.md](README.md) for local synthetic setup, environment variables, 
 ## Recovery
 
 Use the authenticated Ops recovery button for pending operations. Recovery reads shipment state before any retry and retains the original key and attempt budget. Review dead letters and the remote timeline manually. Never replay a write with a new key just to clear an error. Preserve the encryption key for existing records.
-# Public validation update — 25 December 2026
-
-The [public console and walkthrough](https://dellivery-ndr-rescue-6lww.onrender.com/) and readiness endpoint responded successfully. The public disposable-tenant smoke verified a scheduled reattempt in TMS, no duplicate write after repeated confirmation, an opt-out and suppression after STOP. The smoke creates a fresh sandbox tenant and does not expose its key.
-
-Render configuration was updated through the connected MCP for Gemini, the sandbox eval gate and the previously missing encryption key. Public eval initially returned 404 and then 503 before the updated deployment became live. Keep the encryption key stable once records exist. The hosted demo accepts anonymous eval requests and must remain isolated from production.
-
-The paced local Gemini validation passed five synthetic cases, including English, Hinglish, Hindi and Tamil. The four-case live model cost sample scheduled four reattempts using a local TMS and estimated ₹0.02273 in model tokens per scheduled reattempt. The estimate uses the rate assumptions in README and excludes messaging, hosting and voice.
-
-The approved initial setup provisioned free Render PostgreSQL and configured a disposable demo tenant and Ops login. The authenticated public smoke passed login, inspector, Gemini proposal, confirmed TMS write, STOP suppression and the recovery endpoint. The deployed inspector also returned Gemini and the expected language for English, Hinglish, Hindi and Tamil. Hosted synthetic turn estimates ranged from ₹0.02190 to ₹0.02314 at the documented token rates.
-
-The first readiness request after a 16-minute probe delay took 328 ms and the next took 94 ms. Deployments occurred during that interval. A later measurement on revision `7ade747` waited 20 minutes after deployment without app requests. The first readiness response took 28,375 ms and the next took 109 ms. This is consistent with a free-instance wake-up. Platform spin-down was not independently observed.
-
-The demo login and TMS key are in the ignored local `.env.ops.local` file. Render free PostgreSQL expires after 30 days. Native Chrome speech synthesis emitted start and end events on the public console in a headless test. Physical speaker output was not verified. Microphone testing was skipped at the user's request. The recovery endpoint was reachable; the public check did not inject a lost acknowledgment into the hosted service. Local reconciliation tests cover that fault.
-
-A database credential appeared in a tool result during setup. With approval, a replacement was created and configured on Render. The database showed one connection for the replacement and zero for the old credential. The old credential was revoked. Readiness and authenticated Ops reads passed afterward, with five conversations retained across deployment. Keep connection strings and all demo credentials out of Git.
-
-Earlier notes below describe historical deployment state and are superseded by this update where they conflict.
-
