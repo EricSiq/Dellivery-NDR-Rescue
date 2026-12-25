@@ -6,7 +6,7 @@ import uuid
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from sqlalchemy import select, update
 from pydantic import BaseModel, Field
@@ -79,7 +79,7 @@ def update_brand(brand: str, body: BrandPolicyUpdate):
 
 
 @router.get("/conversations", dependencies=[Depends(authorize)])
-def conversations(state: str | None = None):
+def conversations(state: str | None = None, offset: int = Query(default=0, ge=0)):
     with Session() as session:
         query = select(Conversation).where(Conversation.tenant_id == demo_tenant())
         if state:
@@ -88,7 +88,7 @@ def conversations(state: str | None = None):
                  "brand": row.brand, "suspected_fake_attempt": row.suspected_fake_attempt,
                  "events": [{k: v for k, v in event.items() if k not in {"sealed", "transcript_sealed"}}
                             for event in row.events]}
-                for row in session.scalars(query.order_by(Conversation.created_at.desc(), Conversation.id.desc()).limit(200))]
+                for row in session.scalars(query.order_by(Conversation.created_at.desc(), Conversation.id.desc()).offset(offset).limit(200))]
 
 
 @router.get("/conversations/{identifier}/transcript")

@@ -105,6 +105,9 @@ def complete_write(session, conversation, item):
         conversation.state = "RESOLVED"
         conversation.pending = None
     session.commit()
+    if conversation.state == "RESOLVED":
+        from backend import reminders
+        reminders.cancel(conversation.id)
 
 
 async def execute_outbox(session, client, conversation, operation, action, payload):
@@ -304,6 +307,7 @@ async def stop_conversation(identifier, text):
         scope = (row.tenant_id, row.awb)
         operation = operation_key(row.tenant_id, row.awb, row.ndr_id, "opt_out", {})
         peers = select(Conversation.id).where(Conversation.tenant_id == row.tenant_id, Conversation.awb == row.awb)
+        peer_ids = list(session.scalars(peers))
         session.execute(update(Conversation).where(Conversation.id.in_(peers)).values(
             suppressed=True, state="OPTED_OUT", pending=None))
         session.execute(update(Outbox).where(Outbox.conversation_id.in_(peers),
@@ -319,6 +323,9 @@ async def stop_conversation(identifier, text):
         row.events = [*row.events, event]
         if not session.get(Outbox, operation):
             session.add(Outbox(key=operation, conversation_id=identifier, action="opt_out", payload={}))
+    from backend import reminders
+    for peer_id in peer_ids:
+        reminders.cancel(peer_id)
     async with conversation_locks[identifier]:
         async with shipment_locks[scope]:
             with Session() as session:
@@ -424,6 +431,7 @@ async def process_message(identifier: str, request: MessageRequest):
                 safe, vault = private_prompt(request.text)
                 draft_action = (conversation.pending or {}).get("draft_action")
                 draft = None
+                invalid_pincode = False
                 try:
                     settings = get_settings()
                     if not settings.gemini_api_key and not (settings.groq_api_key and settings.groq_model):
@@ -490,6 +498,7 @@ async def process_message(identifier: str, request: MessageRequest):
                             trace("pincode_check", {"valid": pin_result.get("valid"),
                                                     "serviceable": pin_result.get("serviceable")})
                             if not pin_result.get("valid") or not pin_result.get("serviceable"):
+                                invalid_pincode = True
                                 details.pop("pincode", None)
                                 draft = details or None
                             elif details.get("line1") and details.get("landmark"):
@@ -497,6 +506,7 @@ async def process_message(identifier: str, request: MessageRequest):
                             else:
                                 draft = details
                         else:
+                            invalid_pincode = bool(pin)
                             trace("pincode_check", {"valid": False, "serviceable": False, "source": "local_format"})
                             if details:
                                 details.pop("pincode", None)
@@ -521,7 +531,8 @@ async def process_message(identifier: str, request: MessageRequest):
                         conversation.pending = ({"draft_action": action, "draft": seal(draft)}
                             if draft and action_allowed(session, conversation, action) else None)
                         conversation.state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
-                        reply = POLICY_REPLIES[language].get(action, REPLIES[language]["clarify"])
+                        reply = (REPLIES[language]["pincode_invalid"] if invalid_pincode else
+                                 POLICY_REPLIES[language].get(action, REPLIES[language]["clarify"]))
                 except (ValueError, KeyError, TypeError):
                     conversation.pending = None
                     reply = REPLIES[language]["details"]

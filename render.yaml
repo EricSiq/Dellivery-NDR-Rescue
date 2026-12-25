@@ -18,6 +18,10 @@ services:
         sync: false
       - key: DEMO_TMS_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
       - key: ENCRYPTION_KEY
         generateValue: true
       - key: OPS_USERNAME

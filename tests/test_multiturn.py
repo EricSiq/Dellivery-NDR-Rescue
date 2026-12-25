@@ -59,6 +59,13 @@ async def test_details_can_be_supplied_in_separate_turns(monkeypatch):
             cid = await start("DEMO0002")
             await say(cid, "address: 12 Sample Road")
             await say(cid, "landmark: School")
+            assert "pincode" in (await say(cid, "41102"))[0]["text"].lower()
+            rejected = await say(cid, "999999")
+            assert "pincode" in rejected[0]["text"].lower()
+            assert "serviceable" in rejected[0]["text"].lower()
+            with sessions() as session:
+                pending = session.get(Conversation, cid).pending
+                assert eval_api.unseal(pending["draft"]) == {"line1": "12 Sample Road", "landmark": "School"}
             assert "confirm" in (await say(cid, "411021"))[0]["text"].lower()
             await say(cid, "Yes, correct")
             address = demo_mock().shipments["DEMO0002"]["address"]

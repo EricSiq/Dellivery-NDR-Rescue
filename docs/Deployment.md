@@ -15,7 +15,7 @@ The [public Render console](https://dellivery-ndr-rescue-6lww.onrender.com/) ser
 
 The public smoke and authenticated model checks are documented in [handover](../handover.md). A 20-minute idle probe on revision `7ade747` measured 28.375 seconds for the first readiness request and 109 ms warm. Platform spin-down was not independently observed. Check the grader deadline and pre-warm if permitted. Free PostgreSQL expires after 30 days. Export required data before expiry and arrange replacement storage.
 
-## 4. Operate and recover
+## Operate and recover
 
 Monitor health, error rate, queue age, failed and ambiguous writes, TMS 429s, polling lag, worker heartbeat, model availability, cost and usage. Logs contain correlation IDs and sanitized events only. Check quotas before the walkthrough and wake the free service in advance if allowed. Cold-start latency and background delay must remain explicit limitations.
 

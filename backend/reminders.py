@@ -66,6 +66,12 @@ def schedule(identifier, created, reminded=False):
     task.add_done_callback(lambda finished: tasks.pop(identifier, None) if tasks.get(identifier) is finished else None)
 
 
+def cancel(identifier):
+    task = tasks.pop(identifier, None)
+    if task is not None:
+        task.cancel()
+
+
 def resume():
     global active
     active = True

@@ -168,6 +168,7 @@ CONFIRM_TEMPLATES = {
 
 REPLIES = {
     "en": {
+        "pincode_invalid": "That pincode is invalid or unserviceable. Please share another six-digit pincode.",
         "clarify": "Please tell us how we can help with your delivery.",
         "details": "Please share the delivery day and time slot, or the complete address and landmark.",
         "recorded": "Your confirmed request has been recorded.",
@@ -177,6 +178,7 @@ REPLIES = {
         "review": "The delivery desk needs to review this request.",
     },
     "hi": {
+        "pincode_invalid": "यह पिनकोड अमान्य है या सेवा क्षेत्र में नहीं है। कृपया दूसरा छह अंकों का पिनकोड बताएं।",
         "clarify": "कृपया बताएं कि डिलीवरी में हम आपकी कैसे मदद कर सकते हैं।",
         "details": "कृपया डिलीवरी का दिन और समय या पूरा पता और पास की पहचान बताएं।",
         "recorded": "आपका पुष्टि किया गया अनुरोध दर्ज हो गया है।",
@@ -186,6 +188,7 @@ REPLIES = {
         "review": "डिलीवरी डेस्क को इस अनुरोध की जाँच करनी होगी।",
     },
     "ta": {
+        "pincode_invalid": "இந்த பின்கோடு செல்லாது அல்லது சேவை இல்லை. வேறு ஆறு இலக்க பின்கோடைத் தெரிவிக்கவும்.",
         "clarify": "உங்கள் டெலிவரிக்கு எப்படி உதவலாம் என்று சொல்லுங்கள்.",
         "details": "டெலிவரி நாள் மற்றும் நேரம் அல்லது முழு முகவரி மற்றும் அடையாளத்தைத் தெரிவிக்கவும்.",
         "recorded": "உங்கள் உறுதிப்படுத்தப்பட்ட கோரிக்கை பதிவு செய்யப்பட்டது.",
@@ -195,6 +198,7 @@ REPLIES = {
         "review": "இந்தக் கோரிக்கையை டெலிவரி குழு சரிபார்க்க வேண்டும்.",
     },
     "hinglish": {
+        "pincode_invalid": "Yeh pincode invalid hai ya serviceable nahi hai. Koi aur six-digit pincode bataiye.",
         "clarify": "Delivery mein hum kaise madad karein, bata dijiye.",
         "details": "Delivery ka din aur time slot ya poora address aur landmark bata dijiye.",
         "recorded": "Aapki confirmed request record ho gayi hai.",

@@ -41,13 +41,13 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
     elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit)|राइडर.*(नहीं|नही)|(?:ரைடர்|ஓட்டுநர்|விநியோகஸ்தர்).*(?:அழைக்கவில்லை|வரவில்லை|வரவில்லைய|தொடர்பு கொள்ளவில்லை)"):
         intent = "fake_attempt_claim"
     elif has(r"\b(address|pincode|landmark|line1)\b|पता|முகவரி") or (
-        previous_intent == "address_update" and has(r"\b(city|pin)\b|(?<!\d)\d{6}(?!\d)|शहर|நகரம்")
+        previous_intent == "address_update" and has(r"\b(city|pin)\b|(?<!\d)\d{5,7}(?!\d)|शहर|நகரம்")
     ):
         intent = "address_update"
         entities = parse_address(text)
         if entities:
             return Extraction(detected_language=language, intent=intent, entities=entities)
-        pin = re.search(r"(?<!\d)\d{6}(?!\d)", text)
+        pin = re.search(r"(?<!\d)\d{5,7}(?!\d)", text)
         fields = {}
         for field, aliases in {"line1": "line1|address|पता|முகவரி", "landmark": "landmark|पास|அருகில்",
                                "city": "city|शहर|நகரம்"}.items():

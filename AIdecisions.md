@@ -1,5 +1,9 @@
 # AI decisions
 
+## Audit follow-up
+
+Pincode rejection keeps the encrypted address draft and asks for a replacement in the customer's language. Ops queue reads accept an offset, background job progress is displayed in the console, and reminder timers are cancelled after STOP or a completed write. The Render Blueprint requests a Gemini key and specifies the configured default model. The demo still relies on a single process and local scheduled tasks.
+
 # Live validation update
 
 The approved public demo uses a free Render PostgreSQL database with hosted-mode database validation enabled. Keep the demo isolated and export required data before the free database expires after 30 days. Ops credentials and the disposable TMS key are stored outside Git. The deployed inspector confirmed Gemini for all four language cases.

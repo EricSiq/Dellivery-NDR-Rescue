@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import asyncio
 
 import httpx
 import pytest
@@ -57,3 +58,28 @@ def test_reminder_then_handoff_once(database):
     with database() as session:
         assert session.get(Conversation, "mine").state == "HUMAN_TAKEOVER"
         assert session.get(Conversation, "other").reminder_sent is False
+
+
+async def test_queue_offset_and_validation(database):
+    tenant = eval_api.tenant_id("demo-key")
+    with database.begin() as session:
+        for index in range(205):
+            session.add(Conversation(id=f"queue-{index}", awb=f"awb-{index}", ndr_id="n",
+                                     tenant_id=tenant, credential="encrypted"))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
+                                 auth=("demo", "password")) as client:
+        first = (await client.get("/api/ops/conversations")).json()
+        second = (await client.get("/api/ops/conversations?offset=200")).json()
+        assert len(first) == 200 and len(second) == 6
+        assert {row["id"] for row in first}.isdisjoint({row["id"] for row in second})
+        assert (await client.get("/api/ops/conversations?offset=-1")).status_code == 422
+
+
+async def test_cancel_reminder_task(monkeypatch):
+    monkeypatch.setattr(reminders, "active", True)
+    reminders.schedule("test-cancel", datetime.now(timezone.utc))
+    task = reminders.tasks["test-cancel"]
+    reminders.cancel("test-cancel")
+    await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled()
+    assert "test-cancel" not in reminders.tasks

@@ -131,8 +131,14 @@ document.getElementById("reminders").onclick = async () => {
 };
 document.getElementById("refresh-outcomes").onclick = async () => {
   try {
-    const result = await post("/api/ops/refresh-outcomes", {});
-    status.textContent = "Outcome refresh " + result.state + ". Reload metrics after it completes.";
+    let result = await post("/api/ops/refresh-outcomes", {});
+    while (result.state === "running") {
+      status.textContent = "Outcome refresh running. Checked " + result.checked + ", errors " + result.errors + ".";
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      result = await load("/api/ops/refresh-outcomes");
+    }
+    status.textContent = "Outcome refresh " + result.state + ". Checked " + result.checked + ", errors " + result.errors + ".";
+    if (result.state === "complete") document.getElementById("metrics").textContent = JSON.stringify(await load("/api/ops/metrics"), null, 2);
   } catch (error) { status.textContent = error.message; }
 };
 document.getElementById("load-brands").onclick = async () => {
@@ -191,8 +197,13 @@ document.getElementById("operator-refresh").onclick = async () => {
 };
 document.getElementById("sync").onclick = async () => {
   try {
-    const result = await post("/api/ops/sync", {});
-    status.textContent = "Sync " + result.state + ". Reload the queue to see results.";
+    let result = await post("/api/ops/sync", {});
+    while (result.state === "running") {
+      status.textContent = "Sync running. Processed " + result.processed + ".";
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      result = await load("/api/ops/sync");
+    }
+    status.textContent = "Sync " + result.state + ". Processed " + result.processed + ". Reload the queue to see results.";
   } catch (error) { status.textContent = error.message; }
 };
 async function post(path, body) {

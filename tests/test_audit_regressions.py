@@ -1,6 +1,7 @@
 
 import httpx
 import pytest
+from datetime import datetime
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -8,6 +9,7 @@ from backend import eval_api, recovery
 from backend.rules import classify
 from backend.store import Base, Conversation, Outbox
 from evals.public_helpers import unused_ndr_awbs
+from evals import public_helpers
 
 
 def test_tamil_fake_attempt():
@@ -60,3 +62,37 @@ def test_public_selection_skips_used_and_duplicate_awbs():
                            [{"awb": "used"}, {"awb": "a"}, {"awb": "a"}, {"awb": "b"}], 2) == ["a", "b"]
     with pytest.raises(ValueError, match="Insufficient"):
         unused_ndr_awbs(FakeTMS(), "https://test", {}, [], 4)
+
+
+def test_saturday_delivery_phrase_is_understood(monkeypatch):
+    class Saturday(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 19, 12, tzinfo=tz)
+    monkeypatch.setattr(public_helpers, "datetime", Saturday)
+    _, offset, phrase = public_helpers.delivery_day()
+    assert offset == 2
+    assert classify("Deliver " + phrase + " morning").entities["day_offset"] == 2
+
+
+def test_complete_write_observes_concurrent_stop(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'stop.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    with sessions.begin() as session:
+        session.add(Conversation(id="c", tenant_id="t", awb="a", ndr_id="n", credential="x",
+                                 state="WRITING_TO_TMS"))
+        session.add(Outbox(key="k", conversation_id="c", action="reattempt", payload={}, status="IN_FLIGHT"))
+    with sessions() as writer:
+        row = writer.get(Conversation, "c")
+        item = writer.get(Outbox, "k")
+        with sessions.begin() as stop:
+            stopped = stop.get(Conversation, "c")
+            stopped.suppressed = True
+            stopped.state = "OPTED_OUT"
+        item.status = "SUCCEEDED"
+        eval_api.complete_write(writer, row, item)
+    with sessions() as session:
+        assert session.get(Conversation, "c").state == "OPTED_OUT"
+        assert session.get(Outbox, "k").status == "SUCCEEDED"
+    engine.dispose()

@@ -1,5 +1,9 @@
 # Handover
 
+## Latest audit follow-up
+
+The Ops API supports an `offset` query parameter for queue records after the first 200. Sync and outcome refresh display their progress in the console. Rejected pincodes retain address drafts and prompt for a replacement. Reminder tasks are cancelled on STOP and successful writes. A fresh Render Blueprint requests a Gemini key and supplies a model default. The public deployment must be checked separately after the updated revision is deployed.
+
 ## Public validation update — 25 December 2026
 
 The [public console and walkthrough](https://dellivery-ndr-rescue-6lww.onrender.com/) and readiness endpoint responded successfully. The public disposable-tenant smoke verified a scheduled reattempt in TMS, no duplicate write after repeated confirmation, an opt-out and suppression after STOP. The smoke creates a fresh sandbox tenant and does not expose its key.
