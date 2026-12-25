@@ -86,6 +86,14 @@ def test_script_language_prefers_majority_script():
     assert script_language("என் முகவரி கோவில் தெரு, क") == "ta"
 
 
+def test_labeled_invalid_pincode_is_captured_for_rejection():
+    eng = classify("Update address: 12 MG Road, landmark: City Mall, city: Pune, pincode: 123")
+    assert eng.intent == "address_update"
+    assert eng.entities == {"line1": "12 MG Road", "landmark": "City Mall", "city": "Pune", "pincode": "123"}
+    assert classify("पता: 12 रोड, पिनकोड: 1234").entities["pincode"] == "1234"
+    assert classify("முகவரி: 12 தெரு, பின்கோடு: 12345678").entities["pincode"] == "12345678"
+
+
 async def test_sunday_rejection_policy_outcome_and_bcp47_locale(monkeypatch):
     settings = get_settings()
     for key, value in {

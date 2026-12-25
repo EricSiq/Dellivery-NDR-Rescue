@@ -55,14 +55,17 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         entities = parse_address(text)
         if entities:
             return Extraction(detected_language=language, intent=intent, entities=entities)
-        pin = re.search(r"(?<!\d)\d{5,7}(?!\d)", text)
+        pin_match = re.search(r"(?<!\d)\d{5,7}(?!\d)", text)
+        labeled_pin = None if pin_match else re.search(
+            r"(?:pincode|pin|postal code|पिनकोड|பின்கோடு)\s*[:=]\s*(\d{1,4}|\d{8,})(?!\d)", text, re.I)
+        pin_value = pin_match.group() if pin_match else (labeled_pin.group(1) if labeled_pin else None)
         fields = {}
         for field, aliases in {"line1": "line1|address|पता|முகவரி", "landmark": "landmark|पास|அருகில்",
                                "city": "city|शहर|நகரம்"}.items():
             match = re.search(rf"(?:{aliases})\s*[:=]\s*([^,;\n]+)", text, re.I)
             if match:
                 fields[field] = match.group(1).strip()
-        entities = {**fields, **({"pincode": pin.group()} if pin else {})}
+        entities = {**fields, **({"pincode": pin_value} if pin_value else {})}
     elif has(r"\b(prepaid|pay online|online payment|online pay|upi)\b|ऑनलाइन भुगतान|प्रीपेड|ஆன்லைனில்|ஆன்லைன்"):
         intent = "prepaid"
     elif has(r"\b(rto|return (the |my |it|this)|send back|cancel (it|this|the order|my order|karo)|never ordered|don't want it|dont want it|order hi nahi kiya|wapas (?:le jao|bhej))\b|वापस|रद्द|திருப்பி அனுப்|ரத்து"):

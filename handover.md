@@ -1,5 +1,38 @@
 # Handover
 
+## Frontend UI/UX overhaul & real-user QA — 25 December 2026
+
+A full operational paper-technical UI/UX overhaul was planned in [docs/UIUXDesign.md](docs/UIUXDesign.md), implemented across [frontend/index.html](frontend/index.html), [frontend/style.css](frontend/style.css), and [frontend/app.js](frontend/app.js), visually inspected across desktop (`1440px`), tablet (`900px`), and mobile (`390px`/`320px`), and pushed in commits `5b8a52f` (explainability API, PII masking hardening, multilingual edge cases) and `2569135` (Ops console overhaul).
+
+### Bugs & QoL issues caught during real-user/client QA and rectified
+
+| Area | Issue found in live Playwright QA | Fix applied |
+| --- | --- | --- |
+| Pre-login actions | Clicking `Sync NDRs` or `Start chat` before signing in sent an empty `Authorization` header (triggering FastAPI `401` / browser Basic Auth prompt behavior). | Added `requireAuth()` guard showing `"Sign in with Demo username and password first."` before any fetch. |
+| Error transparency | Non-OK responses showed bare `"Request failed: 409"` / `"422"` / `"403"`. | Added `formatHttpError()` to append FastAPI's JSON `detail` string while keeping the status code. |
+| Stale state after mutations | `Sync NDRs` required manual `Load queue`, `#queue-state` change did not reload, and `Take over`, `Hand back`, and `Verify corrected TMS state` left stale badges in the inspector. | Added `refreshWorkspace()` and `refreshAndReselect()` to sync queue, KPIs, outbox, suggestions, and the active inspector (preserving expanded explanations). |
+| Silent simulator buttons | `Send`, `Check for operator replies`, and `Refresh outbox status` silently returned when no chat was active. | Added warning feedback (`"Start a chat with a sandbox AWB first."`). |
+| Keyboard & form ergonomics | `Operator reply` was not in a `<form>`, so pressing `Enter` did nothing and blank replies hit the server. | Wrapped in `<form class="reply-row">` with `type="submit"` and local blank-input guard. |
+| Accessibility | `Operator reply` input and all 10 brand-policy tone `<select>` elements lacked explicit labels. | Added `aria-label="Operator reply"` and `aria-label="Tone for <brand>"`. |
+| Navigation affordance | Clicking `Outbox` or `Policies` in the segmented top nav scrolled to a collapsed `<details>` header. | Auto-open the target section's `details.section-details` on nav click. |
+| Mobile overflow & spacing | Visual inspection caught a `49px` mobile overflow from `.footer-inner .mono-label { white-space: nowrap }` and cramped spacing between `Outbox status`/`Brand policy` titles and badges. | Allowed footer label wrapping, added `min-width: 0` / `minmax(0, 1fr)` grid constraints, grouped summary title+badge cleanly, and formatted discrepancy slots as `date · slot`. |
+| Invalid pincode feedback | Customer input `"Update address: ..., pincode: 123"` silently dropped `"123"` in `backend/rules.py` and replied with the generic clarify message. | Captured explicitly labeled invalid pincodes (`1–4` or `8+` digits) in `classify()` so `eval_api.py` records `invalid_format`, keeps the draft, and replies with `pincode_invalid`. Added regression test in `tests/test_multilingual_edge_cases.py`. |
+
+### Verification evidence
+
+- `node --check frontend/app.js` → passed.
+- `uv run python -m scripts.check_secrets` → `0 potential issues`.
+- `uv run pytest -q` → `136 passed, 1 skipped` (PostgreSQL test skipped locally because `TEST_POSTGRES_URL` is unset).
+- `uv run --group browser python -m browser_tests.smoke` → `Local browser console smoke passed.` (zero JS errors).
+- Live Playwright real-user matrix verified: pre-login guards, silent-click guards, nav auto-open, `403` detail, auto-refresh on `Sync NDRs` & `#queue-state`, invalid AWB `502` handling, Hinglish (`kal subah` / `haan ji`), Hindi (`कल सुबह` / `जी हाँ`), Tamil (`நாளை காலை` / `ஆம், சரி`), bad pincode draft preservation (`"That pincode is invalid or unserviceable..."`), `DEMO0001` fake-attempt claim warning (`Unverified rider claim`), `Take over` / `Hand back` badge refresh, `422` unsupported promise detail, `Enter` submit & blank guard on operator reply, `DEMO0006` wrong-slot discrepancy (`409 — TMS still differs` → repair → `Correction verified: RESOLVED` with `correction_verified` preserved), `View`/`Forget memory`, `Reveal transcript`, brand-policy persistence, 0 unlabeled inputs, 0 duplicate IDs, 0 JS errors, and `0px` horizontal overflow at `1440px`, `1024px`, `768px`, `390px`, and `320px`.
+
+### Remaining frontend/deployment checks
+
+- Confirm the Render free-tier web service redeploys cleanly from the latest pushed commit and test cold-start wake-hint UX against the live URL.
+- Run `browser_tests/public_voice.py` against the live console when verifying hosted speech synthesis.
+- Real microphone capture and audible speaker output remain deferred pending user consent.
+- CI PostgreSQL integration test (`TEST_POSTGRES_URL`) runs in GitHub Actions.
+
 ## Conversation memory
 
 The demo stores data-minimized conversation snapshots in the configured application database. The default retention is seven days and can be changed with `MEMORY_RETENTION_DAYS`. Authenticated tenant-scoped Ops endpoints can inspect the latest snapshot or delete a conversation's ledger entries. Cleanup excludes expired facts from reads immediately and removes rows at startup, during active hourly cleanup, and on later writes for that conversation. Existing transcripts, encrypted drafts, outbox records and backups have separate retention requirements. See [conversation memory](docs/conversation-memory.md).
