@@ -61,7 +61,7 @@ async def test_stop_during_recovery_prevents_another_post(monkeypatch, tmp_path)
                         lambda base, key, limiter: TMSClient("https://mock.test", key, limiter, mock.transport()))
     writes = []
 
-    async def interrupted(client, awb, action, payload, key, before_attempt, attempts_used):
+    async def interrupted(client, awb, action, payload, key, before_attempt, attempts_used, pre_timeline_count=None):
         before_attempt()
         writes.append(key)
         with sessions.begin() as session:

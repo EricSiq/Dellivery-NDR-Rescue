@@ -156,6 +156,7 @@ async def execute_outbox(session, client, conversation, operation, action, paylo
         session.commit()
         raise HTTPException(503, "TMS write requires operator review") from None
     except WriteDiscrepancy as error:
+        lock_shipment_xact(session, conversation.tenant_id, conversation.awb)
         item.status = "NEEDS_REVIEW"
         session.refresh(conversation)
         conversation.pending = None
@@ -163,6 +164,7 @@ async def execute_outbox(session, client, conversation, operation, action, paylo
             conversation.state = "HUMAN_TAKEOVER"
         conversation.events = [*conversation.events, {"type": "write_discrepancy", **error.evidence,
             "at": datetime.now(timezone.utc).isoformat()}]
+        conversation.version = int(conversation.version or 0) + 1
         session.commit()
         return item.status
     except asyncio.CancelledError:
@@ -305,18 +307,56 @@ async def message(identifier: str, request: MessageRequest):
             return await process_message(identifier, request)
 
 
-async def stop_conversation(identifier, text):
+def _finalize_inbound_tx(session, inbound_ctx, conversation_id, messages, *,
+                         kind="reply", template_name="ndr_confirmation", stage="applied", operation_key=None):
+    if not inbound_ctx:
+        return
+    from backend import messaging
+    if not messaging.finalize_inbound_in_session(
+        session,
+        inbound_ctx,
+        conversation_id,
+        messages,
+        kind=kind,
+        template_name=template_name,
+        stage=stage,
+        operation_key=operation_key,
+    ):
+        session.rollback()
+        raise messaging.StaleInboundLease("Inbound lease lost before commit")
+
+
+def _cas_or_raise(session, identifier, expected_version, tenant_id, awb, inbound_ctx=None, **values):
+    """Run CAS under shipment advisory lock; suppress cleanly if STOP won, else 409."""
+    lock_shipment_xact(session, tenant_id, awb)
+    if transition_conversation_cas(session, identifier, expected_version, **values):
+        return True
+    session.rollback()
+    fresh = session.get(Conversation, identifier)
+    if fresh and fresh.suppressed:
+        if inbound_ctx:
+            _finalize_inbound_tx(session, inbound_ctx, identifier, [])
+            session.commit()
+        return False
+    raise HTTPException(409, "Conversation state changed concurrently")
+
+
+async def stop_conversation(identifier, text, *, inbound_ctx=None):
     # Persist suppression before waiting for any in-flight turn or TMS request.
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
         if not row:
             raise HTTPException(404, "Conversation not found")
         if row.suppressed:
+            if inbound_ctx:
+                _finalize_inbound_tx(session, inbound_ctx, identifier, [],
+                                     kind="opt_out_ack", template_name="ndr_opt_out_ack")
             return {"messages": []}
         encrypted_key = row.credential
         language = next((e["language"] for e in reversed(row.events) if "language" in e), "en")
         if script_language(text) != "en":
             language = script_language(text)
+        stop_reply = REPLIES.get(language, REPLIES["en"])["stop"]
         scope = (row.tenant_id, row.awb)
         operation = operation_key(row.tenant_id, row.awb, row.ndr_id, "opt_out", {})
         lock_shipment_xact(session, row.tenant_id, row.awb)
@@ -334,8 +374,7 @@ async def stop_conversation(identifier, text):
         event = {"type": "opt_out_requested", "state": "OPTED_OUT", "language": language,
                  "at": datetime.now(timezone.utc).isoformat()}
         try:
-            event["transcript_sealed"] = seal({"customer": text,
-                "reply": REPLIES.get(language, REPLIES["en"])["stop"]})
+            event["transcript_sealed"] = seal({"customer": text, "reply": stop_reply})
         except (ValueError, HTTPException):
             # Suppression must survive an unavailable encryption key.
             pass
@@ -345,6 +384,9 @@ async def stop_conversation(identifier, text):
             memory.record(session, peer, "stop", peer_language, "opt_out")
         if not session.get(Outbox, operation):
             session.add(Outbox(key=operation, conversation_id=identifier, action="opt_out", payload={}))
+        if inbound_ctx:
+            _finalize_inbound_tx(session, inbound_ctx, identifier, [stop_reply],
+                                 kind="opt_out_ack", template_name="ndr_opt_out_ack")
     from backend import reminders
     for peer_id in peer_ids:
         reminders.cancel(peer_id)
@@ -358,7 +400,7 @@ async def stop_conversation(identifier, text):
                     item = session.get(Outbox, operation)
                     item.status = "DEAD_LETTER"
                     session.commit()
-                    return {"messages": [{"text": REPLIES.get(language, REPLIES["en"])["stop"]}]}
+                    return {"messages": [{"text": stop_reply}]}
                 client = TMSClient(get_settings().tms_base_url, key, get_limiter())
                 try:
                     await execute_outbox(session, client, row, operation, "opt_out", {})
@@ -366,16 +408,93 @@ async def stop_conversation(identifier, text):
                     pass
                 finally:
                     await client.close()
-    return {"messages": [{"text": REPLIES.get(language, REPLIES["en"])["stop"]}]}
+    return {"messages": [{"text": stop_reply}]}
 
 
-async def process_message(identifier: str, request: MessageRequest, *, internal: bool = False):
+async def _commit_confirmation_outcome(session, client, conversation, operation, action, payload,
+                                       outcome, language, customer_text=None, inbound_ctx=None):
+    reply = REPLIES[language]["review"] if outcome in {"NEEDS_REVIEW", "DEAD_LETTER", "CANCELLED"} else REPLIES[language]["recorded"]
+    new_state = "HUMAN_TAKEOVER" if outcome in {"NEEDS_REVIEW", "DEAD_LETTER", "CANCELLED"} else "RESOLVED"
+    if new_state == "RESOLVED" and action == "prepaid":
+        try:
+            latest = await client.shipment(conversation.awb)
+            link = str(latest.get("payment_link") or "")
+            if link.startswith("https://"):
+                reply = f"{reply} {link}"
+        except httpx.HTTPError:
+            pass
+    session.refresh(conversation)
+    if conversation.suppressed:
+        if inbound_ctx:
+            _finalize_inbound_tx(session, inbound_ctx, conversation.id, [])
+            session.commit()
+        return {"messages": []}
+    post_write_version = int(conversation.version or 0)
+    audit_reply = (REPLIES[language]["recorded"]
+                   if outcome.startswith("SUCCEEDED") and action == "prepaid" else reply)
+    new_events = [*conversation.events, audit_event("write_result", operation=operation[:12], status=outcome, action=action)]
+    if customer_text is not None:
+        masked_customer, _ = private_prompt(customer_text)
+        new_events.append({
+            "type": "turn", "state": new_state, "customer": masked_customer, "reply": audit_reply,
+            "transcript_sealed": seal({"customer": customer_text, "reply": reply}),
+            "at": datetime.now(timezone.utc).isoformat(), "language": language, "usage": {},
+        })
+    if not _cas_or_raise(
+        session, conversation.id, post_write_version, conversation.tenant_id, conversation.awb,
+        inbound_ctx=inbound_ctx, state=new_state, pending=None, events=new_events,
+    ):
+        return {"messages": []}
+    session.refresh(conversation)
+    memory.record(session, conversation, "confirmation", language, action, payload, outcome)
+    _finalize_inbound_tx(session, inbound_ctx, conversation.id, [reply])
+    session.commit()
+    from backend import reminders
+    reminders.cancel(conversation.id)
+    return {"messages": [{"text": reply}]}
+
+
+async def finish_inbound_confirmation(identifier: str, operation: str, inbound_ctx: dict):
+    """Resume/finalize a confirmation whose inbound receipt is in stage='confirming'."""
+    with Session() as session:
+        conversation = session.get(Conversation, identifier)
+        item = session.get(Outbox, operation)
+        if not conversation or not item:
+            _finalize_inbound_tx(session, inbound_ctx, identifier, [])
+            session.commit()
+            return {"messages": []}
+        if conversation.suppressed:
+            _finalize_inbound_tx(session, inbound_ctx, identifier, [])
+            session.commit()
+            return {"messages": []}
+        key = cipher().decrypt(conversation.credential.encode()).decode()
+        language = next((event["language"] for event in reversed(conversation.events) if "language" in event), "en")
+        action = item.action
+        payload = unseal(item.payload)
+        client = TMSClient(get_settings().tms_base_url, key, get_limiter())
+        try:
+            if item.status in {"PENDING", "IN_FLIGHT"}:
+                outcome = await execute_outbox(session, client, conversation, operation, action, payload)
+            else:
+                outcome = item.status
+            return await _commit_confirmation_outcome(
+                session, client, conversation, operation, action, payload, outcome, language,
+                customer_text=None, inbound_ctx=inbound_ctx,
+            )
+        finally:
+            await client.close()
+
+
+async def process_message(identifier: str, request: MessageRequest, *, internal: bool = False, inbound_ctx=None):
     if not internal:
         enabled()
     with Session() as session:
         conversation = session.get(Conversation, identifier)
         if not conversation:
             raise HTTPException(404, "Conversation not found")
+        base_version = int(conversation.version or 0)
+        tenant = conversation.tenant_id
+        awb = conversation.awb
         key = cipher().decrypt(conversation.credential.encode()).decode()
         client = TMSClient(get_settings().tms_base_url, key, get_limiter())
         language = script_language(request.text)
@@ -387,94 +506,111 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
         try:
             if conversation.state == "HUMAN_TAKEOVER" and not conversation.suppressed:
                 masked, _ = private_prompt(request.text)
-                conversation.events = [*conversation.events, {"type": "customer_during_takeover",
+                new_events = [*conversation.events, {"type": "customer_during_takeover",
                     "customer": masked, "transcript_sealed": seal({"customer": request.text}),
                     "at": datetime.now(timezone.utc).isoformat()}]
+                if not _cas_or_raise(session, identifier, base_version, tenant, awb,
+                                     inbound_ctx=inbound_ctx, events=new_events):
+                    return {"messages": []}
+                _finalize_inbound_tx(session, inbound_ctx, identifier, [])
                 session.commit()
                 return {"messages": []}
             elif conversation.suppressed or conversation.state in {"RESOLVED", "CLOSED_POLITELY"}:
+                if inbound_ctx:
+                    _finalize_inbound_tx(session, inbound_ctx, identifier, [])
+                    session.commit()
                 return {"messages": []}
-            elif request.expected_version is not None and int(conversation.version or 0) != request.expected_version:
+            elif request.expected_version is not None and base_version != request.expected_version:
                 raise HTTPException(409, "Conversation state changed concurrently")
             elif is_confirmation(request.text) and (conversation.pending or {}).get("action"):
                 action = conversation.pending["action"]
                 payload = unseal(conversation.pending["payload"])
                 if not action_allowed(session, conversation, action):
-                    conversation.pending = None
-                    conversation.state = "COLLECTING_DETAILS"
-                    conversation.events = [*conversation.events, audit_event("policy_outcome",
+                    reply = REPLIES[previous_language]["clarify"]
+                    new_events = [*conversation.events, audit_event("policy_outcome",
                         rule="brand_policy", result="blocked", action=action, policy_version=POLICY_VERSION)]
+                    if not _cas_or_raise(session, identifier, base_version, tenant, awb,
+                                         inbound_ctx=inbound_ctx, pending=None, state="COLLECTING_DETAILS",
+                                         events=new_events):
+                        return {"messages": []}
+                    _finalize_inbound_tx(session, inbound_ctx, identifier, [reply])
                     session.commit()
-                    return {"messages": [{"text": REPLIES[previous_language]["clarify"]}]}
+                    return {"messages": [{"text": reply}]}
                 if action == "reattempt":
                     target = date.fromisoformat(payload["date"])
                     today = today_ist()
                     if not 0 <= (target - today).days <= 3 or target.weekday() == 6:
-                        conversation.pending = None
-                        conversation.state = "COLLECTING_DETAILS"
-                        conversation.events = [*conversation.events, audit_event("policy_outcome",
+                        reply = REPLIES[previous_language]["expired"]
+                        new_events = [*conversation.events, audit_event("policy_outcome",
                             rule="reattempt_window",
                             result="sunday_unavailable" if target.weekday() == 6 else "expired",
                             action="reattempt", date=payload["date"], policy_version=POLICY_VERSION)]
+                        if not _cas_or_raise(session, identifier, base_version, tenant, awb,
+                                             inbound_ctx=inbound_ctx, pending=None, state="COLLECTING_DETAILS",
+                                             events=new_events):
+                            return {"messages": []}
+                        _finalize_inbound_tx(session, inbound_ctx, identifier, [reply])
                         session.commit()
-                        return {"messages": [{"text": REPLIES[previous_language]["expired"]}]}
-                operation = operation_key(conversation.tenant_id, conversation.awb, conversation.ndr_id, action, payload)
+                        return {"messages": [{"text": reply}]}
+                operation = operation_key(tenant, awb, conversation.ndr_id, action, payload)
                 unresolved = session.scalars(select(Outbox).join(Conversation,
                     Outbox.conversation_id == Conversation.id).where(
-                    Conversation.tenant_id == conversation.tenant_id, Conversation.awb == conversation.awb,
+                    Conversation.tenant_id == tenant, Conversation.awb == awb,
                     Outbox.status.in_(["PENDING", "IN_FLIGHT", "NEEDS_REVIEW"]))).first()
                 if unresolved:
                     if unresolved.key == operation and unresolved.status in {"PENDING", "IN_FLIGHT"}:
                         raise HTTPException(503, "TMS outcome pending reconciliation")
-                    conversation.pending = None
-                    conversation.state = "HUMAN_TAKEOVER"
+                    reply = REPLIES[previous_language]["review"]
+                    if not _cas_or_raise(session, identifier, base_version, tenant, awb,
+                                         inbound_ctx=inbound_ctx, pending=None, state="HUMAN_TAKEOVER"):
+                        return {"messages": []}
+                    _finalize_inbound_tx(session, inbound_ctx, identifier, [reply])
                     session.commit()
-                    return {"messages": [{"text": REPLIES[previous_language]["review"]}]}
+                    return {"messages": [{"text": reply}]}
+                if inbound_ctx:
+                    from backend import messaging
+                    if not messaging.verify_inbound_lease_in_session(session, inbound_ctx):
+                        session.rollback()
+                        raise messaging.StaleInboundLease("Inbound lease lost before confirmation")
+                    messaging.record_inbound_receipt_in_session(
+                        session, event_id=inbound_ctx["event_id"], tenant_id=inbound_ctx["tenant_id"],
+                        conversation_id=identifier, stage="confirming", operation_key=operation,
+                    )
                 if not session.get(Outbox, operation):
                     session.add(Outbox(key=operation, conversation_id=identifier, action=action, payload=seal(payload)))
-                if not transition_conversation_cas(
-                    session, identifier, int(conversation.version or 0),
+                if not _cas_or_raise(
+                    session, identifier, base_version, tenant, awb, inbound_ctx=inbound_ctx,
                     state="WRITING_TO_TMS",
                     events=[*conversation.events, audit_event("customer_confirmation",
                         operation=operation[:12], **action_summary(action, payload))],
                 ):
-                    session.rollback()
-                    raise HTTPException(409, "Conversation state changed concurrently")
+                    return {"messages": []}
                 session.commit()
                 session.refresh(conversation)
                 outcome = await execute_outbox(session, client, conversation, operation, action, payload)
-                session.refresh(conversation)
-                if conversation.suppressed:
-                    return {"messages": []}
-                conversation.events = [*conversation.events, audit_event("write_result",
-                    operation=operation[:12], status=outcome, action=action)]
-                conversation.pending = None
-                if outcome == "NEEDS_REVIEW":
-                    conversation.state = "HUMAN_TAKEOVER"
-                    reply = REPLIES[previous_language]["review"]
-                else:
-                    conversation.state = "RESOLVED"
-                    reply = REPLIES[previous_language]["recorded"]
-                    if action == "prepaid":
-                        try:
-                            latest = await client.shipment(conversation.awb)
-                            link = str(latest.get("payment_link") or "")
-                            if link.startswith("https://"):
-                                reply = f"{reply} {link}"
-                        except httpx.HTTPError:
-                            pass
+                return await _commit_confirmation_outcome(
+                    session, client, conversation, operation, action, payload, outcome, previous_language,
+                    customer_text=request.text, inbound_ctx=inbound_ctx,
+                )
             else:
                 # A new turn supersedes a proposal before any network call.
                 # Otherwise a failed read could leave the old action confirmable.
                 if (conversation.pending or {}).get("action"):
-                    conversation.pending = None
-                    conversation.state = "COLLECTING_DETAILS"
-                    conversation.version = int(conversation.version or 0) + 1
+                    if not _cas_or_raise(session, identifier, base_version, tenant, awb,
+                                         inbound_ctx=inbound_ctx, pending=None, state="COLLECTING_DETAILS"):
+                        return {"messages": []}
                     session.commit()
-                shipment = await client.shipment(conversation.awb)
-                session.refresh(conversation)
+                    base_version += 1
+                    session.refresh(conversation)
+                shipment = await client.shipment(awb)
+                session.refresh(conversation, attribute_names=["suppressed", "state", "version"])
                 if conversation.suppressed:
+                    if inbound_ctx:
+                        _finalize_inbound_tx(session, inbound_ctx, identifier, [])
+                        session.commit()
                     return {"messages": []}
+                if conversation.state == "HUMAN_TAKEOVER" or int(conversation.version or 0) != base_version:
+                    raise HTTPException(409, "Conversation state changed concurrently")
                 safe, vault = private_prompt(request.text)
                 draft_action = (conversation.pending or {}).get("draft_action")
                 draft = None
@@ -482,6 +618,9 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                 city_required = False
                 city_conflict = False
                 window_error = None
+                new_events = list(conversation.events)
+                new_state = conversation.state
+                new_pending = conversation.pending
                 try:
                     settings = get_settings()
                     if is_instruction_attack(request.text):
@@ -506,14 +645,19 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                             result.usage = {"provider": "unavailable", "estimated_inr": None}
                             trace("provider", "local rules after model unavailable")
                             trace("structured_output", masked_extraction(result))
-                    session.refresh(conversation)
+                    session.refresh(conversation, attribute_names=["suppressed", "state", "version"])
                     if conversation.suppressed:
+                        if inbound_ctx:
+                            _finalize_inbound_tx(session, inbound_ctx, identifier, [])
+                            session.commit()
                         return {"messages": []}
+                    if conversation.state == "HUMAN_TAKEOVER" or int(conversation.version or 0) != base_version:
+                        raise HTTPException(409, "Conversation state changed concurrently")
                     # Native script takes precedence. A model can identify Romanized Hindi
                     # that the local vocabulary did not recognize.
                     if language == "en" and result.detected_language in {"hinglish", "hi"}:
                         language = "hinglish"
-                    language = effective_language(session, conversation.tenant_id, conversation.brand, language)
+                    language = effective_language(session, tenant, conversation.brand, language)
                     action = result.intent
                     # Explicit refund/discount demands must never become an actionable
                     # return or delivery proposal through model misclassification.
@@ -533,18 +677,24 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                     if action == "fake_attempt_claim" and conversation.reason_code in {
                         "CUSTOMER_REFUSED", "CUSTOMER_NOT_REACHABLE"
                     }:
-                        conversation.suspected_fake_attempt = True
-                        conversation.events = [*conversation.events, audit_event(
-                            "unverified_customer_claim", claim="Rider did not call or visit")]
-                        conversation.pending = None
-                        conversation.state = "COLLECTING_DETAILS"
                         reply = REPLIES[language]["fake"]
-                        conversation.events = [*conversation.events, {"type": "turn", "reply": reply,
-                            "customer": safe, "transcript_sealed": seal({"customer": request.text, "reply": reply}),
-                            "usage": result.usage,
-                            "language": language, "at": datetime.now(timezone.utc).isoformat()}]
+                        new_events = [
+                            *new_events,
+                            audit_event("unverified_customer_claim", claim="Rider did not call or visit"),
+                            {"type": "turn", "reply": reply,
+                             "customer": safe, "transcript_sealed": seal({"customer": request.text, "reply": reply}),
+                             "usage": result.usage,
+                             "language": language, "at": datetime.now(timezone.utc).isoformat()},
+                        ]
+                        if not _cas_or_raise(
+                            session, identifier, base_version, tenant, awb, inbound_ctx=inbound_ctx,
+                            suspected_fake_attempt=True, pending=None, state="COLLECTING_DETAILS",
+                            events=new_events,
+                        ):
+                            return {"messages": []}
+                        session.refresh(conversation)
                         memory.record(session, conversation, "turn", language)
-                        conversation.version = int(conversation.version or 0) + 1
+                        _finalize_inbound_tx(session, inbound_ctx, identifier, [reply])
                         session.commit()
                         from backend import reminders
                         reminders.cancel(identifier)
@@ -557,7 +707,7 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                                 draft = details
                         except ValueError as err:
                             window_error = "sunday_unavailable" if "Sunday" in str(err) else "outside_window"
-                            conversation.events = [*conversation.events, audit_event("policy_outcome",
+                            new_events = [*new_events, audit_event("policy_outcome",
                                 rule="reattempt_window", result=window_error,
                                 action="reattempt", policy_version=POLICY_VERSION)]
                     elif action == "address_update":
@@ -579,7 +729,7 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                                                     "serviceable": pin_result.get("serviceable")})
                             if not pin_result.get("valid") or not pin_result.get("serviceable"):
                                 invalid_pincode = True
-                                conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                new_events = [*new_events, audit_event("policy_outcome",
                                     rule="pincode_serviceability", result="rejected",
                                     action="address_update", policy_version=POLICY_VERSION)]
                                 details.pop("pincode", None)
@@ -590,7 +740,7 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                                     city_conflict = True
                                     details.pop("city", None)
                                     draft = details or None
-                                    conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                    new_events = [*new_events, audit_event("policy_outcome",
                                         rule="city_conflict", result="conflict",
                                         action="address_update", policy_version=POLICY_VERSION)]
                                 else:
@@ -600,13 +750,13 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                                 city_required = bool(details.get("line1") and details.get("landmark") and
                                                      not (details.get("city") or (shipment.get("address") or {}).get("city")))
                                 if city_required:
-                                    conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                    new_events = [*new_events, audit_event("policy_outcome",
                                         rule="city_required", result="missing",
                                         action="address_update", policy_version=POLICY_VERSION)]
                         else:
                             invalid_pincode = bool(pin)
                             if invalid_pincode:
-                                conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                new_events = [*new_events, audit_event("policy_outcome",
                                     rule="pincode_serviceability", result="invalid_format",
                                     action="address_update", policy_version=POLICY_VERSION)]
                             trace("pincode_check", {"valid": False, "serviceable": False, "source": "local_format"})
@@ -617,54 +767,57 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                         payload = {"mode": "prepaid"}
                     elif action == "rto":
                         payload = {"reason": "Customer confirmed return"}
-                    session.refresh(conversation, attribute_names=["suppressed"])
+                    session.refresh(conversation, attribute_names=["suppressed", "state", "version"])
                     if conversation.suppressed:
+                        if inbound_ctx:
+                            _finalize_inbound_tx(session, inbound_ctx, identifier, [])
+                            session.commit()
                         return {"messages": []}
+                    if conversation.state == "HUMAN_TAKEOVER" or int(conversation.version or 0) != base_version:
+                        raise HTTPException(409, "Conversation state changed concurrently")
                     if payload is not None and not action_allowed(session, conversation, action):
-                        conversation.events = [*conversation.events, audit_event("policy_outcome",
+                        new_events = [*new_events, audit_event("policy_outcome",
                             rule="brand_policy", result="blocked", action=action, policy_version=POLICY_VERSION)]
                         payload = None
                     if payload is not None:
-                        conversation.pending = {"action": action, "payload": seal(payload)}
-                        conversation.state = "AWAITING_CONFIRMATION"
-                        conversation.events = [*conversation.events, audit_event("action_proposed",
+                        new_pending = {"action": action, "payload": seal(payload)}
+                        new_state = "AWAITING_CONFIRMATION"
+                        new_events = [*new_events, audit_event("action_proposed",
                             **action_summary(action, payload))]
                         label = CONFIRM_TEMPLATES.get(language, CONFIRM_TEMPLATES["en"])
                         reply = f"{label}: {json.dumps(payload, ensure_ascii=False)}"
                     else:
-                        conversation.pending = ({"draft_action": action, "draft": seal(draft)}
+                        new_pending = ({"draft_action": action, "draft": seal(draft)}
                             if draft and action_allowed(session, conversation, action) else None)
-                        conversation.state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
+                        new_state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
                         reply = (REPLIES[language]["pincode_invalid"] if invalid_pincode else
                                  REPLIES[language]["city_conflict"] if city_conflict else
                                  REPLIES[language]["city_required"] if city_required else
                                  REPLIES[language][window_error] if window_error else
                                  POLICY_REPLIES[language].get(action, REPLIES[language]["clarify"]))
                 except (ValueError, KeyError, TypeError):
-                    conversation.pending = None
+                    new_pending = None
                     reply = REPLIES[language]["details"]
             masked_customer, _ = private_prompt(request.text)
-            audit_reply = (reply.split(": {", 1)[0] if conversation.state == "AWAITING_CONFIRMATION"
-                           else REPLIES[previous_language]["recorded"]
-                           if outcome and outcome.startswith("SUCCEEDED") and action == "prepaid"
-                           else reply)
-            conversation.events = [*conversation.events, {"type": "turn", "state": conversation.state,
-                                                           "customer": masked_customer, "reply": audit_reply,
-                                                           "transcript_sealed": seal({"customer": request.text, "reply": reply}),
-                                                           "at": datetime.now(timezone.utc).isoformat(),
-                                                           "language": language,
-                                                           "usage": result.usage if result is not None else {}}]
-            pending = conversation.pending or {}
+            audit_reply = (reply.split(": {", 1)[0] if new_state == "AWAITING_CONFIRMATION" else reply)
+            new_events = [*new_events, {"type": "turn", "state": new_state,
+                                        "customer": masked_customer, "reply": audit_reply,
+                                        "transcript_sealed": seal({"customer": request.text, "reply": reply}),
+                                        "at": datetime.now(timezone.utc).isoformat(),
+                                        "language": language,
+                                        "usage": result.usage if result is not None else {}}]
+            pending = new_pending or {}
             memory_action = pending.get("action") or pending.get("draft_action")
-            memory_details = {}
-            if pending.get("payload") or pending.get("draft"):
-                memory_details = unseal(pending.get("payload") or pending["draft"])
-            elif outcome is not None:
-                memory_action = action
-                memory_details = payload
-            memory.record(session, conversation, "confirmation" if outcome is not None else "turn",
-                          language, memory_action, memory_details, outcome)
-            conversation.version = int(conversation.version or 0) + 1
+            memory_details = (unseal(pending.get("payload") or pending["draft"])
+                              if (pending.get("payload") or pending.get("draft")) else {})
+            if not _cas_or_raise(
+                session, identifier, base_version, tenant, awb, inbound_ctx=inbound_ctx,
+                state=new_state, pending=new_pending, events=new_events,
+            ):
+                return {"messages": []}
+            session.refresh(conversation)
+            memory.record(session, conversation, "turn", language, memory_action, memory_details, None)
+            _finalize_inbound_tx(session, inbound_ctx, identifier, [reply])
             session.commit()
             from backend import reminders
             reminders.cancel(identifier)

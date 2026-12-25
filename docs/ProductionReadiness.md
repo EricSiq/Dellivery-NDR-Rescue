@@ -7,7 +7,7 @@ Status categories distinguish **foundations** from **runtime-integrated & verifi
 | Phase / Capability | Status | Locally tested | PG-Docker verified | Staging verified | Approved for production |
 | --- | --- | :---: | :---: | :---: | :---: |
 | Phase 0 — Baseline & threat model | **Documented** | Yes | N/A | Pending | Pending |
-| Phase 1 — Versioned migrations (`001`–`005`, `backend/migrations.py`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
+| Phase 1 — Versioned migrations (`001`–`007`, `backend/migrations.py`, incl. `006_inbound_leases` & `007_inbound_receipts`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
 | Phase 1 — Production bearer auth & RBAC (`backend/auth.py`, `AUTH_MODE=production`) | **Runtime-integrated** (requires PG + DB coordinator) | Yes | Yes | Pending | Pending |
 | Phase 1 — Tenant-scoped encrypted TMS credentials (`backend/tenants.py`) | **Runtime-integrated** (external IdP pending) | Yes | Yes | Pending | Pending |
 | Phase 1 — Redacted JSON logging & `X-Correlation-ID` (`backend/logging_config.py`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
@@ -15,9 +15,9 @@ Status categories distinguish **foundations** from **runtime-integrated & verifi
 | Phase 2 — Outbox/sync leases, fencing tokens, `SKIP LOCKED`, `lock_shipment_xact` (`backend/coordination.py`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
 | Phase 2 — Shared DB rolling TMS rate limiter (`DatabaseRateLimiter` via `get_limiter()`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
 | Phase 2 — Single-tx atomic fenced recovery (`recovery.recover_one_fenced()`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 2 — `conversations.version` CAS on turns, proposals, confirm, takeover, handback, STOP & reminders | **Runtime-integrated** | Yes | Yes | Pending | Pending |
+| Phase 2 — `conversations.version` CAS on every turn, proposal, confirm, takeover, handback, STOP, discrepancy & reminder | **Runtime-integrated** | Yes | Yes | Pending | Pending |
 | Phase 2 — Operation-bound timeline corroboration (`tms.effect_landed` with `pre_timeline_count`/`key`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 3 — Signed webhook, encrypted inbound persistence, sender binding, inbound processor, outbound worker & local fake (`backend/messaging.py`) | **Runtime-integrated (local fake)** | Yes | Yes | Pending | Pending |
+| Phase 3 — Signed webhook, atomic receipt persistence, sender binding, fenced/receipted inbound processor, outbound worker & local fake (`backend/messaging.py`) | **Runtime-integrated (local fake)** | Yes | Yes | Pending | Pending |
 | Phase 3 — Live WhatsApp/SMS BSP provider adapter | **Not implemented** (disabled by default) | N/A | N/A | Pending | Pending |
 | Phase 4 — Data inventory, legal holds, retention scheduler, deletion audit (`backend/retention.py`) | **Runtime-integrated** (policy approval pending) | Yes | Yes | Pending | Pending |
 | Phase 5 — Tenant-scoped worker health (`GET /api/ops/health/workers`) & secret scan | **Runtime-integrated** | Yes | Yes | Pending | Pending |
@@ -26,7 +26,7 @@ Status categories distinguish **foundations** from **runtime-integrated & verifi
 
 ## Verification snapshot (26 December 2026)
 
-- Real PostgreSQL 16 Docker run (`TEST_POSTGRES_URL=... uv run pytest -q`): **218 passed, 0 skipped, 1 Starlette deprecation warning** in 21.43s (including concurrent two-worker `SKIP LOCKED`, advisory-lock STOP-vs-confirmation race, atomic fenced recovery, sync checkpoint leases, tenant credentials, and end-to-end local messaging lifecycle).
+- Real PostgreSQL 16 Docker run (`TEST_POSTGRES_URL=... uv run pytest -q`): **222 passed, 0 skipped, 1 Starlette deprecation warning** in 40.76s (including concurrent two-worker `SKIP LOCKED`, advisory-lock STOP-vs-confirmation race, atomic fenced recovery, sync checkpoint first-insert races, ordinary-turn CAS races during extraction, atomic webhook receipt persistence/retry, inbound `InboundReceipt` crash recovery, stale-lease rollback, confirming `503` retry backoff, Ops CAS/versioning, worker heartbeats, atomic reminders, tenant credentials, and end-to-end local messaging lifecycle).
 - `node --check frontend/app.js` → passed.
 - `uv run python -m scripts.check_secrets --history` → **0 potential issues**.
 - Demo contracts (`AUTH_MODE=demo`, `ENABLE_EVAL_HOOKS=true`, Basic Auth 403 login behavior) remain preserved. All external/destructive flags default to `false` (`OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, `RETENTION_ENABLED=false`).
@@ -50,7 +50,7 @@ Status categories distinguish **foundations** from **runtime-integrated & verifi
 3. Never lower backup expiry below the legal-hold window; pause `RETENTION_ENABLED=false` during an active incident.
 
 ### Rollback
-1. Revert the application image to the previous known-good revision. Migrations `001`–`005` are strictly additive/forward-compatible so older code continues running without destructive down-migrations.
+1. Revert the application image to the previous known-good revision. Migrations `001`–`007` are strictly additive/forward-compatible so older code continues running without destructive down-migrations.
 2. Run `POST /api/ops/recover` or allow fenced recovery workers to reconcile in-flight operations using their original idempotency keys.
 
 ## Decisions still required from owners

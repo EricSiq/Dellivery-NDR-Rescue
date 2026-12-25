@@ -26,8 +26,16 @@ from backend.clock import source_timestamp
 router = APIRouter(prefix="/api/ops")
 logger = logging.getLogger(__name__)
 sync_task: asyncio.Task | None = None
-sync_status = {"state": "idle", "processed": 0}
+sync_statuses: dict[str, dict] = {}
 poller_task: asyncio.Task | None = None
+
+
+def _get_sync_status(tenant: str) -> dict:
+    return sync_statuses.setdefault(tenant, {"state": "idle", "processed": 0})
+
+
+def _get_outcome_status(tenant: str) -> dict:
+    return outcome_statuses.setdefault(tenant, {"state": "idle", "checked": 0, "errors": 0})
 
 require_viewer = require_role("viewer", "operator", "admin", "service")
 require_operator = require_role("operator", "admin", "service")
@@ -146,6 +154,7 @@ async def delete_memory(identifier: str, response: Response, principal: Principa
 
 
 def read_transcript(identifier: str, username: str, tenant: str | None = None, role: str | None = None):
+    from backend.coordination import lock_shipment_xact, transition_conversation_cas
     tenant = demo_tenant() if tenant is None else tenant
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
@@ -166,7 +175,11 @@ def read_transcript(identifier: str, username: str, tenant: str | None = None, r
                  "at": datetime.now(timezone.utc).isoformat()}
         if role:
             audit["role"] = role
-        row.events = [*row.events, audit]
+        lock_shipment_xact(session, row.tenant_id, row.awb)
+        if not transition_conversation_cas(
+            session, identifier, int(row.version or 0), events=[*row.events, audit]
+        ):
+            raise HTTPException(409, "Conversation state changed concurrently")
     return {"messages": messages}
 
 
@@ -240,6 +253,7 @@ async def verify_correction(identifier: str, principal: Principal = Depends(requ
 
 
 async def verify_correction_locked(identifier: str, tenant: str | None = None, actor_id: str | None = None):
+    from backend.coordination import lock_shipment_xact, transition_conversation_cas
     tenant = demo_tenant() if tenant is None else tenant
     with Session() as session:
         row = session.get(Conversation, identifier)
@@ -258,16 +272,22 @@ async def verify_correction_locked(identifier: str, tenant: str | None = None, a
             await client.close()
         if not effect_landed(shipment, item.action, payload):
             raise HTTPException(409, "TMS still differs. Correct the booking in the TMS first.")
-        item.status = "SUCCEEDED_RECONCILED"
-        if not row.suppressed:
-            row.state = "RESOLVED"
-        event = {"type": "correction_verified", "state": row.state,
+        lock_shipment_xact(session, row.tenant_id, row.awb)
+        session.refresh(row)
+        new_state = row.state if row.suppressed else "RESOLVED"
+        event = {"type": "correction_verified", "state": new_state,
                  "at": datetime.now(timezone.utc).isoformat()}
         if actor_id:
             event["username"] = actor_id
-        row.events = [*row.events, event]
+        if not transition_conversation_cas(
+            session, identifier, int(row.version or 0),
+            state=new_state, events=[*row.events, event],
+        ):
+            session.rollback()
+            raise HTTPException(409, "Conversation state changed concurrently")
+        item.status = "SUCCEEDED_RECONCILED"
         session.commit()
-        return {"state": row.state}
+        return {"state": new_state}
 
 
 @router.post("/conversations/{identifier}/repair-demo")
@@ -303,6 +323,7 @@ class OperatorMessage(BaseModel):
 
 @router.post("/conversations/{identifier}/reply")
 async def operator_reply(identifier: str, body: OperatorMessage, principal: Principal = Depends(require_operator)):
+    from backend.coordination import lock_shipment_xact, transition_conversation_cas
     tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
@@ -314,10 +335,15 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
             if not safe_reply(body.text):
                 raise HTTPException(422, "Unsupported promise")
             masked, _ = private_prompt(body.text)
-            row.events = [*row.events, {"type": "operator_reply", "reply": masked,
-                                        "username": principal.actor_id,
-                                        "sealed": eval_api.seal({"text": body.text}),
-                                        "at": datetime.now(timezone.utc).isoformat()}]
+            event = {"type": "operator_reply", "reply": masked,
+                     "username": principal.actor_id,
+                     "sealed": eval_api.seal({"text": body.text}),
+                     "at": datetime.now(timezone.utc).isoformat()}
+            lock_shipment_xact(session, row.tenant_id, row.awb)
+            if not transition_conversation_cas(
+                session, identifier, int(row.version or 0), events=[*row.events, event]
+            ):
+                raise HTTPException(409, "Conversation state changed concurrently")
     return {"messages": [{"text": body.text}]}
 
 
@@ -384,13 +410,14 @@ def metrics(principal: Principal = Depends(require_viewer)):
 
 
 outcome_task: asyncio.Task | None = None
-outcome_status = {"state": "idle", "checked": 0, "errors": 0}
+outcome_statuses: dict[str, dict] = {}
 
 
 async def refresh_outcomes(tenant: str | None = None):
     from backend.tenants import resolve_tenant_tms_key
     settings = get_settings()
     tenant = tenant or demo_tenant()
+    status_bucket = _get_outcome_status(tenant)
     tms_key = resolve_tenant_tms_key(Session, tenant)
     client = TMSClient(settings.tms_base_url, tms_key, eval_api.get_limiter())
     client.max_rate_wait = None
@@ -415,13 +442,13 @@ async def refresh_outcomes(tenant: str | None = None):
                         session.add(row)
                     row.status = status
                     row.observed_at = datetime.now(timezone.utc)
-                outcome_status["checked"] += 1
+                status_bucket["checked"] += 1
             except httpx.HTTPError:
-                outcome_status["errors"] += 1
-        outcome_status["state"] = "complete"
+                status_bucket["errors"] += 1
+        status_bucket["state"] = "complete"
     except Exception as error:
         logger.warning("Outcome refresh failed (%s)", type(error).__name__)
-        outcome_status["state"] = "failed"
+        status_bucket["state"] = "failed"
     finally:
         await client.close()
 
@@ -430,16 +457,17 @@ async def refresh_outcomes(tenant: str | None = None):
 async def start_outcomes(principal: Principal = Depends(require_operator)):
     _require_demo_mode()
     global outcome_task
-    resolve_tenant(principal)
+    tenant = resolve_tenant(principal)
+    status_bucket = _get_outcome_status(tenant)
     if outcome_task is None or outcome_task.done():
-        outcome_status.update(state="running", checked=0, errors=0)
-        outcome_task = asyncio.create_task(refresh_outcomes())
-    return dict(outcome_status)
+        status_bucket.update(state="running", checked=0, errors=0)
+        outcome_task = asyncio.create_task(refresh_outcomes(tenant=tenant))
+    return dict(status_bucket)
 
 
 @router.get("/refresh-outcomes")
 def outcomes_progress(principal: Principal = Depends(require_viewer)):
-    return dict(outcome_status)
+    return dict(_get_outcome_status(resolve_tenant(principal)))
 
 
 class DemoStart(BaseModel):
@@ -489,10 +517,11 @@ def inspector_status(identifier: str, principal: Principal = Depends(require_vie
 
 
 async def sync_ndrs(tenant: str | None = None):
-    from backend.coordination import claim_sync_checkpoint, default_worker_id, release_sync_checkpoint
+    from backend.coordination import claim_sync_checkpoint, default_worker_id, record_heartbeat, release_sync_checkpoint
     from backend.tenants import resolve_tenant_tms_key
     settings = get_settings()
     tenant = tenant or demo_tenant()
+    status_bucket = _get_sync_status(tenant)
     tms_key = resolve_tenant_tms_key(Session, tenant)
     use_lease = (settings.coordinator_mode or "local").strip().lower() == "database"
     worker_id = default_worker_id("sync")
@@ -500,7 +529,7 @@ async def sync_ndrs(tenant: str | None = None):
     if use_lease:
         lease_token = claim_sync_checkpoint(Session, tenant, worker_id, lease_seconds=120)
         if lease_token is None:
-            sync_status["state"] = "running"
+            status_bucket["state"] = "running"
             return "lease_busy"
     client = TMSClient(settings.tms_base_url, tms_key, eval_api.get_limiter())
     client.max_rate_wait = None
@@ -509,7 +538,7 @@ async def sync_ndrs(tenant: str | None = None):
         credential = eval_api.cipher().encrypt(tms_key.encode()).decode()
         with Session.begin() as session:
             checkpoint = session.get(SyncCheckpoint, tenant)
-            if not checkpoint:
+            if not checkpoint and not use_lease:
                 checkpoint = SyncCheckpoint(tenant_id=tenant, next_page=1, processed=0)
                 session.add(checkpoint)
             if checkpoint.state == "complete":
@@ -517,7 +546,7 @@ async def sync_ndrs(tenant: str | None = None):
                 checkpoint.processed = 0
             checkpoint.state = "running"
             page_number = checkpoint.next_page
-            sync_status["processed"] = checkpoint.processed
+            status_bucket["processed"] = checkpoint.processed
         while page_number:
             result = await client.request("GET", "/v1/ndr", params={
                 "status": "open", "page": page_number, "per_page": 50})
@@ -554,15 +583,17 @@ async def sync_ndrs(tenant: str | None = None):
                 checkpoint.processed += len(result["data"])
                 checkpoint.next_page = next_page or 1
                 checkpoint.state = "running" if next_page else "complete"
-                sync_status["processed"] = checkpoint.processed
+                status_bucket["processed"] = checkpoint.processed
             page_number = next_page
         if use_lease and lease_token is not None:
             release_sync_checkpoint(Session, tenant, worker_id, lease_token, state="complete")
-        sync_status["state"] = "complete"
+        status_bucket["state"] = "complete"
+        record_heartbeat(Session, worker_id, "sync", "ok", {"processed": status_bucket["processed"]})
         return "complete"
     except Exception as error:
         logger.warning("NDR sync failed (%s)", type(error).__name__)
-        sync_status["state"] = "failed"
+        status_bucket["state"] = "failed"
+        record_heartbeat(Session, worker_id, "sync", "error", {"error": type(error).__name__})
         if use_lease and lease_token is not None:
             release_sync_checkpoint(Session, tenant, worker_id, lease_token, state="failed")
         else:
@@ -579,12 +610,14 @@ async def sync_ndrs(tenant: str | None = None):
 async def start_sync(principal: Principal = Depends(require_operator)):
     _require_demo_mode()
     global sync_task
+    tenant = resolve_tenant(principal)
     if not get_settings().demo_tms_key:
         raise HTTPException(503, "Configure a disposable demo TMS key")
+    status_bucket = _get_sync_status(tenant)
     if sync_task is None or sync_task.done():
-        sync_status.update(state="running", processed=0)
-        sync_task = asyncio.create_task(sync_ndrs())
-    return dict(sync_status)
+        status_bucket.update(state="running", processed=0)
+        sync_task = asyncio.create_task(sync_ndrs(tenant=tenant))
+    return dict(status_bucket)
 
 
 @router.get("/sync")
@@ -595,7 +628,7 @@ def sync_progress(principal: Principal = Depends(require_viewer)):
         if checkpoint and (sync_task is None or sync_task.done()) and checkpoint.state in {"running", "failed"}:
             return {"state": "interrupted" if checkpoint.state == "running" else "failed",
                     "processed": checkpoint.processed, "next_page": checkpoint.next_page}
-    return dict(sync_status)
+    return dict(_get_sync_status(tenant))
 
 
 async def poll_ndrs():

@@ -343,6 +343,7 @@ async def test_postgres_stop_race_and_atomic_recovery(monkeypatch):
             monkeypatch.setattr(mod, "get_settings", lambda s=settings: s)
         migrations.upgrade(engine)
         assert "006_inbound_leases" in migrations.applied_versions(engine)
+        assert "007_inbound_receipts" in migrations.applied_versions(engine)
 
         # Concurrent first-time sync_checkpoints insert race: exactly one wins, no IntegrityError.
         c1, c2 = await asyncio.gather(
@@ -426,8 +427,373 @@ async def test_postgres_stop_race_and_atomic_recovery(monkeypatch):
                 assert conv.suppressed is True and conv.state == "OPTED_OUT" and conv.version == 3
             else:
                 assert False, f"STOP must always win: stop={r_stop}, confirm={r_confirm}"
+
+        # Real PG-16 atomic inbound rollback when lease is stolen mid-turn.
+        with sessions.begin() as session:
+            session.add(store.Conversation(
+                id="pg-in-conv", awb="PG-IN", ndr_id="N-IN", tenant_id="t1",
+                credential=crypto.encrypt_text("k"), state="AWAITING_CUSTOMER", version=0, events=[],
+            ))
+            session.add(store.InboundEvent(
+                provider_event_id="pg-evt-atomic", tenant_id="t1", channel="whatsapp",
+                external_id="biz-1", conversation_id="pg-in-conv",
+                payload_hash="h-atomic", payload=crypto.seal({"text": "hello"}), status="persisted",
+            ))
+        claimed_1 = messaging.claim_inbound_batch(sessions, "pg-w1", limit=10, lease_seconds=60)
+        evt_id, _, _, _, _, tok_1 = [c for c in claimed_1 if c[0] == "pg-evt-atomic"][0]
+        # Expire lease and steal with worker 2.
+        with sessions.begin() as session:
+            session.get(store.InboundEvent, evt_id).lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+        claimed_2 = messaging.claim_inbound_batch(sessions, "pg-w2", limit=10, lease_seconds=60)
+        assert any(c[0] == evt_id and c[5] == tok_1 + 1 for c in claimed_2)
+        # Stale worker 1 tries to commit conversation CAS + inbound finalization atomically -> must roll back both.
+        stale_ctx = {"event_id": evt_id, "worker_id": "pg-w1", "fencing_token": tok_1, "tenant_id": "t1", "channel": "whatsapp"}
+        with pytest.raises(messaging.StaleInboundLease):
+            with sessions() as session:
+                assert eval_api._cas_or_raise(
+                    session, "pg-in-conv", 0, "t1", "PG-IN", inbound_ctx=stale_ctx, state="COLLECTING_DETAILS"
+                )
+                eval_api._finalize_inbound_tx(session, stale_ctx, "pg-in-conv", ["stale reply"])
+                session.commit()
+        with sessions() as session:
+            conv = session.get(store.Conversation, "pg-in-conv")
+            assert conv.state == "AWAITING_CUSTOMER" and conv.version == 0
+            assert session.get(store.InboundReceipt, evt_id) is None
+            assert list(session.scalars(select(store.OutboundMessage).where(store.OutboundMessage.conversation_id == "pg-in-conv"))) == []
+            assert session.get(store.InboundEvent, evt_id).lease_owner == "pg-w2"
     finally:
         engine.dispose()
         with admin.begin() as connection:
             connection.execute(DropSchema(schema, cascade=True))
         admin.dispose()
+
+
+def test_receipt_webhook_atomic_retry_on_failure(tmp_path, monkeypatch):
+    engine, sessions, settings = _db(
+        tmp_path, monkeypatch,
+        messaging_webhooks_enabled=True, outbound_messaging_enabled=True,
+        messaging_webhook_secret="sec-rcpt",
+    )
+    with sessions.begin() as session:
+        session.add(store.ChannelIdentity(channel="whatsapp", external_id="biz-1", tenant_id="t-a", enabled=True))
+        session.add(store.Conversation(
+            id="c1", awb="AWB1", ndr_id="NDR1", tenant_id="t-a",
+            credential=crypto.encrypt_text("k"), state="AWAITING_CUSTOMER", events=[],
+        ))
+        session.add(store.OutboundMessage(
+            id="m1", idempotency_key="ik1", tenant_id="t-a", conversation_id="c1",
+            channel="whatsapp", kind="reply", template_name="ndr_confirmation",
+            payload=crypto.seal({"body": "ok"}), status="ACCEPTED", provider_message_id="pm-atomic-1",
+        ))
+    orig_apply = messaging._apply_receipt_in_session
+    calls = {"n": 0}
+
+    def flaky_apply(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash before commit")
+        return orig_apply(*args, **kwargs)
+
+    monkeypatch.setattr(messaging, "_apply_receipt_in_session", flaky_apply)
+    try:
+        client = TestClient(main.app, raise_server_exceptions=False)
+        body = json.dumps({
+            "event_id": "evt-rcpt-atomic", "external_id": "biz-1", "type": "receipt",
+            "provider_message_id": "pm-atomic-1", "status": "DELIVERED",
+        }).encode("utf-8")
+        ts = str(int(time.time()))
+        headers = {
+            "Content-Type": "application/json",
+            "X-Webhook-Signature": messaging.compute_webhook_signature(body, ts, settings.messaging_webhook_secret),
+            "X-Webhook-Timestamp": ts,
+        }
+        # First delivery crashes mid-transaction -> event_id is NOT burned.
+        assert client.post("/api/webhooks/messaging/whatsapp", content=body, headers=headers).status_code == 500
+        with sessions() as session:
+            assert session.get(store.InboundEvent, "evt-rcpt-atomic") is None
+            assert session.get(store.OutboundMessage, "m1").status == "ACCEPTED"
+
+        # Retry succeeds atomically.
+        resp = client.post("/api/webhooks/messaging/whatsapp", content=body, headers=headers)
+        assert resp.status_code == 200 and resp.json()["status"] == "DELIVERED"
+        with sessions() as session:
+            assert session.get(store.OutboundMessage, "m1").status == "DELIVERED"
+            assert session.get(store.InboundEvent, "evt-rcpt-atomic").status == "receipt_DELIVERED"
+    finally:
+        engine.dispose()
+
+
+async def test_ordinary_turn_cas_races_stop_and_takeover(tmp_path, monkeypatch):
+    from backend.agent import Extraction
+    engine, sessions, _ = _db(
+        tmp_path, monkeypatch, enable_eval_hooks=True, coordinator_mode="database",
+        gemini_api_key="fake-key", groq_api_key="",
+    )
+    mock = MockTMS({
+        "AWB1": {
+            "awb": "AWB1", "ndr_id": "NDR1", "reason_code": "CUSTOMER_NOT_REACHABLE", "brand": "Wakefit",
+            "customer": {"preferred_language": "en"}, "status": "NDR", "payment_mode": "COD",
+            "opted_out": False, "next_attempt": None, "timeline": [],
+        }
+    })
+    orig_init = eval_api.TMSClient.__init__
+    monkeypatch.setattr(
+        eval_api.TMSClient, "__init__",
+        lambda self, base_url, k, lim, transport=None: orig_init(self, base_url, k, lim, transport=mock.transport()),
+    )
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_extract(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return Extraction(detected_language="en", intent="unknown", usage={"provider": "test"})
+
+    monkeypatch.setattr(eval_api, "extract", slow_extract)
+    try:
+        def seed(cid):
+            with sessions.begin() as session:
+                session.add(store.Conversation(
+                    id=cid, awb="AWB1", ndr_id=f"NDR-{cid}", tenant_id="t1",
+                    credential=crypto.encrypt_text("k"), state="AWAITING_CUSTOMER", version=0, events=[],
+                ))
+
+        # 1) Simultaneous turn bumps version during extraction -> slow turn fails with 409.
+        seed("c-turn")
+        t1 = asyncio.create_task(eval_api.process_message("c-turn", eval_api.MessageRequest(text="hello"), internal=True))
+        await entered.wait()
+        with sessions.begin() as session:
+            assert coordination.transition_conversation_cas(
+                session, "c-turn", 0, state="COLLECTING_DETAILS", events=[{"type": "other"}]
+            )
+        release.set()
+        with pytest.raises(Exception) as exc:
+            await t1
+        assert getattr(exc.value, "status_code", None) == 409
+        with sessions() as session:
+            conv = session.get(store.Conversation, "c-turn")
+            assert conv.version == 1 and conv.events == [{"type": "other"}]
+            assert list(session.scalars(select(store.ConversationMemory).where(store.ConversationMemory.conversation_id == "c-turn"))) == []
+
+        # 2) STOP during extraction -> slow turn suppresses cleanly and never overwrites OPTED_OUT.
+        entered.clear()
+        release.clear()
+        seed("c-stop")
+        t2 = asyncio.create_task(eval_api.process_message("c-stop", eval_api.MessageRequest(text="hello"), internal=True))
+        await entered.wait()
+        await eval_api.stop_conversation("c-stop", "STOP")
+        release.set()
+        res = await t2
+        assert res == {"messages": []}
+        with sessions() as session:
+            conv = session.get(store.Conversation, "c-stop")
+            assert conv.suppressed is True and conv.state == "OPTED_OUT"
+
+        # 3) Operator takeover during extraction -> slow turn fails with 409 and preserves HUMAN_TAKEOVER.
+        entered.clear()
+        release.clear()
+        seed("c-take")
+        t3 = asyncio.create_task(eval_api.process_message("c-take", eval_api.MessageRequest(text="hello"), internal=True))
+        await entered.wait()
+        with sessions.begin() as session:
+            assert coordination.transition_conversation_cas(session, "c-take", 0, state="HUMAN_TAKEOVER")
+        release.set()
+        with pytest.raises(Exception) as exc3:
+            await t3
+        assert getattr(exc3.value, "status_code", None) == 409
+        with sessions() as session:
+            assert session.get(store.Conversation, "c-take").state == "HUMAN_TAKEOVER"
+    finally:
+        engine.dispose()
+
+
+async def test_inbound_crash_recovery_and_stale_lease_rollback(tmp_path, monkeypatch):
+    from backend.agent import Extraction
+    from datetime import date
+    from backend.clock import fixed_date
+
+    engine, sessions, _ = _db(
+        tmp_path, monkeypatch, enable_eval_hooks=True, coordinator_mode="database",
+        gemini_api_key="fake-key", groq_api_key="",
+    )
+    mock = MockTMS({
+        "AWB1": {
+            "awb": "AWB1", "ndr_id": "NDR1", "reason_code": "CUSTOMER_NOT_REACHABLE", "brand": "Wakefit",
+            "customer": {"preferred_language": "en"}, "status": "NDR", "payment_mode": "COD",
+            "opted_out": False, "next_attempt": None, "timeline": [],
+        }
+    })
+    orig_init = eval_api.TMSClient.__init__
+    monkeypatch.setattr(
+        eval_api.TMSClient, "__init__",
+        lambda self, base_url, k, lim, transport=None: orig_init(self, base_url, k, lim, transport=mock.transport()),
+    )
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_extract(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return Extraction(detected_language="en", intent="unknown", usage={"provider": "test"})
+
+    monkeypatch.setattr(eval_api, "extract", slow_extract)
+    try:
+        # 1) Worker 1 loses lease mid-extraction -> atomic rollback of conversation, receipt, and outbound.
+        with sessions.begin() as session:
+            session.add(store.Conversation(
+                id="c-in1", awb="AWB1", ndr_id="NDR1", tenant_id="t1",
+                credential=crypto.encrypt_text("k"), state="AWAITING_CUSTOMER", version=0, events=[],
+            ))
+            session.add(store.InboundEvent(
+                provider_event_id="evt-stale-1", tenant_id="t1", channel="whatsapp",
+                external_id="biz-1", conversation_id="c-in1",
+                payload_hash="h1", payload=crypto.seal({"text": "hello"}), status="persisted",
+            ))
+        w1 = asyncio.create_task(messaging.process_pending_inbound(sessions, worker_id="w1"))
+        await entered.wait()
+        with sessions.begin() as session:
+            session.get(store.InboundEvent, "evt-stale-1").lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+        reclaimed = messaging.claim_inbound_batch(sessions, "w2", limit=10, lease_seconds=60)
+        assert any(r[0] == "evt-stale-1" and r[5] == 2 for r in reclaimed)
+        release.set()
+        res1 = await w1
+        assert res1["stale_lease"] == 1 and res1["processed"] == 0
+        with sessions() as session:
+            conv = session.get(store.Conversation, "c-in1")
+            assert conv.version == 0 and conv.events == []
+            assert session.get(store.InboundReceipt, "evt-stale-1") is None
+            assert list(session.scalars(select(store.OutboundMessage).where(store.OutboundMessage.conversation_id == "c-in1"))) == []
+
+        # 2) Applied receipt present while event still processing -> reclaim does not re-apply turn.
+        with sessions.begin() as session:
+            session.add(store.InboundReceipt(
+                event_id="evt-done", tenant_id="t1", conversation_id="c-in1", stage="applied",
+            ))
+            session.add(store.InboundEvent(
+                provider_event_id="evt-done", tenant_id="t1", channel="whatsapp",
+                external_id="biz-1", conversation_id="c-in1",
+                payload_hash="h2", payload=crypto.seal({"text": "should not rerun"}),
+                status="processing", lease_owner="dead",
+                lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=5), fencing_token=1,
+            ))
+        res2 = await messaging.process_pending_inbound(sessions, worker_id="w3")
+        assert res2["processed"] == 1
+        with sessions() as session:
+            assert session.get(store.InboundEvent, "evt-done").status == "processed"
+            assert session.get(store.Conversation, "c-in1").version == 0
+
+        # 3) Crash after confirmation Step 1 (receipt='confirming', Outbox='SUCCEEDED') -> finishes cleanly once.
+        with fixed_date(date(2026, 12, 28)):
+            with sessions.begin() as session:
+                session.add(store.Conversation(
+                    id="c-conf", awb="AWB1", ndr_id="NDR1", tenant_id="t1",
+                    credential=crypto.encrypt_text("k"), state="RESOLVED", version=2, pending=None,
+                    events=[{"type": "opening", "language": "en"}],
+                ))
+                session.add(store.Outbox(
+                    key="op-conf-1", conversation_id="c-conf", action="reattempt",
+                    payload=crypto.seal({"date": "2026-12-29", "slot": "morning", "note": "Customer confirmed reattempt"}),
+                    status="SUCCEEDED",
+                ))
+                session.add(store.InboundReceipt(
+                    event_id="evt-conf-1", tenant_id="t1", conversation_id="c-conf",
+                    stage="confirming", operation_key="op-conf-1",
+                ))
+                session.add(store.InboundEvent(
+                    provider_event_id="evt-conf-1", tenant_id="t1", channel="whatsapp",
+                    external_id="biz-1", conversation_id="c-conf",
+                    payload_hash="h3", payload=crypto.seal({"text": "yes"}),
+                    status="processing", lease_owner="dead",
+                    lease_expires_at=datetime.now(timezone.utc) - timedelta(seconds=5), fencing_token=1,
+                ))
+            res3 = await messaging.process_pending_inbound(sessions, worker_id="w4")
+            assert res3["processed"] == 1
+            assert not [r for r in mock.requests if r[0] == "POST"]
+            with sessions() as session:
+                assert session.get(store.InboundReceipt, "evt-conf-1").stage == "applied"
+                assert session.get(store.InboundEvent, "evt-conf-1").status == "processed"
+                outs = list(session.scalars(select(store.OutboundMessage).where(store.OutboundMessage.conversation_id == "c-conf")))
+                assert len(outs) == 1 and outs[0].idempotency_key == "reply:evt-conf-1:0"
+    finally:
+        engine.dispose()
+
+
+async def test_audit_fixes_heartbeat_503_webhook_secret_ops_cas_and_reminders(tmp_path, monkeypatch):
+    from backend import reminders
+
+    # #5: Webhook enabled without secret fails startup validation.
+    with pytest.raises(RuntimeError, match="MESSAGING_WEBHOOK_SECRET"):
+        main.validate_hosted_configuration(config.Settings(
+            messaging_webhooks_enabled=True, messaging_webhook_secret="",
+        ))
+
+    engine, sessions, _ = _db(
+        tmp_path, monkeypatch,
+        coordinator_mode="database", outbound_messaging_enabled=True,
+        ops_username="ops", ops_password="pw", demo_tms_key="k",
+    )
+    monkeypatch.setattr(reminders, "get_settings", lambda: messaging.get_settings())
+    try:
+        # #2: recover_pending records a recovery worker heartbeat.
+        monkeypatch.setattr(recovery, "Session", sessions)
+        await recovery.recover_pending()
+        summary = coordination.worker_health_summary(sessions)
+        assert any(w["role"] == "recovery" for w in summary["workers"])
+
+        # #3: read_transcript & operator_reply bump version under CAS.
+        with sessions.begin() as session:
+            session.add(store.Conversation(
+                id="c-ops", awb="AWB-O", ndr_id="N-O", tenant_id=eval_api.tenant_id("k"),
+                credential=crypto.encrypt_text("k"), state="HUMAN_TAKEOVER", version=1,
+                events=[{"type": "opening", "text": "hi", "language": "en"}],
+            ))
+        ops.read_transcript("c-ops", "ops", eval_api.tenant_id("k"), "admin")
+        with sessions() as session:
+            assert session.get(store.Conversation, "c-ops").version == 2
+        principal = auth.Principal(actor_id="ops", tenant_id=eval_api.tenant_id("k"), role="operator", auth_mode="demo")
+        await ops.operator_reply("c-ops", ops.OperatorMessage(text="We will check this."), principal=principal)
+        with sessions() as session:
+            assert session.get(store.Conversation, "c-ops").version == 3
+
+        # #4: Transient 503 on a confirming receipt re-queues with backoff instead of permanent failure.
+        with sessions.begin() as session:
+            session.add(store.InboundReceipt(
+                event_id="evt-503", tenant_id="t1", conversation_id="c-ops",
+                stage="confirming", operation_key="op-503",
+            ))
+            session.add(store.InboundEvent(
+                provider_event_id="evt-503", tenant_id="t1", channel="whatsapp",
+                external_id="biz-1", conversation_id="c-ops",
+                payload_hash="h503", payload=crypto.seal({"text": "yes"}), status="persisted",
+            ))
+
+        async def fail_503(*args, **kwargs):
+            from fastapi import HTTPException
+            raise HTTPException(503, "TMS unavailable")
+
+        monkeypatch.setattr(eval_api, "finish_inbound_confirmation", fail_503)
+        res = await messaging.process_pending_inbound(sessions, worker_id="w503")
+        assert res["failed"] == 0
+        with sessions() as session:
+            ev = session.get(store.InboundEvent, "evt-503")
+            assert ev.status == "persisted" and ev.error_class == "HTTP503"
+            assert ev.lease_expires_at is not None
+
+        # #7: Reminder marks reminder_sent=True and enqueues OutboundMessage in the same transaction.
+        old = datetime.now(timezone.utc) - timedelta(minutes=20)
+        with sessions.begin() as session:
+            session.add(store.Conversation(
+                id="c-rem", awb="AWB-R", ndr_id="N-R", tenant_id="t1",
+                credential=crypto.encrypt_text("k"), state="AWAITING_CUSTOMER", version=0,
+                created_at=old, events=[{"type": "opening", "language": "en", "at": old.isoformat()}],
+            ))
+        rem_res = reminders.advance(sessions=sessions)
+        assert rem_res["reminded"] == 1
+        with sessions() as session:
+            assert session.get(store.Conversation, "c-rem").reminder_sent is True
+            outs = list(session.scalars(select(store.OutboundMessage).where(
+                store.OutboundMessage.idempotency_key == "reminder:c-rem"
+            )))
+            assert len(outs) == 1
+    finally:
+        engine.dispose()

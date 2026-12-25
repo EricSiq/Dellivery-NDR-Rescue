@@ -31,6 +31,8 @@ _CORR_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")
 
 def validate_hosted_configuration(config):
     validate_auth_configuration(config)
+    if config.messaging_webhooks_enabled and not (config.messaging_webhook_secret or "").strip():
+        raise RuntimeError("MESSAGING_WEBHOOK_SECRET is required when MESSAGING_WEBHOOKS_ENABLED=true")
     if not config.require_postgres:
         return
     if not database_url(config.database_url).startswith("postgresql+psycopg://"):

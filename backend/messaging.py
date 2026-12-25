@@ -17,9 +17,21 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend.config import get_settings
-from backend.coordination import default_worker_id, is_postgres
+from backend.coordination import default_worker_id, is_postgres, record_heartbeat
 from backend.crypto import seal, unseal
-from backend.store import ChannelBinding, ChannelIdentity, Conversation, InboundEvent, OutboundMessage, Session
+from backend.store import (
+    ChannelBinding,
+    ChannelIdentity,
+    Conversation,
+    InboundEvent,
+    InboundReceipt,
+    OutboundMessage,
+    Session,
+)
+
+
+class StaleInboundLease(Exception):
+    """Raised when an inbound worker lost its lease before committing."""
 
 router = APIRouter(prefix="/api/webhooks/messaging")
 logger = logging.getLogger(__name__)
@@ -121,8 +133,8 @@ def next_allowed_send_time_ist(now: datetime | None = None, start_hour: int = 21
     return candidate.astimezone(timezone.utc)
 
 
-def enqueue_outbound(
-    sessions,
+def enqueue_outbound_in_session(
+    session,
     *,
     tenant_id: str,
     conversation_id: str,
@@ -141,31 +153,56 @@ def enqueue_outbound(
     key = idempotency_key or hashlib.sha256(
         f"{tenant_id}:{conversation_id}:{channel}:{kind}:{template_name}:{uuid.uuid4().hex}".encode()
     ).hexdigest()
+    existing = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == key)).first()
+    if existing is not None:
+        return {"id": existing.id, "idempotency_key": existing.idempotency_key, "status": existing.status,
+                "deduplicated": True}
+    conv = session.get(Conversation, conversation_id)
+    if not conv or conv.tenant_id != tenant_id:
+        raise LookupError("Conversation not found")
+    if conv.suppressed and kind != "opt_out_ack":
+        raise PermissionError("Conversation opted out")
+    msg_id = uuid.uuid4().hex
+    session.add(OutboundMessage(
+        id=msg_id,
+        idempotency_key=key,
+        tenant_id=tenant_id,
+        conversation_id=conversation_id,
+        channel=channel,
+        kind=kind,
+        template_name=template_name,
+        payload=seal({"body": body}),
+        status="QUEUED",
+        created_at=now,
+        updated_at=now,
+    ))
+    return {"id": msg_id, "idempotency_key": key, "status": "QUEUED", "deduplicated": False}
+
+
+def enqueue_outbound(
+    sessions,
+    *,
+    tenant_id: str,
+    conversation_id: str,
+    channel: str,
+    kind: str,
+    template_name: str,
+    body: str,
+    idempotency_key: str | None = None,
+    now: datetime | None = None,
+) -> dict:
     with sessions.begin() as session:
-        existing = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == key)).first()
-        if existing is not None:
-            return {"id": existing.id, "idempotency_key": existing.idempotency_key, "status": existing.status,
-                    "deduplicated": True}
-        conv = session.get(Conversation, conversation_id)
-        if not conv or conv.tenant_id != tenant_id:
-            raise LookupError("Conversation not found")
-        if conv.suppressed and kind != "opt_out_ack":
-            raise PermissionError("Conversation opted out")
-        msg_id = uuid.uuid4().hex
-        session.add(OutboundMessage(
-            id=msg_id,
-            idempotency_key=key,
+        return enqueue_outbound_in_session(
+            session,
             tenant_id=tenant_id,
             conversation_id=conversation_id,
             channel=channel,
             kind=kind,
             template_name=template_name,
-            payload=seal({"body": body}),
-            status="QUEUED",
-            created_at=now,
-            updated_at=now,
-        ))
-    return {"id": msg_id, "idempotency_key": key, "status": "QUEUED", "deduplicated": False}
+            body=body,
+            idempotency_key=idempotency_key,
+            now=now,
+        )
 
 
 def _claim_outbound(sessions, message_id: str, worker_id: str, lease_seconds: int = 60,
@@ -296,6 +333,34 @@ async def dispatch_outbound_one(
     return "FAILED" if ok else "stale_lease"
 
 
+def _apply_receipt_in_session(
+    session,
+    tenant_id: str,
+    provider_message_id: str,
+    receipt_status: str,
+    receipt_at: datetime | None = None,
+) -> str:
+    normalized = (receipt_status or "").strip().upper()
+    if normalized not in {"ACCEPTED", "DELIVERED", "FAILED"}:
+        raise ValueError("Unsupported receipt status")
+    now = receipt_at or datetime.now(timezone.utc)
+    msg = session.scalars(select(OutboundMessage).where(
+        OutboundMessage.tenant_id == tenant_id,
+        OutboundMessage.provider_message_id == provider_message_id,
+    )).first()
+    if not msg:
+        return "not_found"
+    current = msg.status
+    if current in _TERMINAL_RECEIPTS or current == normalized:
+        return "ignored"
+    if normalized in _RECEIPT_RANK and current in _RECEIPT_RANK and _RECEIPT_RANK[normalized] < _RECEIPT_RANK[current]:
+        return "ignored"
+    msg.status = normalized
+    msg.receipt_at = now
+    msg.updated_at = now
+    return normalized
+
+
 def apply_receipt(
     sessions,
     tenant_id: str,
@@ -304,26 +369,8 @@ def apply_receipt(
     receipt_at: datetime | None = None,
 ) -> str:
     """Apply a delivery receipt safely, ignoring duplicate or out-of-order regressions."""
-    normalized = (receipt_status or "").strip().upper()
-    if normalized not in {"ACCEPTED", "DELIVERED", "FAILED"}:
-        raise ValueError("Unsupported receipt status")
-    now = receipt_at or datetime.now(timezone.utc)
     with sessions.begin() as session:
-        msg = session.scalars(select(OutboundMessage).where(
-            OutboundMessage.tenant_id == tenant_id,
-            OutboundMessage.provider_message_id == provider_message_id,
-        )).first()
-        if not msg:
-            return "not_found"
-        current = msg.status
-        if current in _TERMINAL_RECEIPTS or current == normalized:
-            return "ignored"
-        if normalized in _RECEIPT_RANK and current in _RECEIPT_RANK and _RECEIPT_RANK[normalized] < _RECEIPT_RANK[current]:
-            return "ignored"
-        msg.status = normalized
-        msg.receipt_at = now
-        msg.updated_at = now
-        return normalized
+        return _apply_receipt_in_session(session, tenant_id, provider_message_id, receipt_status, receipt_at)
 
 
 @router.post("/{channel}")
@@ -371,6 +418,7 @@ async def inbound_webhook(channel: str, request: Request):
         raise HTTPException(422, "Message text too long")
     sealed_inbound = seal({"text": msg_text, "sender_id": sender_id}) if event_type == "message" and msg_text else None
     payload_hash = hashlib.sha256(raw_body).hexdigest()
+    receipt_status_result = None
     try:
         with Session.begin() as session:
             mapping = session.get(ChannelIdentity, (channel, external_id))
@@ -392,7 +440,7 @@ async def inbound_webhook(channel: str, request: Request):
                 conv = session.get(Conversation, conv_id)
                 if not conv or conv.tenant_id != tenant_id:
                     raise HTTPException(403, "Conversation tenant mismatch")
-            session.add(InboundEvent(
+            event_row = InboundEvent(
                 provider_event_id=event_id,
                 tenant_id=tenant_id,
                 channel=channel,
@@ -401,18 +449,23 @@ async def inbound_webhook(channel: str, request: Request):
                 payload_hash=payload_hash,
                 payload=sealed_inbound,
                 status="persisted",
-            ))
+            )
+            if event_type == "receipt":
+                # Persist and apply in one transaction so a crash cannot burn event_id unapplied.
+                receipt_status_result = _apply_receipt_in_session(
+                    session,
+                    tenant_id=tenant_id,
+                    provider_message_id=receipt_provider_id,
+                    receipt_status=receipt_status,
+                )
+                event_row.status = f"receipt_{receipt_status_result}"
+                event_row.processed_at = datetime.now(timezone.utc)
+            session.add(event_row)
     except IntegrityError:
         return {"status": "duplicate", "event_id": event_id}
 
     if event_type == "receipt":
-        status = apply_receipt(
-            Session,
-            tenant_id=tenant_id,
-            provider_message_id=receipt_provider_id,
-            receipt_status=receipt_status,
-        )
-        return {"status": status, "event_id": event_id}
+        return {"status": receipt_status_result, "event_id": event_id}
 
     return {"status": "persisted", "event_id": event_id}
 
@@ -476,6 +529,122 @@ def claim_inbound_batch(
     return claimed
 
 
+def finish_inbound_in_session(
+    session,
+    event_id: str,
+    worker_id: str,
+    fencing_token: int,
+    status: str,
+    error_class: str | None = None,
+    defer_seconds: int = 0,
+) -> bool:
+    now = datetime.now(timezone.utc)
+    lease_expires_at = now + timedelta(seconds=defer_seconds) if status == "persisted" and defer_seconds > 0 else None
+    result = session.execute(
+        update(InboundEvent)
+        .where(
+            InboundEvent.provider_event_id == event_id,
+            InboundEvent.lease_owner == worker_id,
+            InboundEvent.fencing_token == fencing_token,
+        )
+        .values(
+            status=status,
+            error_class=error_class,
+            lease_owner=None,
+            lease_expires_at=lease_expires_at,
+            processed_at=now if status != "persisted" else None,
+        ),
+        execution_options={"synchronize_session": False},
+    )
+    return (result.rowcount or 0) == 1
+
+
+def record_inbound_receipt_in_session(
+    session,
+    *,
+    event_id: str,
+    tenant_id: str,
+    conversation_id: str,
+    stage: str = "applied",
+    operation_key: str | None = None,
+) -> None:
+    now = datetime.now(timezone.utc)
+    receipt = session.get(InboundReceipt, event_id)
+    if receipt is None:
+        session.add(InboundReceipt(
+            event_id=event_id,
+            tenant_id=tenant_id,
+            conversation_id=conversation_id,
+            stage=stage,
+            operation_key=operation_key,
+            created_at=now,
+            updated_at=now,
+        ))
+    else:
+        receipt.stage = stage
+        if operation_key is not None:
+            receipt.operation_key = operation_key
+        receipt.updated_at = now
+
+
+def verify_inbound_lease_in_session(session, inbound_ctx: dict) -> bool:
+    row = session.execute(
+        select(InboundEvent.provider_event_id).where(
+            InboundEvent.provider_event_id == inbound_ctx["event_id"],
+            InboundEvent.lease_owner == inbound_ctx["worker_id"],
+            InboundEvent.fencing_token == inbound_ctx["fencing_token"],
+        )
+    ).first()
+    return row is not None
+
+
+def finalize_inbound_in_session(
+    session,
+    inbound_ctx: dict,
+    conversation_id: str,
+    messages: list[str],
+    *,
+    kind: str = "reply",
+    template_name: str = "ndr_confirmation",
+    stage: str = "applied",
+    operation_key: str | None = None,
+) -> bool:
+    """Atomically write processing receipt, enqueue outbound replies, and finish fenced lease."""
+    event_id = inbound_ctx["event_id"]
+    tenant_id = inbound_ctx["tenant_id"]
+    channel = inbound_ctx["channel"]
+    if not finish_inbound_in_session(
+        session, event_id, inbound_ctx["worker_id"], inbound_ctx["fencing_token"], "processed"
+    ):
+        return False
+    record_inbound_receipt_in_session(
+        session,
+        event_id=event_id,
+        tenant_id=tenant_id,
+        conversation_id=conversation_id,
+        stage=stage,
+        operation_key=operation_key,
+    )
+    for idx, body in enumerate(messages):
+        text = str(body or "").strip()
+        if not text:
+            continue
+        try:
+            enqueue_outbound_in_session(
+                session,
+                tenant_id=tenant_id,
+                conversation_id=conversation_id,
+                channel=channel,
+                kind=kind,
+                template_name=template_name,
+                body=text,
+                idempotency_key=f"reply:{event_id}:{idx}",
+            )
+        except PermissionError:
+            pass
+    return True
+
+
 def _finish_inbound(
     sessions,
     event_id: str,
@@ -483,29 +652,16 @@ def _finish_inbound(
     fencing_token: int,
     status: str,
     error_class: str | None = None,
+    defer_seconds: int = 0,
 ) -> bool:
     with sessions.begin() as session:
-        result = session.execute(
-            update(InboundEvent)
-            .where(
-                InboundEvent.provider_event_id == event_id,
-                InboundEvent.lease_owner == worker_id,
-                InboundEvent.fencing_token == fencing_token,
-            )
-            .values(
-                status=status,
-                error_class=error_class,
-                lease_owner=None,
-                lease_expires_at=None,
-                processed_at=datetime.now(timezone.utc) if status != "persisted" else None,
-            ),
-            execution_options={"synchronize_session": False},
+        return finish_inbound_in_session(
+            session, event_id, worker_id, fencing_token, status, error_class, defer_seconds=defer_seconds
         )
-        return (result.rowcount or 0) == 1
 
 
 async def process_pending_inbound(sessions=None, limit: int = 20, worker_id: str | None = None) -> dict:
-    """Process claimed inbound message events exactly once using leases, fencing tokens, and CAS."""
+    """Process claimed inbound message events exactly once using leases, fencing tokens, receipts, and CAS."""
     from backend import eval_api
     from backend.agent import is_stop
 
@@ -524,51 +680,68 @@ async def process_pending_inbound(sessions=None, limit: int = 20, worker_id: str
             else:
                 stale += 1
             continue
+        inbound_ctx = {
+            "event_id": event_id,
+            "worker_id": worker_id,
+            "fencing_token": fencing_token,
+            "tenant_id": tenant_id,
+            "channel": channel,
+        }
         try:
+            with sessions() as session:
+                receipt = session.get(InboundReceipt, event_id)
+                receipt_stage = receipt.stage if receipt else None
+                receipt_op = receipt.operation_key if receipt else None
+            if receipt_stage == "applied":
+                # Already committed to conversation; never re-apply on lease recovery.
+                if _finish_inbound(sessions, event_id, worker_id, fencing_token, "processed"):
+                    processed += 1
+                else:
+                    stale += 1
+                continue
+            if receipt_stage == "confirming" and receipt_op:
+                async with eval_api.conversation_locks[conv_id]:
+                    await eval_api.finish_inbound_confirmation(conv_id, receipt_op, inbound_ctx)
+                processed += 1
+                continue
             content = unseal(sealed_payload)
             text = str(content.get("text") or "").strip()
             if not text:
                 raise ValueError("Empty inbound message")
             if is_stop(text):
-                result = await eval_api.stop_conversation(conv_id, text)
-                kind, template = "opt_out_ack", "ndr_opt_out_ack"
+                await eval_api.stop_conversation(conv_id, text, inbound_ctx=inbound_ctx)
             else:
                 async with eval_api.conversation_locks[conv_id]:
                     with sessions() as session:
                         conv = session.get(Conversation, conv_id)
                         expected_ver = int(conv.version or 0) if conv else None
-                    result = await eval_api.process_message(
+                    await eval_api.process_message(
                         conv_id,
                         eval_api.MessageRequest(text=text, expected_version=expected_ver),
                         internal=True,
+                        inbound_ctx=inbound_ctx,
                     )
-                kind, template = "reply", "ndr_confirmation"
-            for idx, message in enumerate(result.get("messages") or []):
-                body = str(message.get("text") or "").strip()
-                if not body:
-                    continue
-                try:
-                    enqueue_outbound(
-                        sessions,
-                        tenant_id=tenant_id,
-                        conversation_id=conv_id,
-                        channel=channel,
-                        kind=kind,
-                        template_name=template,
-                        body=body,
-                        idempotency_key=f"reply:{event_id}:{idx}",
-                    )
-                except PermissionError:
-                    pass
-            if _finish_inbound(sessions, event_id, worker_id, fencing_token, "processed"):
-                processed += 1
-            else:
-                stale += 1
+            processed += 1
+        except StaleInboundLease:
+            stale += 1
         except HTTPException as error:
             if error.status_code == 409:
                 # Re-queue cleanly when a concurrent STOP/correction won the version race.
                 _finish_inbound(sessions, event_id, worker_id, fencing_token, "persisted",
                                 error_class="VersionConflict")
+            elif error.status_code == 503:
+                with sessions() as session:
+                    receipt = session.get(InboundReceipt, event_id)
+                    confirming = receipt is not None and receipt.stage == "confirming"
+                if confirming:
+                    # Keep confirming receipts retryable so transient TMS 503s do not strand replies.
+                    _finish_inbound(sessions, event_id, worker_id, fencing_token, "persisted",
+                                    error_class="HTTP503", defer_seconds=30)
+                elif _finish_inbound(sessions, event_id, worker_id, fencing_token, "failed",
+                                     error_class="HTTP503"):
+                    failed += 1
+                else:
+                    stale += 1
             elif _finish_inbound(sessions, event_id, worker_id, fencing_token, "failed",
                                  error_class=f"HTTP{error.status_code}"):
                 failed += 1
@@ -617,10 +790,18 @@ async def _outbound_loop(interval_seconds: int = 15):
     worker_id = default_worker_id("outbound-loop")
     while True:
         try:
-            await process_pending_inbound(Session)
-            await dispatch_outbound_batch(Session, worker_id=worker_id)
+            in_res = await process_pending_inbound(Session)
+            out_res = await dispatch_outbound_batch(Session, worker_id=worker_id)
+            record_heartbeat(Session, worker_id, "messaging", "ok", {
+                "inbound_processed": in_res.get("processed", 0),
+                "outbound_dispatched": out_res.get("dispatched", 0),
+            })
         except Exception as error:
             logger.warning("Messaging worker iteration failed (%s)", type(error).__name__)
+            try:
+                record_heartbeat(Session, worker_id, "messaging", "error", {"error": type(error).__name__})
+            except Exception:
+                pass
         await asyncio.sleep(interval_seconds)
 
 

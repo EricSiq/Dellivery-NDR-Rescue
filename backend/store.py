@@ -139,6 +139,17 @@ class InboundEvent(Base):
     processed_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class InboundReceipt(Base):
+    __tablename__ = "inbound_receipts"
+    event_id = Column(String, primary_key=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    stage = Column(String, default="applied", nullable=False)
+    operation_key = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class ChannelBinding(Base):
     __tablename__ = "channel_bindings"
     channel = Column(String, primary_key=True)

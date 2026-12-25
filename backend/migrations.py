@@ -95,6 +95,12 @@ def _migration_006_inbound_leases(connection: Connection) -> None:
         _ensure_column(connection, "inbound_events", column, definition)
 
 
+def _migration_007_inbound_receipts(connection: Connection) -> None:
+    from backend.store import Base
+
+    Base.metadata.create_all(bind=connection)
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
@@ -125,6 +131,11 @@ MIGRATIONS: list[Migration] = [
         version="006_inbound_leases",
         description="Add lease_owner, lease_expires_at, and fencing_token to inbound_events",
         apply=_migration_006_inbound_leases,
+    ),
+    Migration(
+        version="007_inbound_receipts",
+        description="Add inbound_receipts table for atomic exactly-once inbound event processing",
+        apply=_migration_007_inbound_receipts,
     ),
 ]
 

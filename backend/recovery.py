@@ -26,7 +26,6 @@ def schedule(key, delay=30):
 
 
 async def run_scheduled(key, delay):
-    from backend.eval_api import conversation_locks, shipment_locks
     for attempt in range(3):
         await asyncio.sleep(delay if attempt == 0 else max(delay, 30) * 2 ** (attempt - 1))
         with Session() as session:
@@ -36,16 +35,10 @@ async def run_scheduled(key, delay):
             due = row.next_attempt_at
             if due and due.tzinfo is None:
                 due = due.replace(tzinfo=timezone.utc)
-            conversation = session.get(Conversation, row.conversation_id)
-            if not conversation:
-                return
-            identifier, scope = conversation.id, (conversation.tenant_id, conversation.awb)
         if due:
             await asyncio.sleep(max(0, (due - datetime.now(timezone.utc)).total_seconds()))
-        async with conversation_locks[identifier]:
-            async with shipment_locks[scope]:
-                outcome = await recover_one(key)
-        if outcome != "failed":
+        outcome = await recover_one(key)
+        if outcome not in {"failed", "stale_lease"}:
             return
         with Session() as session:
             row = session.get(Outbox, key)
@@ -83,32 +76,18 @@ async def stop():
 
 
 async def recover_pending(tenant_id=None):
-    from backend.eval_api import conversation_locks, shipment_locks
-    from backend.coordination import claim_outbox_batch, default_worker_id
+    from backend.coordination import claim_outbox_batch, default_worker_id, record_heartbeat
 
-    if (get_settings().coordinator_mode or "local").strip().lower() == "database":
-        worker_id = default_worker_id("recover")
-        claimed = claim_outbox_batch(Session, worker_id, tenant_id=tenant_id, limit=50)
-        results = {"recovered": 0, "failed": 0, "stale_lease": 0}
-        for key, token in claimed:
-            outcome = await recover_one_fenced(key, worker_id, token, sessions=Session)
-            if outcome:
-                results[outcome] = results.get(outcome, 0) + 1
-        return results
-
-    with Session() as session:
-        query = select(Outbox.key, Outbox.conversation_id, Conversation.tenant_id, Conversation.awb).join(
-            Conversation, Outbox.conversation_id == Conversation.id).where(Outbox.status.in_(["PENDING", "IN_FLIGHT"]))
-        if tenant_id is not None:
-            query = query.where(Conversation.tenant_id == tenant_id)
-        items = list(session.execute(query))
-    results = {"recovered": 0, "failed": 0}
-    for key, identifier, tenant, awb in items:
-        async with conversation_locks[identifier]:
-            async with shipment_locks[(tenant, awb)]:
-                outcome = await recover_one(key)
+    worker_id = default_worker_id("recover")
+    claimed = claim_outbox_batch(Session, worker_id, tenant_id=tenant_id, limit=50)
+    results = {"recovered": 0, "failed": 0, "stale_lease": 0}
+    for key, token in claimed:
+        outcome = await recover_one_fenced(key, worker_id, token, sessions=Session)
         if outcome:
-            results[outcome] += 1
+            results[outcome] = results.get(outcome, 0) + 1
+    record_heartbeat(Session, worker_id, "recovery", "ok", results)
+    if (get_settings().coordinator_mode or "local").strip().lower() != "database" and results["stale_lease"] == 0:
+        results.pop("stale_lease", None)
     return results
 
 
@@ -223,6 +202,8 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
     except WriteSuppressed:
         ok = complete_outbox_fenced(sessions, key, worker_id, fencing_token, "PENDING",
                                     last_error_class="WriteSuppressed")
+        if ok:
+            schedule(key, 0)
         return "failed" if ok else "stale_lease"
     except WriteDiscrepancy as error:
         def _apply_discrepancy(conv):
@@ -261,103 +242,11 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
 
 
 async def recover_one(key):
-    from backend.eval_api import WriteSuppressed, cipher, get_limiter, unseal
+    """Claim `key` with a lease and fencing token, then run fenced recovery."""
+    from backend.coordination import claim_outbox, default_worker_id
 
-    with Session() as session:
-        item = session.get(Outbox, key)
-        if not item or item.status not in {"PENDING", "IN_FLIGHT"}:
-            return None
-        due = item.next_attempt_at
-        if due and due.tzinfo is None:
-            due = due.replace(tzinfo=timezone.utc)
-        if due and due > datetime.now(timezone.utc):
-            return None
-        conversation = session.get(Conversation, item.conversation_id)
-        if not conversation:
-            item.status = "DEAD_LETTER"
-            session.commit()
-            return "failed"
-        try:
-            credential = cipher().decrypt(conversation.credential.encode()).decode()
-            payload = unseal(item.payload) if "encrypted" in item.payload else item.payload
-        except (InvalidToken, ValueError, HTTPException):
-            item.status = "DEAD_LETTER"
-            session.commit()
-            return "failed"
-        client = TMSClient(get_settings().tms_base_url, credential, get_limiter())
-        try:
-            shipment = await client.shipment(conversation.awb)
-            if effect_landed(shipment, item.action, payload):
-                item.status = "SUCCEEDED_RECONCILED"
-            else:
-                if (conversation.suppressed or conversation.state == "HUMAN_TAKEOVER") and item.action != "opt_out":
-                    item.status = "CANCELLED"
-                    item.next_attempt_at = None
-                    session.commit()
-                    return "failed"
-                if item.action == "reattempt" and (shipment.get("status") == "REATTEMPT_SCHEDULED" or shipment.get("next_attempt")):
-                    raise WriteDiscrepancy(item.action, payload, shipment)
-                valid_date = True
-                if item.action == "reattempt":
-                    try:
-                        target = date.fromisoformat(payload["date"])
-                        valid_date = 0 <= (target - today_ist()).days <= 3 and target.weekday() != 6
-                    except (KeyError, ValueError):
-                        valid_date = False
-                if not valid_date or not action_allowed(session, conversation, item.action):
-                    item.status = "DEAD_LETTER"
-                    session.commit()
-                    return "failed"
-                item.status = "IN_FLIGHT"
-                session.commit()
-                if item.attempts >= 4:
-                    item.status = "DEAD_LETTER"
-                    session.commit()
-                    return "failed"
-                def record_attempt():
-                    if item.action != "opt_out":
-                        session.refresh(conversation, attribute_names=["suppressed", "state"])
-                        if conversation.suppressed or conversation.state == "HUMAN_TAKEOVER":
-                            raise WriteSuppressed()
-                    item.attempts += 1
-                    session.commit()
-                item.status = await reconcile_write(client, conversation.awb, item.action, payload, key,
-                                                    record_attempt, item.attempts)
-            if item.action != "opt_out" and not conversation.suppressed and conversation.state != "HUMAN_TAKEOVER":
-                conversation.state = "RESOLVED"
-                conversation.pending = None
-                conversation.events = [*conversation.events, {"type": "recovery", "state": "RESOLVED",
-                    "at": datetime.now(timezone.utc).isoformat()}]
-            elif item.action != "opt_out":
-                conversation.events = [*conversation.events, {"type": "recovery_observed", "action": item.action,
-                    "at": datetime.now(timezone.utc).isoformat()}]
-            item.next_attempt_at = None
-            session.commit()
-            return "recovered"
-        except WriteSuppressed:
-            # A STOP can be persisted while a retry is waiting. Read again on
-            # recovery before cancelling a potentially landed operation.
-            item.status = "PENDING"
-            item.next_attempt_at = None
-            session.commit()
-            schedule(key, 0)
-            return "failed"
-        except WriteDiscrepancy as error:
-            item.status = "NEEDS_REVIEW"
-            item.next_attempt_at = None
-            if not conversation.suppressed:
-                conversation.state = "HUMAN_TAKEOVER"
-            conversation.pending = None
-            conversation.events = [*conversation.events, {"type": "write_discrepancy", **error.evidence,
-                "at": datetime.now(timezone.utc).isoformat()}]
-            session.commit()
-            return "failed"
-        except httpx.HTTPError as error:
-            permanent = isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500 and error.response.status_code != 429
-            item.status = "DEAD_LETTER" if permanent else "PENDING"
-            delay = max(30, retry_after_seconds(error.response)) if isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429 else 30
-            item.next_attempt_at = None if permanent else datetime.now(timezone.utc) + timedelta(seconds=delay)
-            session.commit()
-            return "failed"
-        finally:
-            await client.close()
+    worker_id = default_worker_id("recover-one")
+    token = claim_outbox(Session, key, worker_id)
+    if token is None:
+        return None
+    return await recover_one_fenced(key, worker_id, token, sessions=Session)

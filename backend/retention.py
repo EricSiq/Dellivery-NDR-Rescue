@@ -13,6 +13,7 @@ from backend.store import (
     ConversationMemory,
     DeletionRequest,
     InboundEvent,
+    InboundReceipt,
     LegalHold,
     Outbox,
     OutboundMessage,
@@ -239,6 +240,7 @@ def run_retention(
                 continue
             inbound_pruned += 1
             if not dry_run:
+                session.execute(delete(InboundReceipt).where(InboundReceipt.event_id == evt.provider_event_id))
                 session.delete(evt)
 
         rate_cutoff = now - timedelta(hours=1)
@@ -358,12 +360,19 @@ def run_retention_all_tenants(sessions=None, *, batch_size: int = 100, dry_run: 
 
 
 async def _retention_loop(interval_seconds: int = 3600):
+    from backend.coordination import default_worker_id, record_heartbeat
+    worker_id = default_worker_id("retention")
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            await asyncio.to_thread(run_retention_all_tenants, Session, batch_size=100, dry_run=False)
+            results = await asyncio.to_thread(run_retention_all_tenants, Session, batch_size=100, dry_run=False)
+            record_heartbeat(Session, worker_id, "retention", "ok", {"tenants": len(results)})
         except Exception as error:
             logger.warning("Scheduled retention failed (%s)", type(error).__name__)
+            try:
+                record_heartbeat(Session, worker_id, "retention", "error", {"error": type(error).__name__})
+            except Exception:
+                pass
 
 
 def start_retention_scheduler():

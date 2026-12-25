@@ -43,7 +43,7 @@ def idle_since(row):
 def advance(now=None, tenant=None, identifier=None, sessions=Session):
     now = _aware(now or datetime.now(timezone.utc))
     reminded = handed_off = 0
-    to_enqueue: list[tuple[str, str, str, str]] = []
+    outbound_on = get_settings().outbound_messaging_enabled
     with sessions.begin() as session:
         query = select(Conversation).where(Conversation.state.in_(WAIT_STATES))
         if tenant is not None:
@@ -77,7 +77,22 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
                 )
                 if (res.rowcount or 0) == 1:
                     reminded += 1
-                    to_enqueue.append((row.tenant_id, row.id, f"reminder:{row.id}", text))
+                    if outbound_on:
+                        from backend.messaging import enqueue_outbound_in_session
+                        try:
+                            enqueue_outbound_in_session(
+                                session,
+                                tenant_id=row.tenant_id,
+                                conversation_id=row.id,
+                                channel="whatsapp",
+                                kind="reminder",
+                                template_name="ndr_reminder",
+                                body=text,
+                                idempotency_key=f"reminder:{row.id}",
+                                now=now,
+                            )
+                        except (LookupError, PermissionError, ValueError):
+                            pass
             elif age >= timedelta(minutes=30) and row.reminder_sent:
                 res = session.execute(
                     update(Conversation)
@@ -97,23 +112,6 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
                 )
                 if (res.rowcount or 0) == 1:
                     handed_off += 1
-    if to_enqueue and get_settings().outbound_messaging_enabled:
-        from backend.messaging import enqueue_outbound
-        for tenant_id, conv_id, idem_key, text in to_enqueue:
-            try:
-                enqueue_outbound(
-                    sessions,
-                    tenant_id=tenant_id,
-                    conversation_id=conv_id,
-                    channel="whatsapp",
-                    kind="reminder",
-                    template_name="ndr_reminder",
-                    body=text,
-                    idempotency_key=idem_key,
-                    now=now,
-                )
-            except (LookupError, PermissionError, ValueError):
-                pass
     return {"reminded": reminded, "handed_off": handed_off}
 
 
