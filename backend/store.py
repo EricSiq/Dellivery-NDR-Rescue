@@ -132,6 +132,9 @@ class InboundEvent(Base):
     payload = Column(JSON, nullable=True)
     status = Column(String, default="persisted", nullable=False, index=True)
     error_class = Column(String, nullable=True)
+    lease_owner = Column(String, nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    fencing_token = Column(Integer, default=0, nullable=False)
     received_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     processed_at = Column(DateTime(timezone=True), nullable=True)
 

@@ -86,6 +86,15 @@ def _migration_005_runtime_integration(connection: Connection) -> None:
     )
 
 
+def _migration_006_inbound_leases(connection: Connection) -> None:
+    for column, definition in (
+        ("lease_owner", "VARCHAR NULL"),
+        ("lease_expires_at", "TIMESTAMP WITH TIME ZONE NULL"),
+        ("fencing_token", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        _ensure_column(connection, "inbound_events", column, definition)
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
@@ -111,6 +120,11 @@ MIGRATIONS: list[Migration] = [
         version="005_runtime_integration",
         description="Add pre_timeline_count, encrypted inbound payload/processing state, channel bindings, and tenant TMS credentials",
         apply=_migration_005_runtime_integration,
+    ),
+    Migration(
+        version="006_inbound_leases",
+        description="Add lease_owner, lease_expires_at, and fencing_token to inbound_events",
+        apply=_migration_006_inbound_leases,
     ),
 ]
 

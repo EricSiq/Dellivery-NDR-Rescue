@@ -268,8 +268,10 @@ async def test_end_to_end_local_messaging_lifecycle(tmp_path, monkeypatch):
 
         # Process inbound -> real agent turn -> queues reply -> idempotent on re-run.
         res1 = await messaging.process_pending_inbound(sessions)
-        assert res1 == {"processed": 1, "failed": 0, "skipped": 0}
-        assert await messaging.process_pending_inbound(sessions) == {"processed": 0, "failed": 0, "skipped": 0}
+        assert res1 == {"processed": 1, "failed": 0, "skipped": 0, "stale_lease": 0}
+        assert await messaging.process_pending_inbound(sessions) == {
+            "processed": 0, "failed": 0, "skipped": 0, "stale_lease": 0
+        }
 
         # Dispatch outbound reply via LocalFakeChannel during daytime IST.
         adapter = messaging.LocalFakeChannel()
@@ -340,7 +342,41 @@ async def test_postgres_stop_race_and_atomic_recovery(monkeypatch):
         for mod in (crypto, eval_api, recovery):
             monkeypatch.setattr(mod, "get_settings", lambda s=settings: s)
         migrations.upgrade(engine)
-        assert "005_runtime_integration" in migrations.applied_versions(engine)
+        assert "006_inbound_leases" in migrations.applied_versions(engine)
+
+        # Concurrent first-time sync_checkpoints insert race: exactly one wins, no IntegrityError.
+        c1, c2 = await asyncio.gather(
+            asyncio.to_thread(coordination.claim_sync_checkpoint, sessions, "brand-new-tenant", "w1", 60),
+            asyncio.to_thread(coordination.claim_sync_checkpoint, sessions, "brand-new-tenant", "w2", 60),
+        )
+        assert sorted([c1 is not None, c2 is not None]) == [False, True]
+
+        # Concurrent inbound event claim: two workers never claim the same event; stale token rejected.
+        with sessions.begin() as session:
+            for i in range(2):
+                session.add(store.InboundEvent(
+                    provider_event_id=f"pg-in-{i}", tenant_id="t1", channel="whatsapp",
+                    external_id="biz-1", conversation_id="pg-c1",
+                    payload_hash=f"h-{i}", payload=crypto.seal({"text": "hi"}), status="persisted",
+                ))
+        in_a, in_b = await asyncio.gather(
+            asyncio.to_thread(messaging.claim_inbound_batch, sessions, "in-w1", 10, 60),
+            asyncio.to_thread(messaging.claim_inbound_batch, sessions, "in-w2", 10, 60),
+        )
+        ids_a = {item[0] for item in in_a}
+        ids_b = {item[0] for item in in_b}
+        assert ids_a.isdisjoint(ids_b)
+        assert ids_a | ids_b == {"pg-in-0", "pg-in-1"}
+
+        # Simulate crash (lease expired) -> reclaim increments fencing token and blocks stale finish.
+        sample_id, _, _, _, _, sample_tok = (in_a or in_b)[0]
+        stale_owner = "in-w1" if any(item[0] == sample_id for item in in_a) else "in-w2"
+        with sessions.begin() as session:
+            session.get(store.InboundEvent, sample_id).lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+        reclaimed = messaging.claim_inbound_batch(sessions, "in-w3", limit=10, lease_seconds=60)
+        assert any(item[0] == sample_id and item[5] == sample_tok + 1 for item in reclaimed)
+        assert messaging._finish_inbound(sessions, sample_id, stale_owner, sample_tok, "processed") is False
+        assert messaging._finish_inbound(sessions, sample_id, "in-w3", sample_tok + 1, "processed") is True
 
         with sessions.begin() as session:
             session.add(store.Conversation(
@@ -382,13 +418,14 @@ async def test_postgres_stop_race_and_atomic_recovery(monkeypatch):
         )
         with sessions() as session:
             conv = session.get(store.Conversation, "pg-c1")
-            # Whichever won the lock, version moved once and the state is strictly consistent.
+            # If STOP won the lock first: confirm fails (version 1->2).
+            # If confirm won first: confirm succeeds (1->2), then STOP still wins (2->3).
             if r_stop and not r_confirm:
                 assert conv.suppressed is True and conv.state == "OPTED_OUT" and conv.version == 2
-            elif r_confirm and not r_stop:
+            elif r_stop and r_confirm:
                 assert conv.suppressed is True and conv.state == "OPTED_OUT" and conv.version == 3
             else:
-                assert False, f"Unexpected race outcome: stop={r_stop}, confirm={r_confirm}"
+                assert False, f"STOP must always win: stop={r_stop}, confirm={r_confirm}"
     finally:
         engine.dispose()
         with admin.begin() as connection:

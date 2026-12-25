@@ -379,14 +379,15 @@ async def inbound_webhook(channel: str, request: Request):
             if claimed_tenant is not None and str(claimed_tenant) != mapping.tenant_id:
                 raise HTTPException(403, "Tenant identity mismatch")
             tenant_id = mapping.tenant_id
-            if event_type == "message" and sender_id:
+            if event_type == "message":
+                if not sender_id:
+                    raise HTTPException(422, "sender_id is required for inbound messages")
                 binding = session.get(ChannelBinding, (channel, external_id, sender_id))
-                if binding is not None:
-                    if not binding.enabled or binding.tenant_id != tenant_id:
-                        raise HTTPException(403, "Channel sender binding denied")
-                    if conv_id is not None and conv_id != binding.conversation_id:
-                        raise HTTPException(403, "Channel sender conversation mismatch")
-                    conv_id = binding.conversation_id
+                if binding is None or not binding.enabled or binding.tenant_id != tenant_id:
+                    raise HTTPException(403, "Unknown or disabled channel sender binding")
+                if conv_id is not None and conv_id != binding.conversation_id:
+                    raise HTTPException(403, "Channel sender conversation mismatch")
+                conv_id = binding.conversation_id
             if conv_id is not None:
                 conv = session.get(Conversation, conv_id)
                 if not conv or conv.tenant_id != tenant_id:
@@ -416,32 +417,112 @@ async def inbound_webhook(channel: str, request: Request):
     return {"status": "persisted", "event_id": event_id}
 
 
-async def process_pending_inbound(sessions=None, limit: int = 20) -> dict:
-    """Process persisted encrypted inbound message events idempotently through the agent."""
+def claim_inbound_batch(
+    sessions,
+    worker_id: str,
+    limit: int = 20,
+    lease_seconds: int = 60,
+    now: datetime | None = None,
+) -> list[tuple[str, str, str, str | None, dict | None, int]]:
+    """Atomically claim persisted/expired-lease inbound events with fencing tokens."""
+    now = now or datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=max(1, lease_seconds))
+    eligible = and_(
+        InboundEvent.status.in_(["persisted", "processing"]),
+        InboundEvent.payload.isnot(None),
+        or_(InboundEvent.lease_expires_at.is_(None), InboundEvent.lease_expires_at <= now),
+    )
+    claimed: list[tuple[str, str, str, str | None, dict | None, int]] = []
+    with sessions.begin() as session:
+        query = (
+            select(InboundEvent)
+            .where(eligible)
+            .order_by(InboundEvent.received_at.asc(), InboundEvent.provider_event_id.asc())
+            .limit(max(1, min(limit, 100)))
+        )
+        if is_postgres(session):
+            rows = list(session.scalars(query.with_for_update(skip_locked=True)))
+            for row in rows:
+                row.status = "processing"
+                row.lease_owner = worker_id
+                row.lease_expires_at = expires_at
+                row.fencing_token = int(row.fencing_token or 0) + 1
+                claimed.append((
+                    row.provider_event_id, row.tenant_id, row.channel,
+                    row.conversation_id, row.payload, row.fencing_token,
+                ))
+            return claimed
+        candidates = [r.provider_event_id for r in session.scalars(query)]
+    for event_id in candidates:
+        with sessions.begin() as session:
+            result = session.execute(
+                update(InboundEvent)
+                .where(InboundEvent.provider_event_id == event_id, eligible)
+                .values(
+                    status="processing",
+                    lease_owner=worker_id,
+                    lease_expires_at=expires_at,
+                    fencing_token=InboundEvent.fencing_token + 1,
+                ),
+                execution_options={"synchronize_session": False},
+            )
+            if (result.rowcount or 0) == 1:
+                row = session.get(InboundEvent, event_id)
+                if row is not None:
+                    claimed.append((
+                        row.provider_event_id, row.tenant_id, row.channel,
+                        row.conversation_id, row.payload, int(row.fencing_token),
+                    ))
+    return claimed
+
+
+def _finish_inbound(
+    sessions,
+    event_id: str,
+    worker_id: str,
+    fencing_token: int,
+    status: str,
+    error_class: str | None = None,
+) -> bool:
+    with sessions.begin() as session:
+        result = session.execute(
+            update(InboundEvent)
+            .where(
+                InboundEvent.provider_event_id == event_id,
+                InboundEvent.lease_owner == worker_id,
+                InboundEvent.fencing_token == fencing_token,
+            )
+            .values(
+                status=status,
+                error_class=error_class,
+                lease_owner=None,
+                lease_expires_at=None,
+                processed_at=datetime.now(timezone.utc) if status != "persisted" else None,
+            ),
+            execution_options={"synchronize_session": False},
+        )
+        return (result.rowcount or 0) == 1
+
+
+async def process_pending_inbound(sessions=None, limit: int = 20, worker_id: str | None = None) -> dict:
+    """Process claimed inbound message events exactly once using leases, fencing tokens, and CAS."""
     from backend import eval_api
     from backend.agent import is_stop
 
     sessions = sessions or Session
+    worker_id = worker_id or default_worker_id("inbound")
+    items = claim_inbound_batch(sessions, worker_id, limit=limit)
     processed = 0
     failed = 0
     skipped = 0
-    with sessions() as session:
-        rows = list(session.scalars(
-            select(InboundEvent)
-            .where(InboundEvent.status == "persisted", InboundEvent.payload.isnot(None))
-            .order_by(InboundEvent.received_at.asc(), InboundEvent.provider_event_id.asc())
-            .limit(max(1, min(limit, 100)))
-        ))
-        items = [(r.provider_event_id, r.tenant_id, r.channel, r.conversation_id, r.payload) for r in rows]
+    stale = 0
 
-    for event_id, tenant_id, channel, conv_id, sealed_payload in items:
+    for event_id, tenant_id, channel, conv_id, sealed_payload, fencing_token in items:
         if not conv_id:
-            with sessions.begin() as session:
-                row = session.get(InboundEvent, event_id)
-                if row and row.status == "persisted":
-                    row.status = "skipped_unbound"
-                    row.processed_at = datetime.now(timezone.utc)
-            skipped += 1
+            if _finish_inbound(sessions, event_id, worker_id, fencing_token, "skipped_unbound"):
+                skipped += 1
+            else:
+                stale += 1
             continue
         try:
             content = unseal(sealed_payload)
@@ -453,8 +534,13 @@ async def process_pending_inbound(sessions=None, limit: int = 20) -> dict:
                 kind, template = "opt_out_ack", "ndr_opt_out_ack"
             else:
                 async with eval_api.conversation_locks[conv_id]:
+                    with sessions() as session:
+                        conv = session.get(Conversation, conv_id)
+                        expected_ver = int(conv.version or 0) if conv else None
                     result = await eval_api.process_message(
-                        conv_id, eval_api.MessageRequest(text=text), internal=True
+                        conv_id,
+                        eval_api.MessageRequest(text=text, expected_version=expected_ver),
+                        internal=True,
                     )
                 kind, template = "reply", "ndr_confirmation"
             for idx, message in enumerate(result.get("messages") or []):
@@ -474,21 +560,27 @@ async def process_pending_inbound(sessions=None, limit: int = 20) -> dict:
                     )
                 except PermissionError:
                     pass
-            with sessions.begin() as session:
-                row = session.get(InboundEvent, event_id)
-                if row and row.status == "persisted":
-                    row.status = "processed"
-                    row.processed_at = datetime.now(timezone.utc)
-            processed += 1
+            if _finish_inbound(sessions, event_id, worker_id, fencing_token, "processed"):
+                processed += 1
+            else:
+                stale += 1
+        except HTTPException as error:
+            if error.status_code == 409:
+                # Re-queue cleanly when a concurrent STOP/correction won the version race.
+                _finish_inbound(sessions, event_id, worker_id, fencing_token, "persisted",
+                                error_class="VersionConflict")
+            elif _finish_inbound(sessions, event_id, worker_id, fencing_token, "failed",
+                                 error_class=f"HTTP{error.status_code}"):
+                failed += 1
+            else:
+                stale += 1
         except Exception as error:
-            with sessions.begin() as session:
-                row = session.get(InboundEvent, event_id)
-                if row and row.status == "persisted":
-                    row.status = "failed"
-                    row.error_class = type(error).__name__
-                    row.processed_at = datetime.now(timezone.utc)
-            failed += 1
-    return {"processed": processed, "failed": failed, "skipped": skipped}
+            if _finish_inbound(sessions, event_id, worker_id, fencing_token, "failed",
+                                 error_class=type(error).__name__):
+                failed += 1
+            else:
+                stale += 1
+    return {"processed": processed, "failed": failed, "skipped": skipped, "stale_lease": stale}
 
 
 async def dispatch_outbound_batch(

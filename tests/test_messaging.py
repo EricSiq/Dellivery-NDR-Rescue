@@ -41,6 +41,10 @@ def _setup(tmp_path, monkeypatch, **overrides):
             credential=crypto.encrypt_text("dummy"), state="AWAITING_CUSTOMER",
             suppressed=False, events=[],
         ))
+        session.add(store.ChannelBinding(
+            channel="whatsapp", external_id="biz-1", sender_id="wa:+919999000001",
+            tenant_id="tenant-a", conversation_id="c1", enabled=True,
+        ))
     return engine, sessions, settings
 
 
@@ -71,6 +75,7 @@ def test_webhook_signature_tamper_replay_and_tenant_mapping(tmp_path, monkeypatc
         body = json.dumps({
             "event_id": "evt-1",
             "external_id": "biz-1",
+            "sender_id": "wa:+919999000001",
             "type": "message",
             "conversation_id": "c1",
             "text": "kal subah",
@@ -147,12 +152,30 @@ def test_webhook_signature_tamper_replay_and_tenant_mapping(tmp_path, monkeypatc
                 credential=crypto.encrypt_text("dummy"), state="AWAITING_CUSTOMER", events=[],
             ))
         cross_conv = json.dumps({
-            "event_id": "evt-cross", "external_id": "biz-1", "type": "message",
-            "conversation_id": "c-tenant-b",
+            "event_id": "evt-cross", "external_id": "biz-1", "sender_id": "wa:+919999000001",
+            "type": "message", "conversation_id": "c-tenant-b",
         }).encode()
         assert client.post(
             "/api/webhooks/messaging/whatsapp", content=cross_conv,
             headers=_signed_headers(cross_conv, settings.messaging_webhook_secret),
+        ).status_code == 403
+
+        # Missing sender_id rejected with 422; unbound sender targeting same-tenant conversation rejected with 403.
+        no_sender = json.dumps({
+            "event_id": "evt-nosender", "external_id": "biz-1", "type": "message",
+            "conversation_id": "c1", "text": "hello",
+        }).encode()
+        assert client.post(
+            "/api/webhooks/messaging/whatsapp", content=no_sender,
+            headers=_signed_headers(no_sender, settings.messaging_webhook_secret),
+        ).status_code == 422
+        unbound = json.dumps({
+            "event_id": "evt-unbound", "external_id": "biz-1", "sender_id": "wa:+919999999999",
+            "type": "message", "conversation_id": "c1", "text": "hijack",
+        }).encode()
+        assert client.post(
+            "/api/webhooks/messaging/whatsapp", content=unbound,
+            headers=_signed_headers(unbound, settings.messaging_webhook_secret),
         ).status_code == 403
     finally:
         engine.dispose()

@@ -9,6 +9,7 @@ import uuid
 
 import httpx
 from sqlalchemy import and_, delete, or_, select, text, update
+from sqlalchemy.exc import IntegrityError
 
 from backend.store import Conversation, Outbox, SyncCheckpoint, TmsRateEvent, WorkerHeartbeat
 
@@ -248,11 +249,17 @@ def claim_sync_checkpoint(
     with sessions.begin() as session:
         row = session.get(SyncCheckpoint, tenant_id)
         if row is None:
-            session.add(SyncCheckpoint(
-                tenant_id=tenant_id, next_page=1, processed=0, state="running",
-                lease_owner=worker_id, lease_expires_at=expires_at, fencing_token=1,
-            ))
-            return 1
+            try:
+                with session.begin_nested():
+                    session.add(SyncCheckpoint(
+                        tenant_id=tenant_id, next_page=1, processed=0, state="running",
+                        lease_owner=worker_id, lease_expires_at=expires_at, fencing_token=1,
+                    ))
+                    session.flush()
+                return 1
+            except IntegrityError:
+                # Another worker won the first-time insert race.
+                return None
         result = session.execute(
             update(SyncCheckpoint)
             .where(
