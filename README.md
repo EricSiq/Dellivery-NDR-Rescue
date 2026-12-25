@@ -84,6 +84,10 @@ An optional [Render Blueprint](render.yaml) is included for an isolated sandbox 
 
 Run `uv run python -m evals.public_smoke https://dellivery-ndr-rescue-6lww.onrender.com --execute-live` to create a disposable TMS tenant and verify public write-back, duplicate confirmation and STOP. Existing Ops credentials can be supplied through `PROBE_OPS_USERNAME` and `PROBE_OPS_PASSWORD` to check login and recovery.
 
+For authenticated checks, securely load `OPS_USERNAME`, `OPS_PASSWORD` and `DEMO_TMS_KEY` from the ignored local `.env.ops.local` file or your secret manager. Run `uv run python -m evals.public_ops https://dellivery-ndr-rescue-6lww.onrender.com --execute-live` for chat, write-back, STOP and recovery. Run `uv run python -m evals.public_models https://dellivery-ndr-rescue-6lww.onrender.com --execute-live` for the four-language deployed model check. These commands modify only the configured disposable demo tenant.
+
+The Render demo uses a free PostgreSQL database. Render expires free databases after 30 days. Export needed data and arrange a replacement before expiry. See [Render free limits](https://render.com/docs/free). Demo credentials are kept outside Git.
+
 Run `uv run python -m evals.live_models --provider gemini --execute-live --delay-seconds 7` with the provider key in the environment. The checks use synthetic messages. The live cost harness is `uv run python -m evals.live_cost --execute-live` and requires explicit INR token rates and messaging and fixed-cost allocations.
 
 The 25 December 2026 model-only sample scheduled four synthetic reattempts at an estimated ₹0.02273 each. It used standard paid-tier Gemini 3.5 Flash-Lite rates of $0.30 input and $2.50 output per million tokens, converted at ₹92.75/USD. Messaging and fixed allocations were set to zero for this sample. Actual invoices, messaging, voice and hosting costs can differ. See [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and the [reference exchange rate](https://currencyrate.live/usd-inr).

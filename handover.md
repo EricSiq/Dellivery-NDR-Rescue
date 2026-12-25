@@ -61,7 +61,13 @@ Render configuration was updated through the connected MCP for Gemini, the sandb
 
 The paced local Gemini validation passed five synthetic cases, including English, Hinglish, Hindi and Tamil. The four-case live model cost sample scheduled four reattempts using a local TMS and estimated ₹0.02273 in model tokens per scheduled reattempt. The estimate uses the rate assumptions in README and excludes messaging, hosting and voice.
 
-Authenticated public Ops login and recovery still need verification with the existing demo credentials. Automatic review rejected rotating the existing Ops password because it could disrupt access. Real microphone input and speech playback require a consenting participant and a supported browser. The public smoke supports existing credentials via environment variables.
+The approved initial setup provisioned free Render PostgreSQL and configured a disposable demo tenant and Ops login. The authenticated public smoke passed login, inspector, Gemini proposal, confirmed TMS write, STOP suppression and the recovery endpoint. The deployed inspector also returned Gemini and the expected language for English, Hinglish, Hindi and Tamil. Hosted synthetic turn estimates ranged from ₹0.02190 to ₹0.02314 at the documented token rates.
+
+The first readiness request after a 16-minute probe delay took 328 ms and the next took 94 ms. Deployments occurred during the interval, so this does not establish a true cold start. The observed revision was `f4b74bb`.
+
+The demo login and TMS key are in the ignored local `.env.ops.local` file. Render free PostgreSQL expires after 30 days. Real microphone and speech playback were skipped at the user's request. The recovery endpoint was reachable; the public check did not inject a lost acknowledgment into the hosted service. Local reconciliation tests cover that fault.
+
+A database credential appeared in a tool result during setup. Replace the credential and revoke the exposed one after approval. Keep connection strings and all demo credentials out of Git.
 
 Earlier notes below describe historical deployment state and are superseded by this update where they conflict.
 

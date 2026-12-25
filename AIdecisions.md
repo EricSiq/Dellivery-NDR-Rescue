@@ -116,6 +116,10 @@
 - Use an on-demand sync task and explicit reminder check in the initial console. Durable scheduling and restart recovery remain pending.
 # Live validation update
 
+The approved public demo uses a free Render PostgreSQL database with hosted-mode database validation enabled. Keep the demo isolated and export required data before the free database expires after 30 days. Ops credentials and the disposable TMS key are stored outside Git. The deployed inspector confirmed Gemini for all four language cases.
+
+The first readiness probe after a 16-minute delay took 328 ms, followed by 94 ms warm. Deployments occurred during the delay, so the first measurement cannot establish a cold start.
+
 Gemini 3.5 Flash-Lite was selected for the hosted demo. A paced synthetic run passed English, Hinglish, Hindi and Tamil reattempt classification plus an English prepaid case. Recognized Romanized Hindi and native scripts now retain their deterministic language classification when model output disagrees. A burst run encountered provider failures, so live validation supports request pacing.
 
 The model-only cost sample used standard paid-tier token rates from [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and ₹92.75 per USD from the [reference rate](https://currencyrate.live/usd-inr) on 25 December 2026. Four synthetic scheduled reattempts cost an estimated ₹0.09090 in model tokens, or ₹0.02273 each. Messaging and fixed allocations were zero for this sample. Configure actual allocations and refresh exchange rates before using this as a business cost estimate.
