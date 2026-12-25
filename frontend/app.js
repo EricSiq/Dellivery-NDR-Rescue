@@ -9,7 +9,7 @@ document.getElementById("login").addEventListener("submit", async (event) => {
   event.preventDefault();
   const username = document.getElementById("username").value;
   const password = document.getElementById("password").value;
-  authorization = "Basic " + btoa(username + ":" + password);
+  authorization = "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), byte => String.fromCharCode(byte)).join(""));
   try {
     const filter = document.getElementById("queue-state").value;
     const rows = await load("/api/ops/conversations" + (filter ? "?state=" + encodeURIComponent(filter) : ""));

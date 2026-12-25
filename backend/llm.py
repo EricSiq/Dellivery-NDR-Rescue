@@ -1,10 +1,7 @@
 """One bounded structured model request per turn, with provider cooldowns."""
-import asyncio
 import json
 import time
 from collections import defaultdict, deque
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -121,7 +118,7 @@ async def extract(masked_text: str, context: dict) -> Extraction:
         result = Extraction.model_validate_json(content)
         # Native scripts and recognized Romanized Hindi markers are deterministic.
         # Models sometimes classify Romanized Hindi as English or native Hindi.
-        language = script_language(masked_text)
+        language = context.get("deterministic_language", script_language(masked_text))
         if language != "en":
             result.detected_language = language
         input_tokens, output_tokens = usage_counts(provider, usage)

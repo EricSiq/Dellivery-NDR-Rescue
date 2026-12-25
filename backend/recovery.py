@@ -56,7 +56,18 @@ async def run_scheduled(key, delay):
 def resume():
     global active
     active = True
-    with Session() as session:
+    with Session.begin() as session:
+        # Repair records written by earlier versions that committed success
+        # before updating the conversation.
+        completed = select(Outbox.conversation_id).where(
+            Outbox.status.in_(["SUCCEEDED", "SUCCEEDED_RECONCILED"]), Outbox.action != "opt_out")
+        for conversation in session.scalars(select(Conversation).where(
+                Conversation.state == "WRITING_TO_TMS", Conversation.suppressed.is_(False),
+                Conversation.id.in_(completed))):
+            conversation.state = "RESOLVED"
+            conversation.pending = None
+            conversation.events = [*conversation.events, {"type": "recovery", "state": "RESOLVED",
+                "at": datetime.now(timezone.utc).isoformat()}]
         keys = list(session.scalars(select(Outbox.key).where(Outbox.status.in_(["PENDING", "IN_FLIGHT"]))))
     for key in keys:
         schedule(key, 0)

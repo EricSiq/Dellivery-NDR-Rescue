@@ -59,7 +59,7 @@ app.mount("/ui", StaticFiles(directory=Path(__file__).resolve().parent.parent / 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Content-Type", "Authorization"],
 )

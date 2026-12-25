@@ -103,7 +103,8 @@ async def test_model_language_respects_romanized_hindi(monkeypatch):
         "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}))
     monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs))
     try:
-        assert (await llm.extract("Kal subah delivery karo", {})).detected_language == "hinglish"
+        safe, _ = private_prompt("Kya aap wapas bhej sakte hain?")
+        assert (await llm.extract(safe, {"deterministic_language": "hinglish"})).detected_language == "hinglish"
     finally:
         llm.windows.clear()
         llm.token_windows.clear()

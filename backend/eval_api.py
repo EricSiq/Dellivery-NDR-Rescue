@@ -4,7 +4,6 @@ import uuid
 import asyncio
 import httpx
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, HTTPException
@@ -99,9 +98,19 @@ class WriteSuppressed(Exception):
     pass
 
 
+def complete_write(session, conversation, item):
+    # Persist the outcome and state together, including after reconciliation.
+    session.refresh(conversation, attribute_names=["suppressed", "state"])
+    if item.action != "opt_out" and not conversation.suppressed and conversation.state != "HUMAN_TAKEOVER":
+        conversation.state = "RESOLVED"
+        conversation.pending = None
+    session.commit()
+
+
 async def execute_outbox(session, client, conversation, operation, action, payload):
     item = session.get(Outbox, operation)
     if item.status.startswith("SUCCEEDED"):
+        complete_write(session, conversation, item)
         return item.status
     if item.status in {"DEAD_LETTER", "CANCELLED", "NEEDS_REVIEW"}:
         raise HTTPException(503, "TMS write requires operator review")
@@ -125,7 +134,7 @@ async def execute_outbox(session, client, conversation, operation, action, paylo
             if effect_landed(shipment, action, payload):
                 item.status = "SUCCEEDED_RECONCILED"
                 item.next_attempt_at = None
-                session.commit()
+                complete_write(session, conversation, item)
                 return item.status
             if action == "reattempt" and (shipment.get("status") == "REATTEMPT_SCHEDULED" or shipment.get("next_attempt")):
                 raise WriteDiscrepancy(action, payload, shipment)
@@ -170,7 +179,7 @@ async def execute_outbox(session, client, conversation, operation, action, paylo
         raise HTTPException(503, "TMS outcome pending reconciliation") from None
     item.status = result
     item.next_attempt_at = None
-    session.commit()
+    complete_write(session, conversation, item)
     return result
 
 
@@ -370,7 +379,7 @@ async def process_message(identifier: str, request: MessageRequest):
                         conversation.state = "COLLECTING_DETAILS"
                         session.commit()
                         return {"messages": [{"text": REPLIES[previous_language]["expired"]}]}
-                operation = operation_key(key, conversation.awb, conversation.ndr_id, action, payload)
+                operation = operation_key(conversation.tenant_id, conversation.awb, conversation.ndr_id, action, payload)
                 unresolved = session.scalars(select(Outbox).join(Conversation,
                     Outbox.conversation_id == Conversation.id).where(
                     Conversation.tenant_id == conversation.tenant_id, Conversation.awb == conversation.awb,
@@ -425,7 +434,8 @@ async def process_message(identifier: str, request: MessageRequest):
                         trace("provider", "local rules")
                     else:
                         try:
-                            result = await extract(safe, {"state": conversation.state, "draft_action": draft_action})
+                            result = await extract(safe, {"state": conversation.state, "draft_action": draft_action,
+                                                          "deterministic_language": script_language(request.text)})
                         except ValueError:
                             from backend.rules import classify
                             result = classify(request.text, draft_action)
@@ -480,14 +490,16 @@ async def process_message(identifier: str, request: MessageRequest):
                             trace("pincode_check", {"valid": pin_result.get("valid"),
                                                     "serviceable": pin_result.get("serviceable")})
                             if not pin_result.get("valid") or not pin_result.get("serviceable"):
-                                raise ValueError("Pincode unavailable")
-                            if details.get("line1") and details.get("landmark"):
+                                details.pop("pincode", None)
+                                draft = details or None
+                            elif details.get("line1") and details.get("landmark"):
                                 payload = resolve_address(details, shipment, pin_result)
                             else:
                                 draft = details
                         else:
                             trace("pincode_check", {"valid": False, "serviceable": False, "source": "local_format"})
-                            if not pin and details:
+                            if details:
+                                details.pop("pincode", None)
                                 draft = details
                     elif action == "prepaid":
                         payload = {"mode": "prepaid"}

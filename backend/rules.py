@@ -1,7 +1,5 @@
 """Conservative local fallback for common delivery requests."""
 import re
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from backend.agent import Extraction, script_language
 from backend.clock import today_ist
@@ -40,7 +38,7 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         intent = "abuse"
     elif has(r"weather|cricket|politics|joke|recipe|mausam|khabar|\b(?:aaj|kal|kaun)\b.*\bmatch\b|\bmatch\b.*\b(?:kaun|score)\b|मौसम|வானிலை"):
         intent = "off_topic"
-    elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit)|राइडर.*(नहीं|नही)|ரider.*வரவில்லை"):
+    elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit)|राइडर.*(नहीं|नही)|(?:ரைடர்|ஓட்டுநர்|விநியோகஸ்தர்).*(?:அழைக்கவில்லை|வரவில்லை|வரவில்லைய|தொடர்பு கொள்ளவில்லை)"):
         intent = "fake_attempt_claim"
     elif has(r"\b(address|pincode|landmark|line1)\b|पता|முகவரி") or (
         previous_intent == "address_update" and has(r"\b(city|pin)\b|(?<!\d)\d{6}(?!\d)|शहर|நகரம்")
@@ -59,7 +57,7 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         entities = {**fields, **({"pincode": pin.group()} if pin else {})}
     elif has(r"\b(prepaid|pay online|online payment|online pay|upi)\b|ऑनलाइन भुगतान|ஆன்லைனில்"):
         intent = "prepaid"
-    elif has(r"\b(rto|return (the |my |it|this)|send back|cancel (it|this|the order|karo)|never ordered|don't want it|dont want it|order hi nahi kiya|wapas le jao)\b|वापस|रद्द|திருப்பி அனுப்|ரத்து|திருப்பி அனுப்ப"):
+    elif has(r"\b(rto|return (the |my |it|this)|send back|cancel (it|this|the order|karo)|never ordered|don't want it|dont want it|order hi nahi kiya|wapas le jao)\b|वापस|रद्द|திருப்பி அனுப்|ரத்து"):
         intent = "rto"
     elif has(r"\b(deliver|delivery|reattempt|retry|reschedule|tomorrow|today|kal|parso|aaj)\b|डिलीवरी|दोबारा|कल|परसों|நாளை|இன்று|மீண்டும்|டெலிவரி|காலை|மதியம்|மாலை") or (
         previous_intent == "reattempt" and has(r"\b(morning|afternoon|evening|subah|dopahar|shaam|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|सुबह|दोपहर|शाम|आज|காலை|மதியம்|மாலை")

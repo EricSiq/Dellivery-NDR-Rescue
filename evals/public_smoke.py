@@ -2,8 +2,8 @@
 import argparse
 import json
 import os
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import timedelta
+from evals.public_helpers import delivery_day
 
 import httpx
 
@@ -46,9 +46,7 @@ def run(origin):
             response.raise_for_status()
             return response.json()
 
-        today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-        offset = next(n for n in (1, 2, 0) if (today + timedelta(days=n)).weekday() != 6)
-        day = {0: "today", 1: "tomorrow", 2: "in two days"}[offset]
+        today, offset, day = delivery_day()
         before = shipment()
         message(f"Deliver {day} morning")
         message("Yes, correct")

@@ -2,8 +2,8 @@
 import argparse
 import json
 import os
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import timedelta
+from evals.public_helpers import delivery_day, unused_ndr_awbs
 
 import httpx
 
@@ -21,16 +21,7 @@ def run(origin):
         headers = {"Authorization": "Bearer " + key}
         listing = tms.get(base + "/v1/ndr", params={"status": "open", "page": 1, "per_page": 50}, headers=headers)
         listing.raise_for_status()
-        awb = None
-        for row in listing.json()["data"]:
-            shipment = tms.get(base + "/v1/shipments/" + row["awb"], headers=headers)
-            shipment.raise_for_status()
-            data = shipment.json()
-            if not data.get("opted_out") and data.get("status") == "NDR":
-                awb = row["awb"]
-                break
-        if not awb:
-            raise ValueError("No unused NDR shipment remains in the demo tenant")
+        awb = unused_ndr_awbs(tms, base, headers, listing.json()["data"], 1)[0]
 
         def request(method, path, **kwargs):
             response = app.request(method, origin + path, **kwargs)
@@ -42,9 +33,7 @@ def run(origin):
         start = request("POST", "/api/ops/simulator/start", json={"awb": awb})
         cid = start["conversation_id"]
         path = f"/api/ops/simulator/{cid}/messages"
-        today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-        offset = next(n for n in (1, 2, 0) if (today + timedelta(days=n)).weekday() != 6)
-        day = {0: "today", 1: "tomorrow", 2: "in two days"}[offset]
+        today, offset, day = delivery_day()
         proposal = request("POST", path, json={"text": f"Deliver {day} morning"})
         checks["inspector"] = "outbox" in proposal.get("inspector", {})
         checks["provider"] = proposal.get("inspector", {}).get("provider")

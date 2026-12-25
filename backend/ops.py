@@ -1,8 +1,9 @@
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import asyncio
 import httpx
 import uuid
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -23,6 +24,7 @@ from backend.tms import effect_landed
 from backend.clock import source_timestamp
 
 router = APIRouter(prefix="/api/ops")
+logger = logging.getLogger(__name__)
 security = HTTPBasic()
 sync_task: asyncio.Task | None = None
 sync_status = {"state": "idle", "processed": 0}
@@ -44,6 +46,7 @@ def authorize(credentials: HTTPBasicCredentials = Depends(security)):
     ):
         # A challenge on fetch can open the browser's native login dialog.
         raise HTTPException(403, "Invalid demo login")
+    return credentials.username
 
 
 class BrandPolicyUpdate(BaseModel):
@@ -85,17 +88,17 @@ def conversations(state: str | None = None):
                  "brand": row.brand, "suspected_fake_attempt": row.suspected_fake_attempt,
                  "events": [{k: v for k, v in event.items() if k not in {"sealed", "transcript_sealed"}}
                             for event in row.events]}
-                for row in session.scalars(query.limit(200))]
+                for row in session.scalars(query.order_by(Conversation.created_at.desc(), Conversation.id.desc()).limit(200))]
 
 
-@router.get("/conversations/{identifier}/transcript", dependencies=[Depends(authorize)])
-async def transcript(identifier: str, response: Response):
+@router.get("/conversations/{identifier}/transcript")
+async def transcript(identifier: str, response: Response, username: str = Depends(authorize)):
     response.headers["Cache-Control"] = "no-store"
     async with eval_api.conversation_locks[identifier]:
-        return read_transcript(identifier)
+        return read_transcript(identifier, username)
 
 
-def read_transcript(identifier: str):
+def read_transcript(identifier: str, username: str):
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
         if not row or row.tenant_id != demo_tenant():
@@ -111,7 +114,8 @@ def read_transcript(identifier: str):
                 for role in ("customer", "reply"):
                     if role in content:
                         messages.append({"role": "agent" if role == "reply" else role, "text": content[role]})
-        row.events = [*row.events, {"type": "transcript_viewed", "at": datetime.now(timezone.utc).isoformat()}]
+        row.events = [*row.events, {"type": "transcript_viewed", "username": username,
+                                   "at": datetime.now(timezone.utc).isoformat()}]
     return {"messages": messages}
 
 
@@ -122,7 +126,7 @@ def outbox():
             Conversation.tenant_id == demo_tenant())
         return [{"operation": row.key[:12], "conversation_id": row.conversation_id,
                  "action": row.action, "status": row.status}
-                for row in session.scalars(query.limit(200))]
+                for row in session.scalars(query.order_by(Conversation.created_at.desc(), Outbox.key.desc()).limit(200))]
 
 
 @router.post("/conversations/{identifier}/takeover", dependencies=[Depends(authorize)])
@@ -168,27 +172,36 @@ async def verify_correction(identifier: str):
             row = session.get(Conversation, identifier)
             if not row or row.tenant_id != demo_tenant():
                 raise HTTPException(404, "Conversation not found")
-            item = session.scalars(select(Outbox).where(Outbox.conversation_id == identifier,
-                                                        Outbox.status == "NEEDS_REVIEW")).first()
-            if not item:
-                raise HTTPException(409, "No discrepancy to verify")
-            payload = eval_api.unseal(item.payload) if "encrypted" in item.payload else item.payload
-            credential = eval_api.cipher().decrypt(row.credential.encode()).decode()
-            client = TMSClient(get_settings().tms_base_url, credential, eval_api.limiter)
-            try:
-                shipment = await client.shipment(row.awb)
-            finally:
-                await client.close()
-            if not effect_landed(shipment, item.action, payload):
-                raise HTTPException(409, "TMS still differs. Correct the booking in the TMS first.")
-            item.status = "SUCCEEDED_RECONCILED"
-            if not row.suppressed:
-                row.state = "RESOLVED"
-            row.events = [*row.events, {"type": "correction_verified", "state": row.state,
-                "at": datetime.now(timezone.utc).isoformat()}]
-            session.commit()
-            return {"state": row.state}
+            scope = (row.tenant_id, row.awb)
+        async with eval_api.shipment_locks[scope]:
+            return await verify_correction_locked(identifier)
 
+
+async def verify_correction_locked(identifier: str):
+    with Session() as session:
+        row = session.get(Conversation, identifier)
+        if not row or row.tenant_id != demo_tenant():
+            raise HTTPException(404, "Conversation not found")
+        item = session.scalars(select(Outbox).where(Outbox.conversation_id == identifier,
+                                                    Outbox.status == "NEEDS_REVIEW")).first()
+        if not item:
+            raise HTTPException(409, "No discrepancy to verify")
+        payload = eval_api.unseal(item.payload) if "encrypted" in item.payload else item.payload
+        credential = eval_api.cipher().decrypt(row.credential.encode()).decode()
+        client = TMSClient(get_settings().tms_base_url, credential, eval_api.limiter)
+        try:
+            shipment = await client.shipment(row.awb)
+        finally:
+            await client.close()
+        if not effect_landed(shipment, item.action, payload):
+            raise HTTPException(409, "TMS still differs. Correct the booking in the TMS first.")
+        item.status = "SUCCEEDED_RECONCILED"
+        if not row.suppressed:
+            row.state = "RESOLVED"
+        row.events = [*row.events, {"type": "correction_verified", "state": row.state,
+            "at": datetime.now(timezone.utc).isoformat()}]
+        session.commit()
+        return {"state": row.state}
 
 @router.post("/conversations/{identifier}/repair-demo", dependencies=[Depends(authorize)])
 def repair_demo(identifier: str):
@@ -317,7 +330,8 @@ async def refresh_outcomes():
             except httpx.HTTPError:
                 outcome_status["errors"] += 1
         outcome_status["state"] = "complete"
-    except Exception:
+    except Exception as error:
+        logger.warning("Outcome refresh failed (%s)", type(error).__name__)
         outcome_status["state"] = "failed"
     finally:
         await client.close()
@@ -401,6 +415,12 @@ async def sync_ndrs():
         while page_number:
             result = await client.request("GET", "/v1/ndr", params={
                 "status": "open", "page": page_number, "per_page": 50})
+            rows = result.get("data")
+            if not isinstance(rows, list) or any(
+                not isinstance(row, dict) or any(not isinstance(row.get(field), str) or not row[field]
+                    for field in ("awb", "ndr_id", "reason_code")) for row in rows
+            ):
+                raise ValueError("Invalid NDR rows")
             next_page = result.get("next_page")
             if next_page is not None and (not isinstance(next_page, int) or next_page <= page_number):
                 raise ValueError("Invalid pagination")
@@ -428,7 +448,8 @@ async def sync_ndrs():
                 sync_status["processed"] = checkpoint.processed
             page_number = next_page
         sync_status["state"] = "complete"
-    except Exception:
+    except Exception as error:
+        logger.warning("NDR sync failed (%s)", type(error).__name__)
         sync_status["state"] = "failed"
         with Session.begin() as session:
             checkpoint = session.get(SyncCheckpoint, tenant)

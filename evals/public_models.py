@@ -8,6 +8,7 @@ import httpx
 
 from backend.config import get_settings
 from evals.host_probe import validate_url
+from evals.public_helpers import unused_ndr_awbs
 
 
 def run(origin):
@@ -21,10 +22,11 @@ def run(origin):
                           params={"status": "open", "page": 1, "per_page": 50}, headers=headers)
         listing.raise_for_status()
         rows = listing.json()["data"]
+        awbs = unused_ndr_awbs(tms, get_settings().tms_base_url, headers, rows, len(cases))
         for index, (language, text) in enumerate(cases):
             if index:
                 time.sleep(7)
-            start = app.post(origin + "/api/ops/simulator/start", json={"awb": rows[index + 1]["awb"]})
+            start = app.post(origin + "/api/ops/simulator/start", json={"awb": awbs[index]})
             start.raise_for_status()
             cid = start.json()["conversation_id"]
             response = app.post(origin + f"/api/ops/simulator/{cid}/messages", json={"text": text})

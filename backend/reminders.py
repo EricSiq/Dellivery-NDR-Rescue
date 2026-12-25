@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from backend.store import Conversation, Session
 
-tasks = set()
+tasks = {}
 active = False
 REMINDER_TEXT = {
     "en": "Would you like help with your delivery?",
@@ -59,11 +59,11 @@ async def wait_for_due(identifier, created, reminded):
 
 
 def schedule(identifier, created, reminded=False):
-    if not active:
+    if not active or identifier in tasks:
         return
     task = asyncio.create_task(wait_for_due(identifier, created, reminded))
-    tasks.add(task)
-    task.add_done_callback(tasks.discard)
+    tasks[identifier] = task
+    task.add_done_callback(lambda finished: tasks.pop(identifier, None) if tasks.get(identifier) is finished else None)
 
 
 def resume():
@@ -79,7 +79,7 @@ def resume():
 async def stop():
     global active
     active = False
-    pending = list(tasks)
+    pending = list(tasks.values())
     for task in pending:
         task.cancel()
     await asyncio.gather(*pending, return_exceptions=True)

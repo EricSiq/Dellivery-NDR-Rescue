@@ -4,7 +4,7 @@
 
 The approved public demo uses a free Render PostgreSQL database with hosted-mode database validation enabled. Keep the demo isolated and export required data before the free database expires after 30 days. Ops credentials and the disposable TMS key are stored outside Git. The deployed inspector confirmed Gemini for all four language cases.
 
-The first readiness probe after a 16-minute delay took 328 ms, followed by 94 ms warm. Deployments occurred during the delay, so the first measurement cannot establish a cold start.
+The first readiness probe after a 16-minute delay took 328 ms, followed by 94 ms warm. Deployments occurred during the delay, so the first measurement cannot establish a cold start. A later 20-minute idle probe on revision `7ade747` measured 28,375 ms first response and 109 ms warm. This is consistent with a free-instance wake-up; platform spin-down was not independently observed.
 
 Gemini 3.5 Flash-Lite was selected for the hosted demo. A paced synthetic run passed English, Hinglish, Hindi and Tamil reattempt classification plus an English prepaid case. Recognized Romanized Hindi and native scripts now retain their deterministic language classification when model output disagrees. A burst run encountered provider failures, so live validation supports request pacing.
 
@@ -126,3 +126,7 @@ The model-only cost sample used standard paid-tier token rates from [Google pric
 - Use a local HTTP mock transport for the 300-case replay. Live model quality needs configured provider credentials.
 - Serialize conversation turns with process-local locks. Multi-instance deployment needs database coordination before enabling writes.
 - Use an on-demand sync task and explicit reminder check in the initial console. Durable scheduling and restart recovery remain pending.
+
+## Audit follow-up
+
+Preserve the deterministic language hint before masking, persist successful write state atomically, and repair older interrupted state transitions on startup. Public checks select unused NDR shipments and share an IST-safe date helper. Ops validates sync rows and records transcript access without logging customer content.

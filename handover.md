@@ -78,3 +78,7 @@ Follow [README.md](README.md) for local synthetic setup, environment variables, 
 ## Recovery
 
 Use the authenticated Ops recovery button for pending operations. Recovery reads shipment state before any retry and retains the original key and attempt budget. Review dead letters and the remote timeline manually. Never replay a write with a new key just to clear an error. Preserve the encryption key for existing records.
+
+## Audit follow-up
+
+The audit fixes cover language hints before masking, write completion recovery, canonical operation keys, address draft retention, Ops locking and ordering, reminder deduplication and public smoke selection. Supporting architecture and deployment documents now link to the implemented design. See the test results in the latest commit for verification.
