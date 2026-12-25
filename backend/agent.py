@@ -37,28 +37,31 @@ class Extraction(BaseModel):
 
 
 def is_stop(text: str) -> bool:
-    return bool(re.search(r"^\s*(?:please\s+)?(?:stop|unsubscribe)\b|"
+    text = strip_invisible(text)
+    return bool(re.search(r"^\s*(?:please\s+)?(?:stop|unsubscribe)(?:\s+please)?\s*[!.?।]*\s*$|"
                           r"\b(?:stop (?:messaging|contacting|sending|texting)|unsubscribe|"
                           r"(?:do not|don't|dont) (?:contact|message|text) me)\b|"
-                          r"stop bhejna|bhejna band karo|संदेश बंद करो|बंद करो|நிறுத்து", text, re.I))
+                          r"stop bhejna|bhejna band karo|message(?:s)?\s+mat\s+bhej(?:o|na|iye)|"
+                          r"संदेश बंद करो|बंद करो|बंद कीजिए|நிறுத்து", text, re.I))
 
 
 def is_confirmation(text: str) -> bool:
+    text = strip_invisible(text)
     normalized = re.sub(r"[,!.?।]+", " ", text.casefold())
     normalized = " ".join(normalized.split())
     return normalized in {
         "yes", "yes correct", "yes please", "yes go ahead", "confirm", "confirmed",
-        "haan sahi hai", "haan kar do", "haan confirm hai", "हाँ सही है", "हां सही है",
-        "हाँ कर दीजिए", "ஆம் சரி", "ஆம் உறுதிப்படுத்துகிறேன்", "சரி உறுதி செய்கிறேன்",
+        "haan sahi hai", "haan kar do", "haan confirm hai", "haan ji", "हाँ सही है", "हां सही है",
+        "जी हाँ", "जी हां", "हाँ कर दीजिए", "ஆம் சரி", "ஆம் உறுதிப்படுத்துகிறேன்", "சரி உறுதி செய்கிறேன்",
     }
 
 
 
 def script_language(text: str) -> str:
-    if re.search(r"[\u0b80-\u0bff]", text):
-        return "ta"
-    if re.search(r"[\u0900-\u097f]", text):
-        return "hi"
+    ta_count = len(re.findall(r"[\u0b80-\u0bff]", text))
+    hi_count = len(re.findall(r"[\u0900-\u097f]", text))
+    if ta_count or hi_count:
+        return "ta" if ta_count >= hi_count else "hi"
     if re.search(r"\b(kal|parso|aaj|haan|nahi|bhaiya|dopahar|sahi|aap(?:ki|ke|ko|ne)?|kya|dijiye|chahenge|wapas|maine|hum|karo|bhej|bekaar|subah|shaam|madad|kaun|batao|bataiye|mujhe|mausam|khabar)\b", text, re.I):
         return "hinglish"
     return "en"
@@ -105,14 +108,22 @@ PUBLIC_WORDS = set("""a an the my please can could would want need yes no correc
     free delivery thanks thank you help angry order wrong
     kal parso aaj subah dopahar shaam haan ha nahin nahi sahi dobara delivery chahiye karo karein
     karna hai hain tha thi mera meri address landmark paas din baje samay parcel bhaiya
-    kya aap wapas madad bhej chahiye
+    kya aap wapas madad bhej bhejo chahiye ne ko se pe dijiye mat ji
     आज कल परसों सुबह दोपहर शाम हाँ हां नहीं सही दोबारा डिलीवरी करें करो करना है मेरा मेरी
     पता पास समय बजे वापस रद्द भुगतान पिनकोड राइडर कॉल नहीं आया छूट बदलें चाहिए कृपया
     இன்று நாளை நாளைமறுநாள் காலை மதியம் மாலை ஆம் இல்லை சரி மீண்டும் டெலிவரி செய்ய
     முகவரி முகவரியை மாற்ற தெரிவிக்கவும் அருகில் நேரம் மணிக்கு திருப்பி பணம் அழைக்கவில்லை வரவில்லை தள்ளுபடி""".casefold().split())
 
 
+INVISIBLE_CHARS = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+
+
+def strip_invisible(text: str) -> str:
+    return INVISIBLE_CHARS.sub("", text)
+
+
 def private_prompt(text: str) -> tuple[str, dict[str, str]]:
+    text = strip_invisible(text)
     vault = {}
     def replace(match):
         word = match.group()
@@ -151,6 +162,7 @@ def masked_extraction(result: Extraction) -> dict:
 
 
 def safe_reply(text: str) -> bool:
+    text = strip_invisible(text)
     return not re.search(r"refund|discount|cashback|money\s+back|return\s+your\s+money|"
                          r"free\s+(?:delivery|shipping)|(?:delivery|shipping)\s+is\s+on\s+us|"
                          r"no\s+(?:delivery|shipping)\s+(?:fee|charge)|"
@@ -170,6 +182,8 @@ REPLIES = {
     "en": {
         "pincode_invalid": "That pincode is invalid or unserviceable. Please share another six-digit pincode.",
         "city_required": "Please share the city for this address.",
+        "sunday_unavailable": "Sunday delivery is unavailable. Please choose another day within the next three days.",
+        "outside_window": "Please choose a delivery date between today and three days from today (excluding Sunday).",
         "clarify": "Please tell us how we can help with your delivery.",
         "details": "Please share the delivery day and time slot, or the complete address and landmark.",
         "recorded": "Your confirmed request has been recorded.",
@@ -181,6 +195,8 @@ REPLIES = {
     "hi": {
         "pincode_invalid": "यह पिनकोड अमान्य है या सेवा क्षेत्र में नहीं है। कृपया दूसरा छह अंकों का पिनकोड बताएं।",
         "city_required": "कृपया इस पते का शहर बताएं।",
+        "sunday_unavailable": "रविवार को डिलीवरी उपलब्ध नहीं है। कृपया अगले तीन दिनों में कोई दूसरा दिन चुनें।",
+        "outside_window": "कृपया आज से तीन दिनों के भीतर का कोई दिन चुनें (रविवार छोड़कर)।",
         "clarify": "कृपया बताएं कि डिलीवरी में हम आपकी कैसे मदद कर सकते हैं।",
         "details": "कृपया डिलीवरी का दिन और समय या पूरा पता और पास की पहचान बताएं।",
         "recorded": "आपका पुष्टि किया गया अनुरोध दर्ज हो गया है।",
@@ -192,6 +208,8 @@ REPLIES = {
     "ta": {
         "pincode_invalid": "இந்த பின்கோடு செல்லாது அல்லது சேவை இல்லை. வேறு ஆறு இலக்க பின்கோடைத் தெரிவிக்கவும்.",
         "city_required": "இந்த முகவரிக்கான நகரத்தைத் தெரிவிக்கவும்.",
+        "sunday_unavailable": "ஞாயிற்றுக்கிழமை டெலிவரி இல்லை. அடுத்த மூன்று நாட்களில் வேறு நாளைத் தேர்ந்தெடுக்கவும்.",
+        "outside_window": "இன்று முதல் மூன்று நாட்களுக்குள் உள்ள நாளைத் தேர்ந்தெடுக்கவும் (ஞாயிறு தவிர).",
         "clarify": "உங்கள் டெலிவரிக்கு எப்படி உதவலாம் என்று சொல்லுங்கள்.",
         "details": "டெலிவரி நாள் மற்றும் நேரம் அல்லது முழு முகவரி மற்றும் அடையாளத்தைத் தெரிவிக்கவும்.",
         "recorded": "உங்கள் உறுதிப்படுத்தப்பட்ட கோரிக்கை பதிவு செய்யப்பட்டது.",
@@ -203,6 +221,8 @@ REPLIES = {
     "hinglish": {
         "pincode_invalid": "Yeh pincode invalid hai ya serviceable nahi hai. Koi aur six-digit pincode bataiye.",
         "city_required": "Is address ka city bata dijiye.",
+        "sunday_unavailable": "Sunday ko delivery available nahi hai. Agle teen din mein koi aur din chuniye.",
+        "outside_window": "Aaj se teen din ke andar koi delivery date chuniye (Sunday chhodkar).",
         "clarify": "Delivery mein hum kaise madad karein, bata dijiye.",
         "details": "Delivery ka din aur time slot ya poora address aur landmark bata dijiye.",
         "recorded": "Aapki confirmed request record ho gayi hai.",

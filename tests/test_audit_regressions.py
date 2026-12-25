@@ -17,6 +17,11 @@ def test_tamil_fake_attempt():
     assert classify("ரைடர் வரவில்லை").intent == "fake_attempt_claim"
 
 
+def test_relative_day_phrases_grounded():
+    assert classify("deliver in 2 days morning").entities == {"day_offset": 2, "slot": "morning"}
+    assert classify("deliver in three days evening").entities == {"day_offset": 3, "slot": "evening"}
+
+
 def test_recovery_repairs_legacy_success(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'audit.db'}")
     Base.metadata.create_all(engine)

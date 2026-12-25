@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from backend.config import get_settings
 from backend.store import BrandConfig, Conversation, Outbox, Session, ShipmentObservation, SyncCheckpoint
 from backend import eval_api, memory
+from backend.explain import build_explanation
 from backend.tms import TMSClient
 from backend.recovery import recover_pending
 from backend.diagnostics import trace_context
@@ -98,6 +99,19 @@ async def transcript(identifier: str, response: Response, username: str = Depend
         return read_transcript(identifier, username)
 
 
+@router.get("/conversations/{identifier}/explain", dependencies=[Depends(authorize)])
+async def explain(identifier: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    async with eval_api.conversation_locks[identifier]:
+        with Session() as session:
+            row = session.get(Conversation, identifier)
+            if not row or row.tenant_id != demo_tenant():
+                raise HTTPException(404, "Conversation not found")
+            outbox_rows = list(session.scalars(select(Outbox).where(Outbox.conversation_id == identifier)))
+            obs = session.get(ShipmentObservation, (row.tenant_id, row.awb))
+            return build_explanation(row, outbox_rows, obs.status if obs else None)
+
+
 @router.get("/conversations/{identifier}/memory", dependencies=[Depends(authorize)])
 async def get_memory(identifier: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
@@ -170,7 +184,7 @@ def take_over_locked(identifier: str):
         row.pending = None
         session.execute(update(Outbox).where(Outbox.conversation_id == identifier,
             Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
-        row.events = [*row.events, {"type": "human_takeover"}]
+        row.events = [*row.events, {"type": "human_takeover", "at": datetime.now(timezone.utc).isoformat()}]
         return {"state": row.state}
 
 
@@ -294,7 +308,8 @@ async def handback(identifier: str):
 
 
 @router.get("/simulator/{identifier}/operator-messages", dependencies=[Depends(authorize)])
-def operator_messages(identifier: str):
+def operator_messages(identifier: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
     with Session() as session:
         row = session.get(Conversation, identifier)
         if not row or row.tenant_id != demo_tenant():
@@ -464,7 +479,7 @@ async def sync_ndrs():
                                                  ndr_at=source_timestamp(row.get("attempted_at")),
                                                  suppressed=row["awb"] in suppressed,
                                                  reason_code=row["reason_code"],
-                                                 events=[{"type": "ndr_ingested"}]))
+                                                 events=[{"type": "ndr_ingested", "at": datetime.now(timezone.utc).isoformat()}]))
                         existing.add(identity)
                 checkpoint.processed += len(result["data"])
                 checkpoint.next_page = next_page or 1

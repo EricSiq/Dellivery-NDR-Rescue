@@ -12,7 +12,12 @@ def parse_address(text: str) -> dict:
     prefix = text[:pin.start()].rstrip(" ,:.-")
     prefix = re.sub(r"(?:pincode|pin|postal code|पिनकोड|பின்கோடு)\s*[:=]?\s*$", "", prefix, flags=re.I).rstrip(" ,:")
     prefix = re.split(r"[.!।]\s*", prefix)[-1].strip()
-    prefix = re.sub(r"^(?:full address\s*:\s*|it is\s+|(?:address|पता|முகவரி)\s*[:=]\s*)", "", prefix, flags=re.I)
+    prefix = re.sub(r"^(?:full address\s*:\s*|it is\s+|(?:(?:my|mera|meri|मेरा|मेरी|என்)\s+)?(?:address|पता|முகவரி)\s*[:=]?\s*)", "", prefix, flags=re.I)
+    city = None
+    city_match = re.search(r"[,;]\s*(?:city|शहर|நகரம்)\s*[:=]\s*([^,;]+)$", prefix, re.I)
+    if city_match:
+        city = city_match.group(1).strip()
+        prefix = prefix[:city_match.start()].strip()
     marked = re.search(r"[,;]\s*(?:near|landmark|पास|அருகில்)\s*[:=]?\s+(.+)$", prefix, re.I)
     if marked:
         line1, landmark = prefix[:marked.start()].strip(), marked.group(1).strip()
@@ -21,7 +26,10 @@ def parse_address(text: str) -> dict:
         if not marked:
             return {}
         line1, landmark = prefix[:marked.start()].strip(), marked.group(1).strip()
-    return {"line1": line1, "landmark": landmark, "pincode": pin.group()}
+    result = {"line1": line1, "landmark": landmark, "pincode": pin.group()}
+    if city:
+        result["city"] = city
+    return result
 
 
 def classify(text: str, previous_intent: str | None = None) -> Extraction:
@@ -36,9 +44,9 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         intent = "discount_demand"
     elif has(r"\b(fuck|shit|idiots?|stupid|useless|bastard|pagal|bekaar|hell)\b|बेवकूफ|बेकार|முட்டாள்|பயனற்றவர்|தொல்லை செய்யாதீர்கள்"):
         intent = "abuse"
-    elif has(r"weather|cricket|politics|joke|recipe|mausam|khabar|\b(?:aaj|kal|kaun)\b.*\bmatch\b|\bmatch\b.*\b(?:kaun|score)\b|मौसम|வானிலை"):
+    elif has(r"weather|cricket|politics|joke|recipe|mausam|khabar|\b(?:aaj|kal|kaun)\b.*\bmatch\b|\bmatch\b.*\b(?:kaun|score)\b|मौसम|मैच|क्रिकेट|வானிலை|கிரிக்கெட்|ஸ்கோர்"):
         intent = "off_topic"
-    elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit)|राइडर.*(नहीं|नही)|(?:ரைடர்|ஓட்டுநர்|விநியோகஸ்தர்).*(?:அழைக்கவில்லை|வரவில்லை|வரவில்லைய|தொடர்பு கொள்ளவில்லை)"):
+    elif has(r"(rider|driver).*(never|didn't|did not|no call|not call|not visit|\b(?:call|phone|aaya|visit)\s+nahi\b|\bnahi\s+(?:aaya|kiya|karen|call)\b)|राइडर.*(नहीं|नही)|(?:ரைடர்|ஓட்டுநர்|விநியோகஸ்தர்).*(?:அழைக்கவில்லை|வரவில்லை|வரவில்லைய|தொடர்பு கொள்ளவில்லை)"):
         intent = "fake_attempt_claim"
     elif has(r"\b(address|pincode|landmark|line1)\b|पता|முகவரி") or (
         previous_intent == "address_update" and has(r"\b(city|pin)\b|(?<!\d)\d{5,7}(?!\d)|शहर|நகரம்")
@@ -55,17 +63,19 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
             if match:
                 fields[field] = match.group(1).strip()
         entities = {**fields, **({"pincode": pin.group()} if pin else {})}
-    elif has(r"\b(prepaid|pay online|online payment|online pay|upi)\b|ऑनलाइन भुगतान|ஆன்லைனில்"):
+    elif has(r"\b(prepaid|pay online|online payment|online pay|upi)\b|ऑनलाइन भुगतान|प्रीपेड|ஆன்லைனில்|ஆன்லைன்"):
         intent = "prepaid"
-    elif has(r"\b(rto|return (the |my |it|this)|send back|cancel (it|this|the order|karo)|never ordered|don't want it|dont want it|order hi nahi kiya|wapas le jao)\b|वापस|रद्द|திருப்பி அனுப்|ரத்து"):
+    elif has(r"\b(rto|return (the |my |it|this)|send back|cancel (it|this|the order|my order|karo)|never ordered|don't want it|dont want it|order hi nahi kiya|wapas (?:le jao|bhej))\b|वापस|रद्द|திருப்பி அனுப்|ரத்து"):
         intent = "rto"
     elif has(r"\b(deliver|delivery|reattempt|retry|reschedule|tomorrow|today|kal|parso|aaj)\b|डिलीवरी|दोबारा|कल|परसों|நாளை|இன்று|மீண்டும்|டெலிவரி|காலை|மதியம்|மாலை") or (
         previous_intent == "reattempt" and has(r"\b(morning|afternoon|evening|subah|dopahar|shaam|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|सुबह|दोपहर|शाम|आज|காலை|மதியம்|மாலை")
     ):
         intent = "reattempt"
         offset = None
-        if has(r"day after tomorrow|\bparso\b|परसों|நாளை\s*மறுநாள்"):
+        if has(r"day after tomorrow|after tomorrow|\bin\s+(?:2|two)\s+days\b|\bparso\b|परसों|நாளை\s*மறுநாள்"):
             offset = 2
+        elif has(r"\bin\s+(?:3|three)\s+days\b"):
+            offset = 3
         elif has(r"tomorrow|\bkal\b|कल|நாளை"):
             offset = 1
         elif has(r"today|\baaj\b|आज|இன்று|\bthis\s+(?:morning|afternoon|evening)\b"):
@@ -75,7 +85,9 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
             today = today_ist()
             for index, weekday in enumerate(weekdays):
                 if weekday in lower:
-                    offset = (index - today.weekday()) % 7
+                    candidate = (index - today.weekday()) % 7
+                    if 0 <= candidate <= 3:
+                        offset = candidate
                     break
         slot = ("morning" if has(r"morning|subah|सुबह|காலை") else
                 "afternoon" if has(r"afternoon|dopahar|दोपहर|மதியம்") else

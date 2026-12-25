@@ -64,11 +64,8 @@ async def run(smoke=False):
         second = await verifier.request("GET", "/v1/ndr", params={"status": "open", "page": first["next_page"], "per_page": 50})
         rows = first["data"] + second["data"]
         today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-        offset = next(n for n in (1, 2, 0, 3) if (today + timedelta(days=n)).weekday() != 6)
-        day = ["today", "tomorrow", "day after tomorrow", "in three days"][offset]
-        if offset == 3:
-            day = "today"
-            offset = 0
+        offset = next(n for n in (1, 2, 0) if (today + timedelta(days=n)).weekday() != 6)
+        day = ["today", "tomorrow", "day after tomorrow"][offset]
         hindi_day = {0: "आज", 1: "कल", 2: "परसों"}[offset]
         tamil_day = {0: "இன்று", 1: "நாளை", 2: "நாளை மறுநாள்"}[offset]
         hinglish_day = {0: "aaj", 1: "kal", 2: "parso"}[offset]
@@ -99,6 +96,9 @@ async def run(smoke=False):
                             if action == "address_update" and (index == 5 or smoke):
                                 invalid = await api.post(path, json={"text": "Address: 42 Lake Road, landmark Main Gate, pincode 999999"})
                                 invalid.raise_for_status()
+                                invalid_text = " ".join(m.get("text", "") for m in invalid.json().get("messages", []))
+                                if "invalid" not in invalid_text.lower() and "unserviceable" not in invalid_text.lower():
+                                    raise AssertionError("Unserviceable pincode 999999 was not explicitly rejected")
                             reply = await api.post(path, json={"text": message})
                             reply.raise_for_status()
                             if action != "opt_out":

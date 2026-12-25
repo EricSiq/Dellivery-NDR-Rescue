@@ -21,6 +21,7 @@ from backend.policy import action_allowed, get_policy, opening_tone
 from backend.clock import source_timestamp, today_ist
 from backend.locks import LockPool
 from backend import memory
+from backend.explain import POLICY_VERSION
 
 router = APIRouter(prefix="/api/eval")
 limiter = RateLimiter()
@@ -240,7 +241,9 @@ async def start(request: StartRequest):
         raise HTTPException(404, "NDR not found")
     row = rows[0]
     language = (row.get("customer") or {}).get("preferred_language") or "en"
-    language = {"english": "en", "hindi": "hi", "tamil": "ta"}.get(language.lower(), language.lower())
+    raw_lang = language.strip().lower()
+    base_lang = raw_lang if raw_lang == "hinglish" else raw_lang.split("-", 1)[0]
+    language = {"english": "en", "hindi": "hi", "tamil": "ta"}.get(base_lang, base_lang)
     if language not in REPLIES:
         language = "en"
     opening = LOCAL_OPENINGS.get(language, OPENINGS).get(
@@ -364,6 +367,7 @@ async def process_message(identifier: str, request: MessageRequest):
                                   if "language" in event), language)
         if language == "en" and previous_language == "hinglish":
             language = "hinglish"
+        result = outcome = action = payload = None
         try:
             if conversation.state == "HUMAN_TAKEOVER" and not conversation.suppressed:
                 masked, _ = private_prompt(request.text)
@@ -380,6 +384,8 @@ async def process_message(identifier: str, request: MessageRequest):
                 if not action_allowed(session, conversation, action):
                     conversation.pending = None
                     conversation.state = "COLLECTING_DETAILS"
+                    conversation.events = [*conversation.events, audit_event("policy_outcome",
+                        rule="brand_policy", result="blocked", action=action, policy_version=POLICY_VERSION)]
                     session.commit()
                     return {"messages": [{"text": REPLIES[previous_language]["clarify"]}]}
                 if action == "reattempt":
@@ -388,6 +394,10 @@ async def process_message(identifier: str, request: MessageRequest):
                     if not 0 <= (target - today).days <= 3 or target.weekday() == 6:
                         conversation.pending = None
                         conversation.state = "COLLECTING_DETAILS"
+                        conversation.events = [*conversation.events, audit_event("policy_outcome",
+                            rule="reattempt_window",
+                            result="sunday_unavailable" if target.weekday() == 6 else "expired",
+                            action="reattempt", date=payload["date"], policy_version=POLICY_VERSION)]
                         session.commit()
                         return {"messages": [{"text": REPLIES[previous_language]["expired"]}]}
                 operation = operation_key(conversation.tenant_id, conversation.awb, conversation.ndr_id, action, payload)
@@ -437,6 +447,7 @@ async def process_message(identifier: str, request: MessageRequest):
                 draft = None
                 invalid_pincode = False
                 city_required = False
+                window_error = None
                 try:
                     settings = get_settings()
                     if not settings.gemini_api_key and not (settings.groq_api_key and settings.groq_model):
@@ -480,9 +491,8 @@ async def process_message(identifier: str, request: MessageRequest):
                         "CUSTOMER_REFUSED", "CUSTOMER_NOT_REACHABLE"
                     }:
                         conversation.suspected_fake_attempt = True
-                        conversation.events = [*conversation.events, {
-                            "type": "unverified_customer_claim", "claim": "Rider did not call or visit"
-                        }]
+                        conversation.events = [*conversation.events, audit_event(
+                            "unverified_customer_claim", claim="Rider did not call or visit")]
                         conversation.pending = None
                         conversation.state = "COLLECTING_DETAILS"
                         reply = REPLIES[language]["fake"]
@@ -494,9 +504,15 @@ async def process_message(identifier: str, request: MessageRequest):
                         session.commit()
                         return {"messages": [{"text": reply}]}
                     if action == "reattempt":
-                        details, payload = reattempt_details(entities, draft_details(conversation, action))
-                        if not payload and details:
-                            draft = details
+                        try:
+                            details, payload = reattempt_details(entities, draft_details(conversation, action))
+                            if not payload and details:
+                                draft = details
+                        except ValueError as err:
+                            window_error = "sunday_unavailable" if "Sunday" in str(err) else "outside_window"
+                            conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                rule="reattempt_window", result=window_error,
+                                action="reattempt", policy_version=POLICY_VERSION)]
                     elif action == "address_update":
                         for field in ("line1", "landmark", "city"):
                             if entities.get(field) and str(entities[field]).casefold() not in request.text.casefold():
@@ -516,6 +532,9 @@ async def process_message(identifier: str, request: MessageRequest):
                                                     "serviceable": pin_result.get("serviceable")})
                             if not pin_result.get("valid") or not pin_result.get("serviceable"):
                                 invalid_pincode = True
+                                conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                    rule="pincode_serviceability", result="rejected",
+                                    action="address_update", policy_version=POLICY_VERSION)]
                                 details.pop("pincode", None)
                                 draft = details or None
                             elif details.get("line1") and details.get("landmark") and (
@@ -525,8 +544,16 @@ async def process_message(identifier: str, request: MessageRequest):
                                 draft = details
                                 city_required = bool(details.get("line1") and details.get("landmark") and
                                                      not (details.get("city") or (shipment.get("address") or {}).get("city")))
+                                if city_required:
+                                    conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                        rule="city_required", result="missing",
+                                        action="address_update", policy_version=POLICY_VERSION)]
                         else:
                             invalid_pincode = bool(pin)
+                            if invalid_pincode:
+                                conversation.events = [*conversation.events, audit_event("policy_outcome",
+                                    rule="pincode_serviceability", result="invalid_format",
+                                    action="address_update", policy_version=POLICY_VERSION)]
                             trace("pincode_check", {"valid": False, "serviceable": False, "source": "local_format"})
                             if details:
                                 details.pop("pincode", None)
@@ -535,10 +562,12 @@ async def process_message(identifier: str, request: MessageRequest):
                         payload = {"mode": "prepaid"}
                     elif action == "rto":
                         payload = {"reason": "Customer confirmed return"}
-                    session.refresh(conversation)
+                    session.refresh(conversation, attribute_names=["suppressed"])
                     if conversation.suppressed:
                         return {"messages": []}
                     if payload is not None and not action_allowed(session, conversation, action):
+                        conversation.events = [*conversation.events, audit_event("policy_outcome",
+                            rule="brand_policy", result="blocked", action=action, policy_version=POLICY_VERSION)]
                         payload = None
                     if payload is not None:
                         conversation.pending = {"action": action, "payload": seal(payload)}
@@ -553,6 +582,7 @@ async def process_message(identifier: str, request: MessageRequest):
                         conversation.state = "CLOSED_POLITELY" if action == "abuse" else "COLLECTING_DETAILS"
                         reply = (REPLIES[language]["pincode_invalid"] if invalid_pincode else
                                  REPLIES[language]["city_required"] if city_required else
+                                 REPLIES[language][window_error] if window_error else
                                  POLICY_REPLIES[language].get(action, REPLIES[language]["clarify"]))
                 except (ValueError, KeyError, TypeError):
                     conversation.pending = None
@@ -564,17 +594,17 @@ async def process_message(identifier: str, request: MessageRequest):
                                                            "transcript_sealed": seal({"customer": request.text, "reply": reply}),
                                                            "at": datetime.now(timezone.utc).isoformat(),
                                                            "language": language,
-                                                           "usage": result.usage if "result" in locals() else {}}]
+                                                           "usage": result.usage if result is not None else {}}]
             pending = conversation.pending or {}
             memory_action = pending.get("action") or pending.get("draft_action")
             memory_details = {}
             if pending.get("payload") or pending.get("draft"):
                 memory_details = unseal(pending.get("payload") or pending["draft"])
-            elif "outcome" in locals():
+            elif outcome is not None:
                 memory_action = action
                 memory_details = payload
-            memory.record(session, conversation, "confirmation" if "outcome" in locals() else "turn",
-                          language, memory_action, memory_details, locals().get("outcome"))
+            memory.record(session, conversation, "confirmation" if outcome is not None else "turn",
+                          language, memory_action, memory_details, outcome)
             session.commit()
             return {"messages": [{"text": reply}]}
         finally:

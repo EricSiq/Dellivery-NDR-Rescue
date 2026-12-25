@@ -62,5 +62,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     result = run(validate_url(args.origin))
     print(json.dumps(result, indent=2))
-    if any(value is False for value in result.values()):
+    if any(value is False for value in result.values()) or not result.get("provider"):
         raise SystemExit(1)
