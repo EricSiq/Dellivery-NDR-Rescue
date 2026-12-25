@@ -19,6 +19,7 @@ from backend.crypto import validate_encryption_keys
 from backend.logging_config import configure_logging, correlation_id_var
 from backend.store import Session, database_url, engine, initialize
 from backend.eval_api import router as eval_router
+from backend.messaging import router as webhook_router
 from backend.ops import router as ops_router
 from backend import ops
 from backend import reminders, recovery
@@ -63,6 +64,7 @@ async def lifespan(app):
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
 app.include_router(eval_router)
 app.include_router(ops_router)
+app.include_router(webhook_router)
 app.mount("/ui", StaticFiles(directory=Path(__file__).resolve().parent.parent / "frontend", html=True), name="ui")
 app.add_middleware(
     CORSMiddleware,
@@ -140,7 +142,7 @@ class RequestBoundaryMiddleware:
         path = scope.get("path", "")
         method = scope.get("method", "")
         if (scope["type"] != "http" or method not in {"POST", "PUT", "PATCH", "DELETE"}
-                or not path.startswith(("/api/ops/", "/api/eval/"))):
+                or not path.startswith(("/api/ops/", "/api/eval/", "/api/webhooks/"))):
             return await self.app(scope, receive, send)
         headers = {k.lower(): v for k, v in scope["headers"]}
         if path.startswith("/api/ops/"):

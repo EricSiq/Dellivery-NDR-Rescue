@@ -58,6 +58,12 @@ def _migration_002_coordination(connection: Connection) -> None:
     )
 
 
+def _migration_003_messaging(connection: Connection) -> None:
+    from backend.store import Base
+
+    Base.metadata.create_all(bind=connection)
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
@@ -68,6 +74,11 @@ MIGRATIONS: list[Migration] = [
         version="002_distributed_coordination",
         description="Add outbox/checkpoint leases, fencing tokens, shared TMS rate events, and worker heartbeats",
         apply=_migration_002_coordination,
+    ),
+    Migration(
+        version="003_messaging",
+        description="Add channel identity mapping, inbound webhook dedup, and outbound message queue",
+        apply=_migration_003_messaging,
     ),
 ]
 

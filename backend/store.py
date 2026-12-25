@@ -111,6 +111,50 @@ class WorkerHeartbeat(Base):
     meta = Column(JSON, default=dict, nullable=False)
 
 
+class ChannelIdentity(Base):
+    __tablename__ = "channel_identities"
+    channel = Column(String, primary_key=True)
+    external_id = Column(String, primary_key=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    enabled = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class InboundEvent(Base):
+    __tablename__ = "inbound_events"
+    provider_event_id = Column(String, primary_key=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    channel = Column(String, nullable=False)
+    external_id = Column(String, nullable=False)
+    conversation_id = Column(String, nullable=True, index=True)
+    payload_hash = Column(String, nullable=False)
+    status = Column(String, default="persisted", nullable=False)
+    received_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class OutboundMessage(Base):
+    __tablename__ = "outbound_messages"
+    id = Column(String, primary_key=True)
+    idempotency_key = Column(String, nullable=False, unique=True, index=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    conversation_id = Column(String, nullable=False, index=True)
+    channel = Column(String, nullable=False)
+    kind = Column(String, nullable=False)
+    template_name = Column(String, nullable=False)
+    payload = Column(JSON, nullable=False)
+    status = Column(String, default="QUEUED", nullable=False, index=True)
+    provider_message_id = Column(String, nullable=True, index=True)
+    attempts = Column(Integer, default=0, nullable=False)
+    next_attempt_at = Column(DateTime(timezone=True), nullable=True)
+    lease_owner = Column(String, nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    fencing_token = Column(Integer, default=0, nullable=False)
+    error_class = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    receipt_at = Column(DateTime(timezone=True), nullable=True)
+
+
 def initialize():
     from backend.migrations import upgrade
 
