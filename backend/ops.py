@@ -1,4 +1,3 @@
-import secrets
 from datetime import datetime, timezone
 import asyncio
 import httpx
@@ -7,10 +6,10 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, Query
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from sqlalchemy import select, update
 from pydantic import BaseModel, Field
 
+from backend.auth import Principal, require_role, resolve_tenant
 from backend.config import get_settings
 from backend.store import BrandConfig, Conversation, Outbox, Session, ShipmentObservation, SyncCheckpoint
 from backend import eval_api, memory
@@ -26,10 +25,18 @@ from backend.clock import source_timestamp
 
 router = APIRouter(prefix="/api/ops")
 logger = logging.getLogger(__name__)
-security = HTTPBasic()
 sync_task: asyncio.Task | None = None
 sync_status = {"state": "idle", "processed": 0}
 poller_task: asyncio.Task | None = None
+
+require_viewer = require_role("viewer", "operator", "admin", "service")
+require_operator = require_role("operator", "admin", "service")
+require_admin = require_role("admin")
+
+
+def _require_demo_mode():
+    if (get_settings().auth_mode or "demo").strip().lower() == "production":
+        raise HTTPException(403, "Demo endpoint disabled in production mode")
 
 
 def demo_tenant():
@@ -39,17 +46,6 @@ def demo_tenant():
     return eval_api.tenant_id(key)
 
 
-def authorize(credentials: HTTPBasicCredentials = Depends(security)):
-    settings = get_settings()
-    if not settings.ops_password or not (
-        secrets.compare_digest(credentials.username.encode(), settings.ops_username.encode())
-        and secrets.compare_digest(credentials.password.encode(), settings.ops_password.encode())
-    ):
-        # A challenge on fetch can open the browser's native login dialog.
-        raise HTTPException(403, "Invalid demo login")
-    return credentials.username
-
-
 class BrandPolicyUpdate(BaseModel):
     tone: Literal["neutral", "formal", "friendly"]
     allowed_actions: list[Literal["reattempt", "address_update", "prepaid", "rto"]]
@@ -57,18 +53,18 @@ class BrandPolicyUpdate(BaseModel):
         default_factory=lambda: list(ALL_LANGUAGES), min_length=1)
 
 
-@router.get("/brands", dependencies=[Depends(authorize)])
-def brands():
-    tenant = demo_tenant()
+@router.get("/brands")
+def brands(principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
     with Session() as session:
         names = set(PILOT_BRANDS) | set(session.scalars(select(Conversation.brand).where(
             Conversation.tenant_id == tenant, Conversation.brand != "")))
         return [get_policy(session, tenant, name) for name in sorted(names)]
 
 
-@router.put("/brands/{brand}", dependencies=[Depends(authorize)])
-def update_brand(brand: str, body: BrandPolicyUpdate):
-    tenant = demo_tenant()
+@router.put("/brands/{brand}")
+def update_brand(brand: str, body: BrandPolicyUpdate, principal: Principal = Depends(require_admin)):
+    tenant = resolve_tenant(principal)
     if not 1 <= len(brand) <= 100:
         raise HTTPException(422, "Invalid brand")
     with Session.begin() as session:
@@ -83,10 +79,12 @@ def update_brand(brand: str, body: BrandPolicyUpdate):
             "allowed_languages": row.allowed_languages}
 
 
-@router.get("/conversations", dependencies=[Depends(authorize)])
-def conversations(state: str | None = None, offset: int = Query(default=0, ge=0)):
+@router.get("/conversations")
+def conversations(state: str | None = None, offset: int = Query(default=0, ge=0),
+                  principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
     with Session() as session:
-        query = select(Conversation).where(Conversation.tenant_id == demo_tenant())
+        query = select(Conversation).where(Conversation.tenant_id == tenant)
         if state:
             query = query.where(Conversation.state == state)
         return [{"id": row.id, "awb": row.awb, "state": row.state, "suppressed": row.suppressed,
@@ -98,53 +96,60 @@ def conversations(state: str | None = None, offset: int = Query(default=0, ge=0)
 
 
 @router.get("/conversations/{identifier}/transcript")
-async def transcript(identifier: str, response: Response, username: str = Depends(authorize)):
+async def transcript(identifier: str, response: Response, principal: Principal = Depends(require_admin)):
+    if (get_settings().auth_mode or "demo").strip().lower() == "production" and not get_settings().allow_production_transcript_reveal:
+        raise HTTPException(403, "Transcript reveal is disabled in production mode")
     response.headers["Cache-Control"] = "no-store"
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
-        return read_transcript(identifier, username)
+        return read_transcript(identifier, principal.actor_id, tenant, principal.role)
 
 
-@router.get("/conversations/{identifier}/explain", dependencies=[Depends(authorize)])
-async def explain(identifier: str, response: Response):
+@router.get("/conversations/{identifier}/explain")
+async def explain(identifier: str, response: Response, principal: Principal = Depends(require_viewer)):
     response.headers["Cache-Control"] = "no-store"
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session() as session:
             row = session.get(Conversation, identifier)
-            if not row or row.tenant_id != demo_tenant():
+            if not row or row.tenant_id != tenant:
                 raise HTTPException(404, "Conversation not found")
             outbox_rows = list(session.scalars(select(Outbox).where(Outbox.conversation_id == identifier)))
             obs = session.get(ShipmentObservation, (row.tenant_id, row.awb))
             return build_explanation(row, outbox_rows, obs.status if obs else None)
 
 
-@router.get("/conversations/{identifier}/memory", dependencies=[Depends(authorize)])
-async def get_memory(identifier: str, response: Response):
+@router.get("/conversations/{identifier}/memory")
+async def get_memory(identifier: str, response: Response, principal: Principal = Depends(require_viewer)):
     response.headers["Cache-Control"] = "no-store"
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session() as session:
             row = session.get(Conversation, identifier)
-            if not row or row.tenant_id != demo_tenant():
+            if not row or row.tenant_id != tenant:
                 raise HTTPException(404, "Conversation not found")
             history = memory.entries(session, row)
             return {"latest": history[0]["facts"] if history else {}, "entries": history}
 
 
-@router.delete("/conversations/{identifier}/memory", dependencies=[Depends(authorize)])
-async def delete_memory(identifier: str, response: Response):
+@router.delete("/conversations/{identifier}/memory")
+async def delete_memory(identifier: str, response: Response, principal: Principal = Depends(require_admin)):
     response.headers["Cache-Control"] = "no-store"
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
             row = session.get(Conversation, identifier)
-            if not row or row.tenant_id != demo_tenant():
+            if not row or row.tenant_id != tenant:
                 raise HTTPException(404, "Conversation not found")
             count = memory.remove(session, row.tenant_id, row.id)
             return {"deleted": count}
 
 
-def read_transcript(identifier: str, username: str):
+def read_transcript(identifier: str, username: str, tenant: str | None = None, role: str | None = None):
+    tenant = demo_tenant() if tenant is None else tenant
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
-        if not row or row.tenant_id != demo_tenant():
+        if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         messages = []
         for event in row.events:
@@ -154,34 +159,40 @@ def read_transcript(identifier: str, username: str):
                 messages.append({"role": "operator", "text": eval_api.unseal(event["sealed"])["text"]})
             elif "transcript_sealed" in event:
                 content = eval_api.unseal(event["transcript_sealed"])
-                for role in ("customer", "reply"):
-                    if role in content:
-                        messages.append({"role": "agent" if role == "reply" else role, "text": content[role]})
-        row.events = [*row.events, {"type": "transcript_viewed", "username": username,
-                                   "at": datetime.now(timezone.utc).isoformat()}]
+                for key in ("customer", "reply"):
+                    if key in content:
+                        messages.append({"role": "agent" if key == "reply" else key, "text": content[key]})
+        audit = {"type": "transcript_viewed", "username": username,
+                 "at": datetime.now(timezone.utc).isoformat()}
+        if role:
+            audit["role"] = role
+        row.events = [*row.events, audit]
     return {"messages": messages}
 
 
-@router.get("/outbox", dependencies=[Depends(authorize)])
-def outbox():
+@router.get("/outbox")
+def outbox(principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
     with Session() as session:
         query = select(Outbox).join(Conversation, Outbox.conversation_id == Conversation.id).where(
-            Conversation.tenant_id == demo_tenant())
+            Conversation.tenant_id == tenant)
         return [{"operation": row.key[:12], "conversation_id": row.conversation_id,
                  "action": row.action, "status": row.status}
                 for row in session.scalars(query.order_by(Conversation.created_at.desc(), Outbox.key.desc()).limit(200))]
 
 
-@router.post("/conversations/{identifier}/takeover", dependencies=[Depends(authorize)])
-async def takeover(identifier: str):
+@router.post("/conversations/{identifier}/takeover")
+async def takeover(identifier: str, principal: Principal = Depends(require_operator)):
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
-        return take_over_locked(identifier)
+        return take_over_locked(identifier, tenant, principal.actor_id)
 
 
-def take_over_locked(identifier: str):
+def take_over_locked(identifier: str, tenant: str | None = None, actor_id: str | None = None):
+    tenant = demo_tenant() if tenant is None else tenant
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
-        if not row or row.tenant_id != demo_tenant():
+        if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         if row.suppressed:
             raise HTTPException(409, "Conversation opted out")
@@ -189,7 +200,10 @@ def take_over_locked(identifier: str):
         row.pending = None
         session.execute(update(Outbox).where(Outbox.conversation_id == identifier,
             Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
-        row.events = [*row.events, {"type": "human_takeover", "at": datetime.now(timezone.utc).isoformat()}]
+        event = {"type": "human_takeover", "at": datetime.now(timezone.utc).isoformat()}
+        if actor_id:
+            event["username"] = actor_id
+        row.events = [*row.events, event]
         return {"state": row.state}
 
 
@@ -197,8 +211,9 @@ class DemoFault(BaseModel):
     fault: Literal["wrong_slot", "lost_ack", "none"]
 
 
-@router.post("/demo/fault", dependencies=[Depends(authorize)])
-def demo_fault(body: DemoFault):
+@router.post("/demo/fault")
+def demo_fault(body: DemoFault, principal: Principal = Depends(require_admin)):
+    _require_demo_mode()
     if not get_settings().demo_local_tms:
         raise HTTPException(403, "Local synthetic TMS only")
     from backend.demo_tms import demo_mock
@@ -208,22 +223,24 @@ def demo_fault(body: DemoFault):
     return {"fault": body.fault}
 
 
-@router.post("/conversations/{identifier}/verify-correction", dependencies=[Depends(authorize)])
-async def verify_correction(identifier: str):
+@router.post("/conversations/{identifier}/verify-correction")
+async def verify_correction(identifier: str, principal: Principal = Depends(require_operator)):
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session() as session:
             row = session.get(Conversation, identifier)
-            if not row or row.tenant_id != demo_tenant():
+            if not row or row.tenant_id != tenant:
                 raise HTTPException(404, "Conversation not found")
             scope = (row.tenant_id, row.awb)
         async with eval_api.shipment_locks[scope]:
-            return await verify_correction_locked(identifier)
+            return await verify_correction_locked(identifier, tenant, principal.actor_id)
 
 
-async def verify_correction_locked(identifier: str):
+async def verify_correction_locked(identifier: str, tenant: str | None = None, actor_id: str | None = None):
+    tenant = demo_tenant() if tenant is None else tenant
     with Session() as session:
         row = session.get(Conversation, identifier)
-        if not row or row.tenant_id != demo_tenant():
+        if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         item = session.scalars(select(Outbox).where(Outbox.conversation_id == identifier,
                                                     Outbox.status == "NEEDS_REVIEW")).first()
@@ -241,19 +258,25 @@ async def verify_correction_locked(identifier: str):
         item.status = "SUCCEEDED_RECONCILED"
         if not row.suppressed:
             row.state = "RESOLVED"
-        row.events = [*row.events, {"type": "correction_verified", "state": row.state,
-            "at": datetime.now(timezone.utc).isoformat()}]
+        event = {"type": "correction_verified", "state": row.state,
+                 "at": datetime.now(timezone.utc).isoformat()}
+        if actor_id:
+            event["username"] = actor_id
+        row.events = [*row.events, event]
         session.commit()
         return {"state": row.state}
 
-@router.post("/conversations/{identifier}/repair-demo", dependencies=[Depends(authorize)])
-def repair_demo(identifier: str):
+
+@router.post("/conversations/{identifier}/repair-demo")
+def repair_demo(identifier: str, principal: Principal = Depends(require_admin)):
+    _require_demo_mode()
     if not get_settings().demo_local_tms:
         raise HTTPException(403, "Local synthetic TMS only")
     from backend.demo_tms import demo_mock
+    tenant = resolve_tenant(principal)
     with Session() as session:
         row = session.get(Conversation, identifier)
-        if not row or row.tenant_id != demo_tenant():
+        if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         if row.suppressed:
             raise HTTPException(409, "Conversation opted out")
@@ -275,12 +298,13 @@ class OperatorMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
 
-@router.post("/conversations/{identifier}/reply", dependencies=[Depends(authorize)])
-async def operator_reply(identifier: str, body: OperatorMessage):
+@router.post("/conversations/{identifier}/reply")
+async def operator_reply(identifier: str, body: OperatorMessage, principal: Principal = Depends(require_operator)):
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
             row = session.get(Conversation, identifier)
-            if not row or row.tenant_id != demo_tenant():
+            if not row or row.tenant_id != tenant:
                 raise HTTPException(404, "Conversation not found")
             if row.suppressed or row.state != "HUMAN_TAKEOVER":
                 raise HTTPException(409, "Human takeover required")
@@ -288,17 +312,19 @@ async def operator_reply(identifier: str, body: OperatorMessage):
                 raise HTTPException(422, "Unsupported promise")
             masked, _ = private_prompt(body.text)
             row.events = [*row.events, {"type": "operator_reply", "reply": masked,
+                                        "username": principal.actor_id,
                                         "sealed": eval_api.seal({"text": body.text}),
                                         "at": datetime.now(timezone.utc).isoformat()}]
     return {"messages": [{"text": body.text}]}
 
 
-@router.post("/conversations/{identifier}/handback", dependencies=[Depends(authorize)])
-async def handback(identifier: str):
+@router.post("/conversations/{identifier}/handback")
+async def handback(identifier: str, principal: Principal = Depends(require_operator)):
+    tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
             row = session.get(Conversation, identifier)
-            if not row or row.tenant_id != demo_tenant():
+            if not row or row.tenant_id != tenant:
                 raise HTTPException(404, "Conversation not found")
             if row.suppressed or row.state != "HUMAN_TAKEOVER":
                 raise HTTPException(409, "Conversation cannot be handed back")
@@ -308,7 +334,8 @@ async def handback(identifier: str):
             if unresolved:
                 raise HTTPException(409, "Verify the TMS correction before handback")
             row.state = "COLLECTING_DETAILS"
-            row.events = [*row.events, {"type": "handback", "at": datetime.now(timezone.utc).isoformat()}]
+            row.events = [*row.events, {"type": "handback", "username": principal.actor_id,
+                                        "at": datetime.now(timezone.utc).isoformat()}]
             reminded = row.reminder_sent
         from backend import reminders
         reminders.cancel(identifier)
@@ -316,12 +343,14 @@ async def handback(identifier: str):
     return {"state": "COLLECTING_DETAILS"}
 
 
-@router.get("/simulator/{identifier}/operator-messages", dependencies=[Depends(authorize)])
-def operator_messages(identifier: str, response: Response):
+@router.get("/simulator/{identifier}/operator-messages")
+def operator_messages(identifier: str, response: Response, principal: Principal = Depends(require_operator)):
+    _require_demo_mode()
     response.headers["Cache-Control"] = "no-store"
+    tenant = resolve_tenant(principal)
     with Session() as session:
         row = session.get(Conversation, identifier)
-        if not row or row.tenant_id != demo_tenant():
+        if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         if row.suppressed:
             return {"messages": []}
@@ -329,19 +358,21 @@ def operator_messages(identifier: str, response: Response):
                              if event.get("type") == "operator_reply"]}
 
 
-@router.get("/simulator/{identifier}/voice-eligibility", dependencies=[Depends(authorize)])
-def voice_eligibility(identifier: str):
+@router.get("/simulator/{identifier}/voice-eligibility")
+def voice_eligibility(identifier: str, principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
     with Session() as session:
         row = session.get(Conversation, identifier)
-        if not row or row.tenant_id != demo_tenant():
+        if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         return {"eligible": not row.suppressed and row.state == "AWAITING_CUSTOMER"}
 
 
-@router.get("/metrics", dependencies=[Depends(authorize)])
-def metrics():
+@router.get("/metrics")
+def metrics(principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
     with Session() as session:
-        return calculate(session, demo_tenant())
+        return calculate(session, tenant)
 
 
 outcome_task: asyncio.Task | None = None
@@ -385,18 +416,19 @@ async def refresh_outcomes():
         await client.close()
 
 
-@router.post("/refresh-outcomes", dependencies=[Depends(authorize)])
-async def start_outcomes():
+@router.post("/refresh-outcomes")
+async def start_outcomes(principal: Principal = Depends(require_operator)):
+    _require_demo_mode()
     global outcome_task
-    demo_tenant()
+    resolve_tenant(principal)
     if outcome_task is None or outcome_task.done():
         outcome_status.update(state="running", checked=0, errors=0)
         outcome_task = asyncio.create_task(refresh_outcomes())
     return dict(outcome_status)
 
 
-@router.get("/refresh-outcomes", dependencies=[Depends(authorize)])
-def outcomes_progress():
+@router.get("/refresh-outcomes")
+def outcomes_progress(principal: Principal = Depends(require_viewer)):
     return dict(outcome_status)
 
 
@@ -404,19 +436,23 @@ class DemoStart(BaseModel):
     awb: str = Field(pattern=r"^[A-Za-z0-9_-]+$", max_length=100)
 
 
-@router.post("/simulator/start", dependencies=[Depends(authorize)])
-async def simulator_start(body: DemoStart):
+@router.post("/simulator/start")
+async def simulator_start(body: DemoStart, principal: Principal = Depends(require_operator)):
+    _require_demo_mode()
     settings = get_settings()
     if not settings.demo_tms_key:
         raise HTTPException(503, "Configure a disposable demo TMS key")
     return await eval_api.start(eval_api.StartRequest(awb=body.awb, tms_api_key=settings.demo_tms_key))
 
 
-@router.post("/simulator/{identifier}/messages", dependencies=[Depends(authorize)])
-async def simulator_message(identifier: str, body: eval_api.MessageRequest):
+@router.post("/simulator/{identifier}/messages")
+async def simulator_message(identifier: str, body: eval_api.MessageRequest,
+                            principal: Principal = Depends(require_operator)):
+    _require_demo_mode()
+    tenant = resolve_tenant(principal)
     with Session() as session:
         row = session.get(Conversation, identifier)
-        if not row or row.tenant_id != demo_tenant():
+        if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
     diagnostics = {}
     token = trace_context.set(diagnostics)
@@ -424,15 +460,16 @@ async def simulator_message(identifier: str, body: eval_api.MessageRequest):
         response = await eval_api.message(identifier, body)
     finally:
         trace_context.reset(token)
-    diagnostics.update(inspector_status(identifier))
+    diagnostics.update(inspector_status(identifier, principal))
     return {**response, "inspector": diagnostics}
 
 
-@router.get("/simulator/{identifier}/inspector-status", dependencies=[Depends(authorize)])
-def inspector_status(identifier: str):
+@router.get("/simulator/{identifier}/inspector-status")
+def inspector_status(identifier: str, principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
     with Session() as session:
         conversation = session.get(Conversation, identifier)
-        if not conversation or conversation.tenant_id != demo_tenant():
+        if not conversation or conversation.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         query = select(Outbox).where(Outbox.conversation_id == identifier)
         return {"state": conversation.state, "outbox": [
@@ -507,8 +544,9 @@ async def sync_ndrs():
         await client.close()
 
 
-@router.post("/sync", dependencies=[Depends(authorize)])
-async def start_sync():
+@router.post("/sync")
+async def start_sync(principal: Principal = Depends(require_operator)):
+    _require_demo_mode()
     global sync_task
     if not get_settings().demo_tms_key:
         raise HTTPException(503, "Configure a disposable demo TMS key")
@@ -518,10 +556,11 @@ async def start_sync():
     return dict(sync_status)
 
 
-@router.get("/sync", dependencies=[Depends(authorize)])
-def sync_progress():
+@router.get("/sync")
+def sync_progress(principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
     with Session() as session:
-        checkpoint = session.get(SyncCheckpoint, demo_tenant())
+        checkpoint = session.get(SyncCheckpoint, tenant)
         if checkpoint and (sync_task is None or sync_task.done()) and checkpoint.state in {"running", "failed"}:
             return {"state": "interrupted" if checkpoint.state == "running" else "failed",
                     "processed": checkpoint.processed, "next_page": checkpoint.next_page}
@@ -548,21 +587,23 @@ class PollerSetting(BaseModel):
     enabled: bool
 
 
-@router.get("/poller", dependencies=[Depends(authorize)])
-def poller_status():
+@router.get("/poller")
+def poller_status(principal: Principal = Depends(require_viewer)):
     return {"enabled": poller_task is not None and not poller_task.done(), "interval_seconds": 60}
 
 
-@router.post("/poller", dependencies=[Depends(authorize)])
-async def configure_poller(body: PollerSetting):
+@router.post("/poller")
+async def configure_poller(body: PollerSetting, principal: Principal = Depends(require_admin)):
+    _require_demo_mode()
     if body.enabled:
-        demo_tenant()
+        resolve_tenant(principal)
     set_poller(body.enabled)
-    return poller_status()
+    return {"enabled": poller_task is not None and not poller_task.done(), "interval_seconds": 60}
 
 
 def start_services():
-    set_poller(get_settings().enable_ndr_poller and bool(get_settings().demo_tms_key))
+    set_poller(get_settings().enable_ndr_poller and bool(get_settings().demo_tms_key)
+               and (get_settings().auth_mode or "demo").strip().lower() == "demo")
 
 
 async def stop_services():
@@ -574,12 +615,12 @@ async def stop_services():
     poller_task = None
 
 
-@router.post("/recover", dependencies=[Depends(authorize)])
-async def recover():
-    return await recover_pending(demo_tenant())
+@router.post("/recover")
+async def recover(principal: Principal = Depends(require_operator)):
+    return await recover_pending(resolve_tenant(principal))
 
 
-@router.post("/check-reminders", dependencies=[Depends(authorize)])
-def check_reminders():
+@router.post("/check-reminders")
+def check_reminders(principal: Principal = Depends(require_operator)):
     from backend.reminders import advance
-    return advance(tenant=demo_tenant())
+    return advance(tenant=resolve_tenant(principal))

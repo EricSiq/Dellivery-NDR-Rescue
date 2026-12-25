@@ -42,19 +42,7 @@ class MessageRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
-def cipher():
-    key = get_settings().encryption_key
-    if not key:
-        raise HTTPException(503, "Encryption key is not configured")
-    return Fernet(key.encode())
-
-
-def seal(value: dict) -> dict:
-    return {"encrypted": cipher().encrypt(json.dumps(value, ensure_ascii=False).encode()).decode()}
-
-
-def unseal(value: dict) -> dict:
-    return json.loads(cipher().decrypt(value["encrypted"].encode()))
+from backend.crypto import cipher, seal, unseal
 
 
 def draft_details(conversation, action):
@@ -189,7 +177,8 @@ async def execute_outbox(session, client, conversation, operation, action, paylo
 
 
 def enabled():
-    if not get_settings().enable_eval_hooks:
+    settings = get_settings()
+    if (settings.auth_mode or "demo").strip().lower() == "production" or not settings.enable_eval_hooks:
         raise HTTPException(404, "Not found")
 
 

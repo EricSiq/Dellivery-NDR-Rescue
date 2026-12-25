@@ -3,6 +3,7 @@ import logging
 import httpx
 import os
 import re
+import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -12,29 +13,30 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from sqlalchemy import text
 
+from backend.auth import validate_auth_configuration
 from backend.config import get_settings
+from backend.crypto import validate_encryption_keys
+from backend.logging_config import configure_logging, correlation_id_var
 from backend.store import Session, database_url, engine, initialize
-from cryptography.fernet import Fernet
 from backend.eval_api import router as eval_router
 from backend.ops import router as ops_router
 from backend import ops
 from backend import reminders, recovery
 
 settings = get_settings()
-logging.getLogger("httpx").setLevel(logging.WARNING)
+configure_logging(settings.log_format)
+_CORR_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")
 
 
 def validate_hosted_configuration(config):
+    validate_auth_configuration(config)
     if not config.require_postgres:
         return
     if not database_url(config.database_url).startswith("postgresql+psycopg://"):
         raise RuntimeError("A PostgreSQL DATABASE_URL is required for hosted mode")
-    if not config.ops_password or not config.demo_tms_key:
+    if (config.auth_mode or "demo").strip().lower() == "demo" and (not config.ops_password or not config.demo_tms_key):
         raise RuntimeError("Hosted mode requires Ops credentials and a disposable demo TMS key")
-    try:
-        Fernet(config.encryption_key.encode())
-    except (ValueError, TypeError):
-        raise RuntimeError("Hosted mode requires a valid Fernet ENCRYPTION_KEY") from None
+    validate_encryption_keys(config)
 
 
 @asynccontextmanager
@@ -93,6 +95,9 @@ class SecurityHeadersMiddleware:
                 add("X-Frame-Options", "DENY")
                 add("Referrer-Policy", "no-referrer")
                 add("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
+                corr = correlation_id_var.get()
+                if corr:
+                    add("X-Correlation-ID", corr)
                 if path.startswith("/ui"):
                     add("Cache-Control", "no-cache")
                     add("Content-Security-Policy",
@@ -103,6 +108,24 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+class CorrelationIdMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        raw = headers.get(b"x-correlation-id", b"").decode("ascii", "ignore").strip()
+        corr = raw if _CORR_ID_RE.fullmatch(raw) else uuid.uuid4().hex
+        token = correlation_id_var.set(corr)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            correlation_id_var.reset(token)
 
 
 class RequestBoundaryMiddleware:
@@ -170,6 +193,7 @@ class RequestBoundaryMiddleware:
 
 app.add_middleware(RequestBoundaryMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(CorrelationIdMiddleware)
 
 
 @app.exception_handler(httpx.HTTPError)

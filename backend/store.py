@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, String, Text, create_engine, inspect, text
+from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, String, Text, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from backend.config import get_settings
@@ -88,17 +88,6 @@ class SyncCheckpoint(Base):
 
 
 def initialize():
-    Base.metadata.create_all(engine)
-    # Additive upgrades for early demo databases created before migrations existed.
-    with engine.begin() as connection:
-        inspector = inspect(connection)
-        for table, column, definition in (
-            ("conversations", "tenant_id", "VARCHAR NOT NULL DEFAULT ''"),
-            ("conversations", "ndr_at", "TIMESTAMP WITH TIME ZONE NULL"),
-            ("tms_outbox", "attempts", "INTEGER NOT NULL DEFAULT 0"),
-            ("tms_outbox", "next_attempt_at", "TIMESTAMP WITH TIME ZONE NULL"),
-            ("brand_configs", "allowed_languages", "JSON NOT NULL DEFAULT '[\"en\",\"hinglish\",\"hi\",\"ta\"]'"),
-        ):
-            if column not in {entry["name"] for entry in inspector.get_columns(table)}:
-                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
-        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_conversations_tenant_id ON conversations (tenant_id)"))
+    from backend.migrations import upgrade
+
+    upgrade(engine)
