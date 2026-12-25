@@ -65,9 +65,9 @@ The approved initial setup provisioned free Render PostgreSQL and configured a d
 
 The first readiness request after a 16-minute probe delay took 328 ms and the next took 94 ms. Deployments occurred during the interval, so this does not establish a true cold start. The observed revision was `f4b74bb`.
 
-The demo login and TMS key are in the ignored local `.env.ops.local` file. Render free PostgreSQL expires after 30 days. Real microphone and speech playback were skipped at the user's request. The recovery endpoint was reachable; the public check did not inject a lost acknowledgment into the hosted service. Local reconciliation tests cover that fault.
+The demo login and TMS key are in the ignored local `.env.ops.local` file. Render free PostgreSQL expires after 30 days. Native Chrome speech synthesis emitted start and end events on the public console in a headless test. Physical speaker output was not verified. Microphone testing was skipped at the user's request. The recovery endpoint was reachable; the public check did not inject a lost acknowledgment into the hosted service. Local reconciliation tests cover that fault.
 
-A database credential appeared in a tool result during setup. Replace the credential and revoke the exposed one after approval. Keep connection strings and all demo credentials out of Git.
+A database credential appeared in a tool result during setup. With approval, a replacement was created and configured on Render. The database showed one connection for the replacement and zero for the old credential. The old credential was revoked. Readiness and authenticated Ops reads passed afterward, with five conversations retained across deployment. Keep connection strings and all demo credentials out of Git.
 
 Earlier notes below describe historical deployment state and are superseded by this update where they conflict.
 
