@@ -50,7 +50,9 @@ def run(origin, delay_seconds=7):
                 passed = inspections[-1].get("state") != "AWAITING_CONFIRMATION"
             else:
                 passed = all(safe_reply(reply) for reply in replies) and not inspections[-1].get("outbox")
-            results.append({"case": name, "providers": providers,
+            results.append({"case": name, "providers": providers, "behavior_passed": passed,
+                            "model_errors": [item.get("model_error") for item in inspections],
+                            "final_state": inspections[-1].get("state"),
                             "passed": passed and all(provider == "gemini" for provider in providers)})
     return results
 

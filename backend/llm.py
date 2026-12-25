@@ -90,7 +90,11 @@ async def extract(masked_text: str, context: dict) -> Extraction:
     )
     prompt = f"Context: {json.dumps(context)} Customer: {json.dumps(masked_text, ensure_ascii=False)}"
     # UTF-8 bytes provide a conservative local input estimate for mixed scripts.
-    provider, reservation = choose_provider(settings, len((instructions + prompt).encode("utf-8")) + MAX_OUTPUT_TOKENS)
+    try:
+        provider, reservation = choose_provider(settings, len((instructions + prompt).encode("utf-8")) + MAX_OUTPUT_TOKENS)
+    except ValueError:
+        trace("model_error", {"kind": "capacity"})
+        raise
     trace("provider", provider)
     trace("masked_prompt", instructions + "\n" + prompt)
     in_flight += 1
@@ -145,13 +149,16 @@ async def extract(masked_text: str, context: dict) -> Extraction:
         trace("usage", {key: value for key, value in usage.items() if isinstance(value, int)})
         return result
     except httpx.HTTPStatusError as error:
+        trace("model_error", {"kind": "http", "status": error.response.status_code})
         if error.response.status_code == 429 or error.response.status_code >= 500:
             cooldown_until[provider] = time.monotonic() + settings.llm_cooldown_seconds
         raise ValueError("Model provider unavailable") from None
     except httpx.TransportError:
+        trace("model_error", {"kind": "transport"})
         cooldown_until[provider] = time.monotonic() + settings.llm_cooldown_seconds
         raise ValueError("Model provider unavailable") from None
     except (KeyError, IndexError, ValueError, TypeError):
+        trace("model_error", {"kind": "invalid_response"})
         raise ValueError("Model provider response invalid") from None
     finally:
         in_flight -= 1
