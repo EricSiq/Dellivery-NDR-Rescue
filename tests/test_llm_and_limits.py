@@ -90,6 +90,26 @@ def test_gemini_cost_includes_thinking_tokens():
     assert llm.usage_counts("groq", {"prompt_tokens": 100, "completion_tokens": 20}) == (100, 20)
 
 
+async def test_model_language_respects_romanized_hindi(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "gemini_api_key", "test")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    llm.windows.clear()
+    llm.token_windows.clear()
+    llm.cooldown_until.clear()
+    body = {"detected_language": "hi", "intent": "reattempt", "entities": {}, "reply_text": ""}
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={
+        "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}))
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kwargs: real_client(transport=transport, **kwargs))
+    try:
+        assert (await llm.extract("Kal subah delivery karo", {})).detected_language == "hinglish"
+    finally:
+        llm.windows.clear()
+        llm.token_windows.clear()
+        llm.cooldown_until.clear()
+
+
 async def test_inspector_masks_model_generated_private_fields(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "gemini_api_key", "test")

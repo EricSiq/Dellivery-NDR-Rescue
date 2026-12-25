@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from backend.agent import Extraction, masked_extraction
+from backend.agent import Extraction, masked_extraction, script_language
 from backend.config import get_settings
 from backend.diagnostics import trace
 from backend.clock import today_ist
@@ -119,6 +119,11 @@ async def extract(masked_text: str, context: dict) -> Extraction:
                 content = body["choices"][0]["message"]["content"]
                 usage = body.get("usage", {})
         result = Extraction.model_validate_json(content)
+        # Native scripts and recognized Romanized Hindi markers are deterministic.
+        # Models sometimes classify Romanized Hindi as English or native Hindi.
+        language = script_language(masked_text)
+        if language != "en":
+            result.detected_language = language
         input_tokens, output_tokens = usage_counts(provider, usage)
         if isinstance(input_tokens, int) and isinstance(output_tokens, int):
             reservation["tokens"] = max(input_tokens + output_tokens, usage.get("totalTokenCount", 0)

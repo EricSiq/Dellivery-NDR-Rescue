@@ -63,7 +63,7 @@ For a local image smoke, run `docker build -t dellivery-ndr-rescue:local-check .
 
 Run `uv run python -m evals.hosted_smoke` to verify hosted-mode startup and restart persistence against a disposable PostgreSQL container. Docker may need to pull `postgres:16`.
 
-No public deployment URL has been verified. A hosting account, database and provider credentials are needed to complete the public release. See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [decisions](AIdecisions.md) and [handover](handover.md).
+Open the [public Ops console and walkthrough](https://dellivery-ndr-rescue-6lww.onrender.com/). The public readiness endpoint is [health/ready](https://dellivery-ndr-rescue-6lww.onrender.com/health/ready). See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [decisions](AIdecisions.md) and [handover](handover.md).
 
 An optional [Render Blueprint](render.yaml) is included for an isolated sandbox deployment. The deployment guide covers required secrets and the cold-start probe.
 
@@ -73,12 +73,20 @@ An optional [Render Blueprint](render.yaml) is included for an isolated sandbox 
 | --- | --- |
 | TMS reads, pagination and confirmed writes | Implemented and tested against disposable sandbox |
 | Idempotency and lost-ACK reconciliation | Implemented with persistent attempt counts and recovery |
-| English, Hinglish, Hindi and Tamil | Local rules and templates implemented; live model quality remains unverified |
+| English, Hinglish, Hindi and Tamil | Local rules and templates implemented; paced synthetic Gemini checks passed for all four languages |
 | Ops queue, takeover, handback, policy editor and inspector | Local Edge synthetic walkthrough passed |
 | Reminder and silence handoff | Timed local events with restart recovery; external channel delivery remains unimplemented |
 | Browser voice | Consent- and state-gated Web Speech input and optional speech synthesis; availability depends on browser and its speech service |
 | Cost tracking | On-demand delivery observations and estimated cost with configured rates; excludes untracked voice costs |
-| Public hosting | Container and CI prepared; live deployment pending |
+| Public hosting | Render console and readiness verified; disposable-tenant public write-back and STOP smoke passed |
+
+## Live validation
+
+Run `uv run python -m evals.public_smoke https://dellivery-ndr-rescue-6lww.onrender.com --execute-live` to create a disposable TMS tenant and verify public write-back, duplicate confirmation and STOP. Existing Ops credentials can be supplied through `PROBE_OPS_USERNAME` and `PROBE_OPS_PASSWORD` to check login and recovery.
+
+Run `uv run python -m evals.live_models --provider gemini --execute-live --delay-seconds 7` with the provider key in the environment. The checks use synthetic messages. The live cost harness is `uv run python -m evals.live_cost --execute-live` and requires explicit INR token rates and messaging and fixed-cost allocations.
+
+The 25 December 2026 model-only sample scheduled four synthetic reattempts at an estimated ₹0.02273 each. It used standard paid-tier Gemini 3.5 Flash-Lite rates of $0.30 input and $2.50 output per million tokens, converted at ₹92.75/USD. Messaging and fixed allocations were set to zero for this sample. Actual invoices, messaging, voice and hosting costs can differ. See [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and the [reference exchange rate](https://currencyrate.live/usd-inr).
 
 ## Walkthrough
 

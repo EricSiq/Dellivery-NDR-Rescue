@@ -53,3 +53,15 @@ Follow [README.md](README.md) for local synthetic setup, environment variables, 
 ## Recovery
 
 Use the authenticated Ops recovery button for pending operations. Recovery reads shipment state before any retry and retains the original key and attempt budget. Review dead letters and the remote timeline manually. Never replay a write with a new key just to clear an error. Preserve the encryption key for existing records.
+# Public validation update — 25 December 2026
+
+The [public console and walkthrough](https://dellivery-ndr-rescue-6lww.onrender.com/) and readiness endpoint responded successfully. The public disposable-tenant smoke verified a scheduled reattempt in TMS, no duplicate write after repeated confirmation, an opt-out and suppression after STOP. The smoke creates a fresh sandbox tenant and does not expose its key.
+
+Render configuration was updated through the connected MCP for Gemini, the sandbox eval gate and the previously missing encryption key. Public eval initially returned 404 and then 503 before the updated deployment became live. Keep the encryption key stable once records exist. The hosted demo accepts anonymous eval requests and must remain isolated from production.
+
+The paced local Gemini validation passed five synthetic cases, including English, Hinglish, Hindi and Tamil. The four-case live model cost sample scheduled four reattempts using a local TMS and estimated ₹0.02273 in model tokens per scheduled reattempt. The estimate uses the rate assumptions in README and excludes messaging, hosting and voice.
+
+Authenticated public Ops login and recovery still need verification with the existing demo credentials. Automatic review rejected rotating the existing Ops password because it could disrupt access. Real microphone input and speech playback require a consenting participant and a supported browser. The public smoke supports existing credentials via environment variables.
+
+Earlier notes below describe historical deployment state and are superseded by this update where they conflict.
+
