@@ -5,7 +5,7 @@ import os
 import re
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
@@ -73,6 +73,11 @@ async def upstream_error(request: Request, error: httpx.HTTPError):
 @app.get("/health/live")
 def live():
     return {"status": "ok"}
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return RedirectResponse(url="/ui/")
 
 
 @app.get("/health/ready")
