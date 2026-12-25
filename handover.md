@@ -1,5 +1,7 @@
 # Handover
 
+The public service at https://dellivery-ndr-rescue-6lww.onrender.com/ returned 404 at the root on revision `ecf5197`, while `/ui/` and `/health/ready` returned 200. The root redirect fix was pushed in `db06228`. Verify the deployed revision and redirect after Render finishes deploying.
+
 ## Public deployment access check
 
 Run `uv run python -m evals.live_models --provider gemini --execute-live` or select `groq` after securely configuring the corresponding API key. The command sends five synthetic requests and exits unsuccessfully if the provider or expected classifications fail. The local missing-key check returned the expected error.

@@ -1,5 +1,7 @@
 # AI decisions
 
+- Redirect the public root to `/ui/` so the console opens from the service URL. The previous deployment returned 404 at the root and 200 for the console and readiness endpoint.
+
 ## Public deployment access review
 
 - Add an explicit live provider smoke command for synthetic English, Hinglish, Hindi and Tamil requests. It checks the actual provider, intent and language and fails when credentials are missing or inference fails.
