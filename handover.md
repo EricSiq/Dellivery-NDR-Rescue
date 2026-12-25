@@ -4,6 +4,8 @@
 
 The demo stores data-minimized conversation snapshots in the configured application database. The default retention is seven days and can be changed with `MEMORY_RETENTION_DAYS`. Authenticated tenant-scoped Ops endpoints can inspect the latest snapshot or delete a conversation's ledger entries. Cleanup excludes expired facts from reads immediately and removes rows at startup, during active hourly cleanup, and on later writes for that conversation. Existing transcripts, encrypted drafts, outbox records and backups have separate retention requirements. See [conversation memory](docs/conversation-memory.md).
 
+On deployed revision `2aabd24`, a synthetic address conversation created a ledger entry without its sample address, pincode or AWB in the returned facts. The authenticated delete endpoint removed it. A separate three-turn synthetic check used Gemini for all turns, included memory context in each masked prompt and excluded the sample address, landmark and pincode from those prompts. Its three ledger entries were then deleted. These checks establish behavior for the synthetic examples only. No controlled memory-on versus memory-off accuracy evaluation has been completed.
+
 ## Model audit follow-up
 
 The deployed revision `fb61a81` passed the synthetic Gemini address round-trip, out-of-window date and instruction-injection checks. The address case used Gemini on all three turns and reached confirmation with the expected synthetic fields. A previous run exposed a pincode placeholder rejected by the extraction length limit. The fix permits bounded privacy placeholders while retaining downstream pincode validation and unknown-token rejection.
