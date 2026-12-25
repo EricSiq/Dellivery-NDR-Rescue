@@ -148,23 +148,6 @@ def increment_outbox_attempt_fenced(sessions, key: str, worker_id: str, fencing_
         return (result.rowcount or 0) == 1
 
 
-def renew_outbox_lease(sessions, key: str, worker_id: str, fencing_token: int, lease_seconds: int = 60) -> bool:
-    now = datetime.now(timezone.utc)
-    with sessions.begin() as session:
-        result = session.execute(
-            update(Outbox)
-            .where(
-                Outbox.key == key,
-                Outbox.lease_owner == worker_id,
-                Outbox.fencing_token == fencing_token,
-                Outbox.lease_expires_at > now,
-            )
-            .values(lease_expires_at=now + timedelta(seconds=max(1, lease_seconds))),
-            execution_options={"synchronize_session": False},
-        )
-        return (result.rowcount or 0) == 1
-
-
 def complete_outbox_fenced(
     sessions,
     key: str,

@@ -65,7 +65,7 @@ async def run(delay):
                     with eval_api.Session() as session:
                         for event in session.get(Conversation, cid).events:
                             usage = event.get("usage") or {}
-                            if usage.get("provider"):
+                            if usage.get("provider") and usage.get("provider") != "local safety":
                                 if usage.get("estimated_inr") is None:
                                     unpriced += 1
                                 else:

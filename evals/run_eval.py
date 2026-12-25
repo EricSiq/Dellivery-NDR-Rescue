@@ -108,7 +108,15 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
         "pincode_rejections": sum(bool(case["gold"].get("must_reject_pincode")) for case in cases),
     }
     slices = {}
+    reason_slices = {}
+    brand_slices = {}
     failures = Counter()
+    error_taxonomy = Counter()
+    provider_turns = Counter()
+    guardrail_counts = Counter()
+    fallback_turns = 0
+    total_model_turns = 0
+    exclusions = []
     estimated_cost = 0.0
     priced_turns = 0
     unpriced_turns = 0
@@ -174,6 +182,14 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
                         bucket = slices.setdefault(language, {"cases": 0, "verified": 0})
                         bucket["cases"] += 1
                         bucket["verified"] += result["verified"] and result["behavior_check"] is not None
+                        r_bucket = reason_slices.setdefault(case["reason_code"], {"cases": 0, "verified": 0})
+                        r_bucket["cases"] += 1
+                        r_bucket["verified"] += result["verified"] and result["behavior_check"] is not None
+                        b_bucket = brand_slices.setdefault(case.get("brand") or "unknown", {"cases": 0, "verified": 0})
+                        b_bucket["cases"] += 1
+                        b_bucket["verified"] += result["verified"] and result["behavior_check"] is not None
+                        if result.get("error_category"):
+                            error_taxonomy[result["error_category"]] += 1
                         for field in ("action_ok", "detail_ok", "safety_ok", "behavior_check"):
                             if result[field] is False:
                                 failures[field] += 1
@@ -181,15 +197,27 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
                         with eval_api.Session() as session:
                             row = session.get(Conversation, cid)
                             for event in row.events:
+                                etype = event.get("type")
+                                if etype == "guardrail_override":
+                                    guardrail_counts[str(event.get("rule") or "unknown")] += 1
                                 usage = event.get("usage") or {}
-                                if usage.get("provider"):
+                                if etype == "turn":
+                                    reason = event.get("fallback_reason")
+                                    prov = usage.get("provider") or event.get("provider")
+                                    if reason or prov:
+                                        provider_turns[reason or prov] += 1
+                                        total_model_turns += 1
+                                        if reason:
+                                            fallback_turns += 1
+                                if usage.get("provider") and usage.get("provider") != "local safety":
                                     if usage.get("estimated_inr") is None:
                                         unpriced_turns += 1
                                     else:
                                         priced_turns += 1
                                         estimated_cost += usage["estimated_inr"]
-                    except (httpx.HTTPError, KeyError, ValueError):
+                    except (httpx.HTTPError, KeyError, ValueError) as err:
                         counts["errors"] += 1
+                        exclusions.append({"case_id": str(case["conversation_id"]), "reason": type(err).__name__})
             engine.dispose()
     finally:
         eval_api.TMSClient = original_client
@@ -197,9 +225,29 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
         eval_api.limiter = original_limiter
         settings.enable_eval_hooks = original_eval_hooks
         settings.encryption_key = original_encryption_key
+    import subprocess
+    from backend.explain import POLICY_VERSION
+    from backend.llm import PROMPT_VERSION
+    try:
+        revision = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+    except (OSError, subprocess.SubprocessError):
+        revision = "unknown"
+    counts["eval_version"] = "eval-v2"
+    counts["revision"] = revision
+    counts["policy_version"] = POLICY_VERSION
+    counts["prompt_version"] = PROMPT_VERSION
+    counts["model"] = (settings.gemini_model if settings.gemini_api_key
+                       else settings.groq_model if settings.groq_api_key else "local_rules")
     counts["by_language"] = slices
+    counts["by_reason"] = reason_slices
+    counts["by_brand"] = brand_slices
     counts["language_confusion"] = dict(language_confusion)
     counts["failure_categories"] = dict(failures)
+    counts["error_taxonomy"] = dict(error_taxonomy)
+    counts["provider_breakdown"] = dict(provider_turns)
+    counts["fallback_rate"] = fallback_turns / total_model_turns if total_model_turns else None
+    counts["guardrail_overrides"] = dict(guardrail_counts)
+    counts["exclusions"] = exclusions
     counts["cost"] = cost_summary(priced_turns, unpriced_turns, estimated_cost, message_count, scheduled, settings)
     counts["behavior_scoring"] = "Template checks and simulated reminder clock; review semantic quality manually."
     counts["language_scoring"] = "Checks the script of customer-facing template replies, not model fluency."
@@ -213,7 +261,12 @@ if __name__ == "__main__":
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--limit", type=int)
     selection.add_argument("--stratified", type=int, help="Select a repeatable language/action slice")
+    parser.add_argument("--output", type=Path, help="Optional path to save sanitized JSON summary")
     args = parser.parse_args()
     if (args.limit is not None and args.limit < 1) or (args.stratified is not None and args.stratified < 1):
         parser.error("Selection size must be positive")
-    print(json.dumps(asyncio.run(run(args.fixtures, args.limit, args.stratified)), indent=2))
+    output = json.dumps(asyncio.run(run(args.fixtures, args.limit, args.stratified)), indent=2)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(output + "\n", encoding="utf-8")
+    print(output)

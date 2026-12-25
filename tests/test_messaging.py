@@ -1,5 +1,5 @@
 """Phase 3 tests: signed webhooks, tenant identity mapping, outbound queue, quiet hours, and receipts."""
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 import time
 from zoneinfo import ZoneInfo

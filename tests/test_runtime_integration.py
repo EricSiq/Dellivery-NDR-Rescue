@@ -8,7 +8,6 @@ import uuid
 
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-import httpx
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker

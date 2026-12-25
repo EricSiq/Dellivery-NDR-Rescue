@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 import asyncio
+import json
+from pathlib import Path
 import httpx
 import uuid
 import logging
@@ -11,8 +13,26 @@ from pydantic import BaseModel, Field
 
 from backend.auth import Principal, require_role, resolve_tenant
 from backend.config import get_settings
-from backend.store import BrandConfig, Conversation, Outbox, Session, ShipmentObservation, SyncCheckpoint
-from backend import eval_api, memory
+from backend.coordination import (
+    claim_sync_checkpoint,
+    default_worker_id,
+    lock_shipment_xact,
+    record_heartbeat,
+    release_sync_checkpoint,
+    transition_conversation_cas,
+    worker_health_summary,
+)
+from backend.store import (
+    BrandConfig,
+    Conversation,
+    DeletionRequest,
+    Outbox,
+    OutboundMessage,
+    Session,
+    ShipmentObservation,
+    SyncCheckpoint,
+)
+from backend import eval_api, memory, retention, tenants
 from backend.explain import build_explanation
 from backend.tms import TMSClient
 from backend.recovery import recover_pending
@@ -124,7 +144,14 @@ async def explain(identifier: str, response: Response, principal: Principal = De
                 raise HTTPException(404, "Conversation not found")
             outbox_rows = list(session.scalars(select(Outbox).where(Outbox.conversation_id == identifier)))
             obs = session.get(ShipmentObservation, (row.tenant_id, row.awb))
-            return build_explanation(row, outbox_rows, obs.status if obs else None)
+            policy_snap = get_policy(session, tenant, row.brand) if row.brand else None
+            return build_explanation(
+                row,
+                outbox_rows,
+                obs.status if obs else None,
+                observed_at=obs.observed_at if obs else None,
+                policy_snapshot=policy_snap,
+            )
 
 
 @router.get("/conversations/{identifier}/memory")
@@ -154,7 +181,6 @@ async def delete_memory(identifier: str, response: Response, principal: Principa
 
 
 def read_transcript(identifier: str, username: str, tenant: str | None = None, role: str | None = None):
-    from backend.coordination import lock_shipment_xact, transition_conversation_cas
     tenant = demo_tenant() if tenant is None else tenant
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
@@ -202,7 +228,6 @@ async def takeover(identifier: str, principal: Principal = Depends(require_opera
 
 
 def take_over_locked(identifier: str, tenant: str | None = None, actor_id: str | None = None):
-    from backend.coordination import transition_conversation_cas
     tenant = demo_tenant() if tenant is None else tenant
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
@@ -253,7 +278,6 @@ async def verify_correction(identifier: str, principal: Principal = Depends(requ
 
 
 async def verify_correction_locked(identifier: str, tenant: str | None = None, actor_id: str | None = None):
-    from backend.coordination import lock_shipment_xact, transition_conversation_cas
     tenant = demo_tenant() if tenant is None else tenant
     with Session() as session:
         row = session.get(Conversation, identifier)
@@ -323,7 +347,6 @@ class OperatorMessage(BaseModel):
 
 @router.post("/conversations/{identifier}/reply")
 async def operator_reply(identifier: str, body: OperatorMessage, principal: Principal = Depends(require_operator)):
-    from backend.coordination import lock_shipment_xact, transition_conversation_cas
     tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
@@ -349,7 +372,6 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
 
 @router.post("/conversations/{identifier}/handback")
 async def handback(identifier: str, principal: Principal = Depends(require_operator)):
-    from backend.coordination import transition_conversation_cas
     tenant = resolve_tenant(principal)
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
@@ -409,16 +431,29 @@ def metrics(principal: Principal = Depends(require_viewer)):
         return calculate(session, tenant)
 
 
+@router.get("/eval-summary")
+def eval_summary(principal: Principal = Depends(require_viewer)):
+    """Serve checked-in sanitized evaluation summary JSON for the Ops Evaluation Breakdown view."""
+    resolve_tenant(principal)
+    summary_path = Path(__file__).resolve().parent.parent / "evals" / "results" / "latest_summary.json"
+    if not summary_path.is_file():
+        return {"available": False}
+    try:
+        data = json.loads(summary_path.read_text(encoding="utf-8"))
+        return {"available": True, **data}
+    except (OSError, ValueError):
+        return {"available": False}
+
+
 outcome_task: asyncio.Task | None = None
 outcome_statuses: dict[str, dict] = {}
 
 
 async def refresh_outcomes(tenant: str | None = None):
-    from backend.tenants import resolve_tenant_tms_key
     settings = get_settings()
     tenant = tenant or demo_tenant()
     status_bucket = _get_outcome_status(tenant)
-    tms_key = resolve_tenant_tms_key(Session, tenant)
+    tms_key = tenants.resolve_tenant_tms_key(Session, tenant)
     client = TMSClient(settings.tms_base_url, tms_key, eval_api.get_limiter())
     client.max_rate_wait = None
     client.background = True
@@ -517,12 +552,10 @@ def inspector_status(identifier: str, principal: Principal = Depends(require_vie
 
 
 async def sync_ndrs(tenant: str | None = None):
-    from backend.coordination import claim_sync_checkpoint, default_worker_id, record_heartbeat, release_sync_checkpoint
-    from backend.tenants import resolve_tenant_tms_key
     settings = get_settings()
     tenant = tenant or demo_tenant()
     status_bucket = _get_sync_status(tenant)
-    tms_key = resolve_tenant_tms_key(Session, tenant)
+    tms_key = tenants.resolve_tenant_tms_key(Session, tenant)
     use_lease = (settings.coordinator_mode or "local").strip().lower() == "database"
     worker_id = default_worker_id("sync")
     lease_token = None
@@ -708,8 +741,6 @@ class DeletionRequestBody(BaseModel):
 
 @router.get("/health/workers")
 def workers_health(principal: Principal = Depends(require_viewer)):
-    from backend.coordination import worker_health_summary
-    from backend.store import OutboundMessage
     tenant = resolve_tenant(principal)
     summary = worker_health_summary(Session, tenant_id=tenant)
     with Session() as session:
@@ -723,16 +754,14 @@ def workers_health(principal: Principal = Depends(require_viewer)):
 
 @router.get("/retention/inventory")
 def retention_inventory(principal: Principal = Depends(require_admin)):
-    from backend.retention import DATA_INVENTORY
-    return {"inventory": list(DATA_INVENTORY)}
+    return {"inventory": list(retention.DATA_INVENTORY)}
 
 
 @router.post("/retention/run")
 def retention_run(body: RetentionRunRequest, principal: Principal = Depends(require_admin)):
-    from backend.retention import run_retention
     if not body.dry_run and not get_settings().retention_enabled:
         raise HTTPException(403, "Retention deletion is disabled (RETENTION_ENABLED=false)")
-    return run_retention(
+    return retention.run_retention(
         Session,
         resolve_tenant(principal),
         dry_run=body.dry_run,
@@ -744,15 +773,13 @@ def retention_run(body: RetentionRunRequest, principal: Principal = Depends(requ
 
 @router.get("/legal-holds")
 def get_legal_holds(active_only: bool = True, principal: Principal = Depends(require_admin)):
-    from backend.retention import list_legal_holds
-    return {"holds": list_legal_holds(Session, resolve_tenant(principal), active_only=active_only)}
+    return {"holds": retention.list_legal_holds(Session, resolve_tenant(principal), active_only=active_only)}
 
 
 @router.post("/legal-holds")
 def add_legal_hold(body: LegalHoldCreate, principal: Principal = Depends(require_admin)):
-    from backend.retention import create_legal_hold
     try:
-        return create_legal_hold(Session, resolve_tenant(principal), body.conversation_id,
+        return retention.create_legal_hold(Session, resolve_tenant(principal), body.conversation_id,
                                  body.reason_code, principal.actor_id)
     except LookupError:
         raise HTTPException(404, "Conversation not found") from None
@@ -760,16 +787,14 @@ def add_legal_hold(body: LegalHoldCreate, principal: Principal = Depends(require
 
 @router.post("/legal-holds/{hold_id}/release")
 def release_hold(hold_id: str, principal: Principal = Depends(require_admin)):
-    from backend.retention import release_legal_hold
     try:
-        return release_legal_hold(Session, resolve_tenant(principal), hold_id)
+        return retention.release_legal_hold(Session, resolve_tenant(principal), hold_id)
     except LookupError:
         raise HTTPException(404, "Legal hold not found") from None
 
 
 @router.get("/deletions")
 def list_deletions(principal: Principal = Depends(require_admin)):
-    from backend.store import DeletionRequest
     tenant = resolve_tenant(principal)
     with Session() as session:
         rows = session.scalars(
@@ -786,8 +811,7 @@ def list_deletions(principal: Principal = Depends(require_admin)):
 
 @router.post("/deletions")
 def create_deletion(body: DeletionRequestBody, principal: Principal = Depends(require_admin)):
-    from backend.retention import execute_deletion_request
-    return execute_deletion_request(Session, resolve_tenant(principal), body.conversation_id, principal.actor_id)
+    return retention.execute_deletion_request(Session, resolve_tenant(principal), body.conversation_id, principal.actor_id)
 
 
 class TenantCredentialUpdate(BaseModel):
@@ -796,17 +820,15 @@ class TenantCredentialUpdate(BaseModel):
 
 @router.get("/tenant/tms-credential/status")
 def tenant_credential_status(principal: Principal = Depends(require_admin)):
-    from backend.tenants import has_tenant_tms_key
     tenant = resolve_tenant(principal)
-    return {"tenant_id": tenant, "configured": has_tenant_tms_key(Session, tenant)}
+    return {"tenant_id": tenant, "configured": tenants.has_tenant_tms_key(Session, tenant)}
 
 
 @router.put("/tenant/tms-credential")
 def update_tenant_credential(body: TenantCredentialUpdate, principal: Principal = Depends(require_admin)):
-    from backend.tenants import set_tenant_tms_key
     tenant = resolve_tenant(principal)
     try:
-        set_tenant_tms_key(Session, tenant, body.tms_api_key, principal.actor_id)
+        tenants.set_tenant_tms_key(Session, tenant, body.tms_api_key, principal.actor_id)
     except ValueError as err:
         raise HTTPException(422, str(err)) from None
     return {"tenant_id": tenant, "configured": True}
@@ -815,5 +837,4 @@ def update_tenant_credential(body: TenantCredentialUpdate, principal: Principal 
 @router.post("/crypto/rotate")
 def rotate_crypto(limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0),
                   principal: Principal = Depends(require_admin)):
-    from backend.retention import rotate_tenant_ciphertexts
-    return rotate_tenant_ciphertexts(Session, resolve_tenant(principal), limit=limit, offset=offset)
+    return retention.rotate_tenant_ciphertexts(Session, resolve_tenant(principal), limit=limit, offset=offset)

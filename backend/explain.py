@@ -8,6 +8,7 @@ EVENT_META = {
     "turn": ("customer", "fact"),
     "action_proposed": ("model", "proposal"),
     "policy_outcome": ("policy", "validation"),
+    "guardrail_override": ("policy", "validation"),
     "customer_confirmation": ("customer", "validation"),
     "write_result": ("tms", "write"),
     "write_discrepancy": ("tms", "handoff"),
@@ -26,7 +27,9 @@ EVENT_META = {
 
 SAFE_FIELDS = ("type", "at", "state", "action", "date", "slot", "fields_present",
                "operation", "status", "rule", "result", "policy_version", "language",
-               "expected", "observed", "claim", "username")
+               "expected", "observed", "claim", "username",
+               "provider", "model", "prompt_version", "fallback_reason",
+               "model_value", "enforced", "alternatives", "observed_at")
 
 
 def summarize_event(event):
@@ -67,9 +70,23 @@ def handoff_summary(conversation, outbox_rows):
     return {"paused": False, "reason": None, "next_permitted_actions": [], "evidence": {}}
 
 
-def build_explanation(conversation, outbox_rows, observed_status=None):
+def _uncertainty_notes(timeline):
+    notes = []
+    if any(item.get("fallback_reason") == "model_unavailable" for item in timeline):
+        notes.append("model_fallback")
+    if any(item.get("event_type") == "policy_outcome" and item.get("rule") == "reattempt_window" for item in timeline):
+        notes.append("date_window_constrained")
+    if any(item.get("event_type") == "policy_outcome" and item.get("rule") == "pincode_serviceability" for item in timeline):
+        notes.append("serviceability_rejected")
+    if any(item.get("event_type") == "guardrail_override" for item in timeline):
+        notes.append("deterministic_guardrail_applied")
+    return notes
+
+
+def build_explanation(conversation, outbox_rows, observed_status=None, observed_at=None, policy_snapshot=None):
     timeline = [summarize_event(event) for event in conversation.events]
     policy_outcomes = [item for item in timeline if item["event_type"] == "policy_outcome"]
+    guardrail_overrides = [item for item in timeline if item["event_type"] == "guardrail_override"]
     types = {item["event_type"] for item in timeline}
     verified = any(row.status.startswith("SUCCEEDED") and row.action != "opt_out" for row in outbox_rows)
     submitted = any(row.attempts > 0 and row.action != "opt_out" for row in outbox_rows)
@@ -81,16 +98,25 @@ def build_explanation(conversation, outbox_rows, observed_status=None):
         "verified": verified,
         "delivered": delivered,
         "observed_tms_status": observed_status,
+        "observed_at": observed_at.isoformat() if hasattr(observed_at, "isoformat") else observed_at,
         "unverified_rider_claim": bool(conversation.suspected_fake_attempt),
         "operations": [{"operation": row.key[:12], "action": row.action,
                         "status": row.status, "attempts": row.attempts} for row in outbox_rows],
     }
-    return {
+    handoff = handoff_summary(conversation, outbox_rows)
+    handoff["uncertainty_notes"] = _uncertainty_notes(timeline)
+    result = {
         "conversation_id": conversation.id,
         "state": conversation.state,
         "policy_version": POLICY_VERSION,
         "decision_timeline": timeline,
         "policy_outcomes": policy_outcomes,
-        "handoff": handoff_summary(conversation, outbox_rows),
+        "guardrail_overrides": guardrail_overrides,
+        "handoff": handoff,
         "outcome_provenance": provenance,
     }
+    if policy_snapshot:
+        result["policy_snapshot"] = {
+            k: policy_snapshot[k] for k in ("tone", "allowed_actions", "allowed_languages") if k in policy_snapshot
+        }
+    return result

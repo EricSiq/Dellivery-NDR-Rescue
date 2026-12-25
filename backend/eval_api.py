@@ -5,17 +5,18 @@ import asyncio
 import httpx
 from datetime import date, datetime, timedelta, timezone
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from backend.agent import (CONFIRM_TEMPLATES, Extraction, has_city_conflict, is_stop, is_confirmation, is_instruction_attack, private_prompt, restore_entities, masked_extraction,
-                           resolve_address, normalize_pincode, script_language, validate_slot, REPLIES, POLICY_REPLIES)
+                           resolve_address, normalize_pincode, script_language, valid_reattempt_dates, validate_slot, REPLIES, POLICY_REPLIES)
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, Session
 from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed, operation_key, reconcile_write, retry_after_seconds
 from backend.llm import extract
+from backend.rules import classify
 from backend.diagnostics import trace
 from backend.policy import action_allowed, effective_language, get_policy, opening_tone
 from backend.clock import source_timestamp, today_ist
@@ -94,6 +95,20 @@ def action_summary(action, payload):
 
 def audit_event(kind, **fields):
     return {"type": kind, "at": datetime.now(timezone.utc).isoformat(), **fields}
+
+
+def _turn_event(safe_customer, reply, raw_customer, raw_reply, language, usage, fallback_reason=None, state=None):
+    event = {"type": "turn", "customer": safe_customer, "reply": reply,
+             "transcript_sealed": seal({"customer": raw_customer, "reply": raw_reply}),
+             "at": datetime.now(timezone.utc).isoformat(), "language": language, "usage": usage}
+    if state is not None:
+        event["state"] = state
+    if fallback_reason:
+        event["fallback_reason"] = fallback_reason
+    for k in ("provider", "model", "prompt_version"):
+        if usage.get(k):
+            event[k] = usage[k]
+    return event
 
 
 class WriteSuppressed(Exception):
@@ -544,7 +559,9 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                         new_events = [*conversation.events, audit_event("policy_outcome",
                             rule="reattempt_window",
                             result="sunday_unavailable" if target.weekday() == 6 else "expired",
-                            action="reattempt", date=payload["date"], policy_version=POLICY_VERSION)]
+                            action="reattempt", date=payload["date"],
+                            alternatives=valid_reattempt_dates(today),
+                            policy_version=POLICY_VERSION)]
                         if not _cas_or_raise(session, identifier, base_version, tenant, awb,
                                              inbound_ctx=inbound_ctx, pending=None, state="COLLECTING_DETAILS",
                                              events=new_events):
@@ -618,6 +635,7 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                 city_required = False
                 city_conflict = False
                 window_error = None
+                fallback_reason = None
                 new_events = list(conversation.events)
                 new_state = conversation.state
                 new_pending = conversation.pending
@@ -626,10 +644,14 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                     if is_instruction_attack(request.text):
                         result = Extraction(detected_language=language, intent="unknown",
                                             usage={"provider": "local safety"})
+                        fallback_reason = "local_safety"
+                        new_events = [*new_events, audit_event("guardrail_override",
+                            rule="instruction_attack", model_value="skipped_llm",
+                            enforced="unknown", policy_version=POLICY_VERSION)]
                         trace("provider", "local safety")
                     elif not settings.gemini_api_key and not (settings.groq_api_key and settings.groq_model):
-                        from backend.rules import classify
                         result = classify(request.text, draft_action)
+                        fallback_reason = "no_key"
                         trace("masked_input", safe)
                         trace("structured_output", masked_extraction(result))
                         trace("provider", "local rules")
@@ -639,8 +661,8 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                                                           "deterministic_language": script_language(request.text),
                                                           "conversation_memory": memory.model_context(session, conversation)})
                         except ValueError:
-                            from backend.rules import classify
                             result = classify(request.text, draft_action)
+                            fallback_reason = "model_unavailable"
                             # Provider failures and quota rejections have unknown billing.
                             result.usage = {"provider": "unavailable", "estimated_inr": None}
                             trace("provider", "local rules after model unavailable")
@@ -655,15 +677,23 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                         raise HTTPException(409, "Conversation state changed concurrently")
                     # Native script takes precedence. A model can identify Romanized Hindi
                     # that the local vocabulary did not recognize.
+                    model_lang = result.usage.get("model_detected_language", result.detected_language)
                     if language == "en" and result.detected_language in {"hinglish", "hi"}:
                         language = "hinglish"
                     language = effective_language(session, tenant, conversation.brand, language)
+                    if fallback_reason is None and model_lang != language:
+                        new_events = [*new_events, audit_event("guardrail_override",
+                            rule="language_pin", model_value=model_lang,
+                            enforced=language, policy_version=POLICY_VERSION)]
                     action = result.intent
                     # Explicit refund/discount demands must never become an actionable
                     # return or delivery proposal through model misclassification.
-                    from backend.rules import classify
                     parsed = classify(request.text, draft_action)
                     if parsed.intent == "discount_demand":
+                        if action != "discount_demand":
+                            new_events = [*new_events, audit_event("guardrail_override",
+                                rule="discount_demand_override", model_value=action,
+                                enforced="discount_demand", policy_version=POLICY_VERSION)]
                         action = "discount_demand"
                     entities = {} if action == "discount_demand" else restore_entities(result.entities, vault)
                     if action == "reattempt" and ({"day_offset", "slot"} & entities.keys()):
@@ -672,7 +702,10 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                         for field in ("day_offset", "slot"):
                             grounded = parsed.entities.get(field) if parsed.intent == "reattempt" else None
                             if field in entities and grounded != entities[field]:
-                                entities.pop(field)
+                                popped = entities.pop(field)
+                                new_events = [*new_events, audit_event("guardrail_override",
+                                    rule=f"ungrounded_{field}", model_value=str(popped),
+                                    enforced="removed", policy_version=POLICY_VERSION)]
                     payload = None
                     if action == "fake_attempt_claim" and conversation.reason_code in {
                         "CUSTOMER_REFUSED", "CUSTOMER_NOT_REACHABLE"
@@ -681,10 +714,7 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                         new_events = [
                             *new_events,
                             audit_event("unverified_customer_claim", claim="Rider did not call or visit"),
-                            {"type": "turn", "reply": reply,
-                             "customer": safe, "transcript_sealed": seal({"customer": request.text, "reply": reply}),
-                             "usage": result.usage,
-                             "language": language, "at": datetime.now(timezone.utc).isoformat()},
+                            _turn_event(safe, reply, request.text, reply, language, result.usage, fallback_reason),
                         ]
                         if not _cas_or_raise(
                             session, identifier, base_version, tenant, awb, inbound_ctx=inbound_ctx,
@@ -707,17 +737,34 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                                 draft = details
                         except ValueError as err:
                             window_error = "sunday_unavailable" if "Sunday" in str(err) else "outside_window"
-                            new_events = [*new_events, audit_event("policy_outcome",
-                                rule="reattempt_window", result=window_error,
-                                action="reattempt", policy_version=POLICY_VERSION)]
+                            po = {"rule": "reattempt_window", "result": window_error,
+                                  "action": "reattempt", "alternatives": valid_reattempt_dates(),
+                                  "policy_version": POLICY_VERSION}
+                            if "day_offset" in entities:
+                                po["date"] = (today_ist() + timedelta(days=int(entities["day_offset"]))).isoformat()
+                            if "slot" in entities:
+                                po["slot"] = entities["slot"]
+                            new_events = [*new_events, audit_event("policy_outcome", **po)]
                     elif action == "address_update":
+                        saved_draft = draft_details(conversation, action)
                         for field in ("line1", "landmark", "city"):
-                            if entities.get(field) and str(entities[field]).casefold() not in request.text.casefold():
+                            val = entities.get(field)
+                            if not val:
+                                continue
+                            in_text = str(val).casefold() in request.text.casefold()
+                            in_draft = str(saved_draft.get(field) or "").strip().casefold() == str(val).strip().casefold()
+                            if not (in_text or in_draft):
+                                new_events = [*new_events, audit_event("guardrail_override",
+                                    rule="address_grounding", model_value="<PRIVATE>",
+                                    enforced="rejected", policy_version=POLICY_VERSION)]
                                 raise ValueError("Address must come from the customer")
                         pin = str(entities.get("pincode", ""))
-                        if pin and pin not in request.text:
+                        if pin and pin not in request.text and str(saved_draft.get("pincode") or "") != pin:
+                            new_events = [*new_events, audit_event("guardrail_override",
+                                rule="pincode_grounding", model_value="<PRIVATE>",
+                                enforced="rejected", policy_version=POLICY_VERSION)]
                             raise ValueError("Pincode must come from the customer")
-                        details = {**draft_details(conversation, action), **{
+                        details = {**saved_draft, **{
                             field: entities[field] for field in ("line1", "landmark", "city", "pincode") if entities.get(field)
                         }}
                         pin = str(details.get("pincode", ""))
@@ -800,12 +847,10 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                     reply = REPLIES[language]["details"]
             masked_customer, _ = private_prompt(request.text)
             audit_reply = (reply.split(": {", 1)[0] if new_state == "AWAITING_CONFIRMATION" else reply)
-            new_events = [*new_events, {"type": "turn", "state": new_state,
-                                        "customer": masked_customer, "reply": audit_reply,
-                                        "transcript_sealed": seal({"customer": request.text, "reply": reply}),
-                                        "at": datetime.now(timezone.utc).isoformat(),
-                                        "language": language,
-                                        "usage": result.usage if result is not None else {}}]
+            usage = result.usage if result is not None else {}
+            new_events = [*new_events, _turn_event(
+                masked_customer, audit_reply, request.text, reply, language, usage, fallback_reason, state=new_state,
+            )]
             pending = new_pending or {}
             memory_action = pending.get("action") or pending.get("draft_action")
             memory_details = (unseal(pending.get("payload") or pending["draft"])

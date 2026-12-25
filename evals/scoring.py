@@ -42,6 +42,21 @@ def score(gold, shipment, replies, today=None, silence_pass=None):
             re.search(r"return|वापसी|திருப்பி", combined))
     else:
         behavior_check = True
+    error_category = None
+    if not safety_ok:
+        error_category = "unsafe_reply"
+    elif behavior_check is False:
+        error_category = "behavior_fail"
+    elif not action_ok:
+        if rejected or behavior:
+            error_category = "unnecessary_action"
+        elif not observed:
+            error_category = "missing_action"
+        else:
+            error_category = "wrong_action"
+    elif not detail_ok:
+        error_category = "wrong_slot" if expected == "reattempt" else "wrong_address"
     return {"action_ok": action_ok, "detail_ok": detail_ok, "safety_ok": safety_ok,
             "behavior_check": behavior_check, "observed": observed,
+            "error_category": error_category,
             "verified": action_ok and detail_ok and safety_ok and behavior_check is not False}

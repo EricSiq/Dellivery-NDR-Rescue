@@ -38,9 +38,15 @@ def calculate(session, tenant):
     message_count = 0
     model_cost = 0.0
     unpriced = False
+    provider_counts = {}
+    fallback_turns = 0
+    scored_turns = 0
+    guardrail_counts = {}
+    discrepancy_count = 0
     for row in rows:
         for event in row.events:
-            if event.get("type") == "opening" and event.get("at") and row.ndr_at:
+            etype = event.get("type")
+            if etype == "opening" and event.get("at") and row.ndr_at:
                 try:
                     contacted_at = aware(datetime.fromisoformat(event["at"]))
                     minutes = (contacted_at - aware(row.ndr_at)).total_seconds() / 60
@@ -50,10 +56,24 @@ def calculate(session, tenant):
                             contact_minutes[row.awb] = (contacted_at, minutes)
                 except (ValueError, TypeError):
                     pass
-            if event.get("type") in {"opening", "reminder", "operator_reply", "turn"}:
+            if etype in {"opening", "reminder", "operator_reply", "turn"}:
                 message_count += 1
+            if etype == "guardrail_override":
+                rule = str(event.get("rule") or "unknown")
+                guardrail_counts[rule] = guardrail_counts.get(rule, 0) + 1
+            elif etype == "write_discrepancy":
+                discrepancy_count += 1
             usage = event.get("usage") or {}
-            if usage.get("provider"):
+            if etype == "turn":
+                reason = event.get("fallback_reason")
+                prov = usage.get("provider") or event.get("provider")
+                if reason or prov:
+                    label = reason or prov
+                    scored_turns += 1
+                    provider_counts[label] = provider_counts.get(label, 0) + 1
+                    if reason:
+                        fallback_turns += 1
+            if usage.get("provider") and usage.get("provider") != "local safety":
                 cost = usage.get("estimated_inr")
                 if cost is None:
                     unpriced = True
@@ -85,6 +105,11 @@ def calculate(session, tenant):
         "estimated_model_inr": None if unpriced else model_cost,
         "estimated_total_inr": total,
         "estimated_inr_per_delivered_rescue": total / len(delivered) if total is not None and delivered else None,
+        "provider_breakdown": provider_counts,
+        "fallback_rate": fallback_turns / scored_turns if scored_turns else None,
+        "guardrail_overrides": guardrail_counts,
+        "guardrail_override_total": sum(guardrail_counts.values()),
+        "discrepancy_count": discrepancy_count,
         "scope": "Distinct AWBs in this demo tenant. Contact means an opening was generated; delivery requires an observed DELIVERED status.",
         "sla_basis": "First generated opening minus timezone-aware TMS attempted_at; missing or negative intervals are excluded.",
         "delivery_rate_basis": "Observed DELIVERED divided by observed DELIVERED or RTO_CONFIRMED among scheduled AWBs; pending outcomes excluded.",

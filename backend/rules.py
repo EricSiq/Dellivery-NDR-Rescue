@@ -68,6 +68,22 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
             match = re.search(rf"(?:{aliases})\s*[:=]\s*([^,;\n]+)", text, re.I)
             if match:
                 fields[field] = match.group(1).strip()
+        if not fields.get("line1"):
+            nat = re.search(
+                r"(?:(?:change|update)\s+(?:my\s+)?address\s+to|(?:mera|meri)\s+address|मेरा\s+पता|என்\s+முகவரி)\s+"
+                r"([^,;\n]+?)(?:[,;]\s*(?:near|landmark|पास|அருகில்)\s*[:=]?\s+([^,;\n]+?))?"
+                r"(?:\s+(?:kar\s*do|कर\s*दें|என்று\s+மாற்றவும்))?\s*$",
+                text, re.I,
+            )
+            if nat:
+                fields["line1"] = nat.group(1).strip()
+                if nat.group(2):
+                    fields.setdefault("landmark", nat.group(2).strip())
+        if not fields.get("landmark"):
+            lm = re.search(r"[,;]\s*(?:near|landmark|पास|அருகில்)\s+([^,;\n]+?)"
+                           r"(?:\s+(?:kar\s*do|कर\s*दें|என்று\s+மாற்றவும்))?\s*$", text, re.I)
+            if lm:
+                fields["landmark"] = lm.group(1).strip()
         entities = {**fields, **({"pincode": pin_value} if pin_value else {})}
     elif has(r"\b(prepaid|pay online|online payment|online pay|upi)\b|ऑनलाइन भुगतान|प्रीपेड|ஆன்லைனில்|ஆன்லைன்"):
         intent = "prepaid"

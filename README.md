@@ -65,7 +65,7 @@ The opt-in command `uv run python -m evals.live_integration --execute-live` crea
 
 ## Deployment
 
-Build the included Dockerfile or run `uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1`. Configure secrets through the host. Check `/health/live` and `/health/ready`, then measure cold and warm eval latency on the actual host. The limiter, locks and scheduler require one process. Shared coordination is needed before scaling to multiple workers or replicas.
+Build the included Dockerfile or run `uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1`. Configure secrets through the host. Check `/health/live` and `/health/ready`, then measure cold and warm eval latency on the actual host. The single-replica demo uses local coordination by default (`COORDINATOR_MODE=local`); production multi-replica deployments require PostgreSQL and `COORDINATOR_MODE=database` (migrations `001`–`007`, advisory locks, leases, and fencing tokens).
 
 For a local image smoke, run `docker build -t dellivery-ndr-rescue:local-check .` followed by `uv run python -m evals.container_smoke`. The test starts and removes its own synthetic container.
 
@@ -83,7 +83,7 @@ An optional [Render Blueprint](render.yaml) is included for an isolated sandbox 
 | Idempotency and lost-ACK reconciliation | Implemented with persistent attempt counts and recovery |
 | English, Hinglish, Hindi and Tamil | Local rules and templates implemented; paced synthetic Gemini checks passed for all four languages |
 | Ops queue, takeover, handback, policy editor (tone/actions/languages) and inspector | Implemented with brand/reason/claim filters, `Load more` pagination, chat-bubble transcripts, and explainability |
-| Reminder and silence handoff | Timed local events across `AWAITING_CUSTOMER`, `COLLECTING_DETAILS`, and `AWAITING_CONFIRMATION` (idle clock resets on each turn); external channel delivery remains unimplemented |
+| Reminder and silence handoff | Timed local events across `AWAITING_CUSTOMER`, `COLLECTING_DETAILS`, and `AWAITING_CONFIRMATION` (atomic transactional enqueue when `OUTBOUND_MESSAGING_ENABLED=true`; live BSP provider adapter remains unimplemented) |
 | Browser voice (NOT outbound PSTN) | Consent- and state-gated **inbound browser Web Speech** input and optional speech synthesis in the simulator; automated outbound PSTN/SIP calling for silent non-responders is **not implemented** |
 | Cost tracking | On-demand delivery observations, `Median resolve time`, `RTO confirmed`, and estimated cost with configured rates; excludes untracked voice costs |
 | Public hosting | Render console and readiness verified; disposable-tenant public write-back and STOP smoke passed |

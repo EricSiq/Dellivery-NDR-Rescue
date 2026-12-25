@@ -1,5 +1,4 @@
 from contextlib import asynccontextmanager
-import logging
 import httpx
 import os
 import re

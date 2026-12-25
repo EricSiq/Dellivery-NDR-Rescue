@@ -92,6 +92,13 @@ def validate_slot(day_offset: int, slot: str, today: date | None = None) -> dict
     return {"date": target.isoformat(), "slot": slot, "note": "Customer confirmed reattempt"}
 
 
+def valid_reattempt_dates(today: date | None = None, limit: int = 3) -> list[str]:
+    base = today or today_ist()
+    dates = [(base + timedelta(days=offset)).isoformat()
+             for offset in range(4) if (base + timedelta(days=offset)).weekday() != 6]
+    return dates[:limit]
+
+
 def normalize_pincode(value) -> str:
     pin = str(value or "")
     if not re.fullmatch(r"\d{6}", pin):
@@ -183,9 +190,12 @@ def restore_entities(entities: dict, vault: dict[str, str]) -> dict:
 
 def masked_extraction(result: Extraction) -> dict:
     output = result.model_dump()
-    for field in ("line1", "landmark", "city", "pincode"):
-        if field in output["entities"]:
-            output["entities"][field] = "<PRIVATE>"
+    clean = {}
+    for key, value in output["entities"].items():
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        clean[key] = "<PRIVATE>" if key in ("line1", "landmark", "city", "pincode") else value
+    output["entities"] = clean
     return output
 
 

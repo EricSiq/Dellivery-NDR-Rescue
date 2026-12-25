@@ -113,15 +113,17 @@ async function refreshWorkspace(append = false) {
       load("/api/ops/poller"),
       load("/api/ops/metrics"),
       load("/api/ops/outbox"),
+      load("/api/ops/eval-summary"),
     ]),
   ]);
   lastPageCount = rows.length;
   loadedRows = append ? [...loadedRows, ...rows.filter(r => !loadedRows.some(e => e.id === r.id))] : rows;
   document.getElementById("load-more").hidden = lastPageCount < 200;
   if (!append) {
-    const [poller, metricsData, outboxRows] = workspace;
+    const [poller, metricsData, outboxRows, evalSummary] = workspace;
     document.getElementById("poller").checked = poller.enabled;
     renderMetrics(metricsData);
+    renderEvalSummary(evalSummary, metricsData);
     renderOutbox(outboxRows);
   }
   populateQueueFilters();
@@ -187,6 +189,76 @@ function renderMetrics(data) {
     .filter(k => data[k]).map(k => el("li", "", data[k])));
   document.getElementById("metrics-updated").textContent = "UPDATED " + fmtTime(new Date().toISOString());
   document.getElementById("metrics").textContent = JSON.stringify(data, null, 2);
+}
+
+function renderEvalSummary(summary, liveMetrics) {
+  const wrap = document.getElementById("eval-summary-wrap");
+  if (!wrap) return;
+  const items = [];
+  const fb = liveMetrics && liveMetrics.fallback_rate !== null && liveMetrics.fallback_rate !== undefined
+    ? (liveMetrics.fallback_rate * 100).toFixed(0) + "%" : "—";
+  const liveRow = el("div", "tl-meta");
+  liveRow.append(
+    el("span", "tl-chip", "live_fallback_rate=" + fb),
+    el("span", "tl-chip", "live_guardrail_overrides=" + (liveMetrics ? (liveMetrics.guardrail_override_total ?? 0) : 0)),
+    el("span", "tl-chip", "live_discrepancies=" + (liveMetrics ? (liveMetrics.discrepancy_count ?? 0) : 0)),
+  );
+  if (liveMetrics && liveMetrics.provider_breakdown) {
+    Object.entries(liveMetrics.provider_breakdown).forEach(([k, v]) => {
+      liveRow.append(el("span", "tl-chip", k + ":" + v));
+    });
+  }
+  items.push(el("p", "muted-note", "Live tenant AI telemetry (NLU turns only; deterministic confirmations excluded)."), liveRow);
+
+  if (!summary || !summary.available) {
+    items.push(el("p", "muted-note", "No checked-in evaluation snapshot available."));
+    wrap.replaceChildren(...items);
+    return;
+  }
+
+  const snapFb = summary.fallback_rate !== null && summary.fallback_rate !== undefined
+    ? (summary.fallback_rate * 100).toFixed(0) + "%" : "—";
+  const meta = el("div", "tl-meta");
+  meta.append(
+    el("span", "tl-chip", "eval=" + (summary.eval_version || "—")),
+    el("span", "tl-chip", "rev=" + (summary.revision || "—")),
+    el("span", "tl-chip", "model=" + (summary.model || "—")),
+    el("span", "tl-chip", "policy=" + (summary.policy_version || "—")),
+    el("span", "tl-chip", "prompt=" + (summary.prompt_version || "—")),
+    el("span", "tl-chip", "n=" + (summary.cases ?? 0)),
+    el("span", "tl-chip", "verified=" + (summary.verified ?? 0) + "/" + (summary.cases ?? 0)),
+    el("span", "tl-chip", "fallback=" + snapFb),
+    el("span", "tl-chip", "exclusions=" + ((summary.exclusions || []).length)),
+  );
+  const tax = summary.error_taxonomy || {};
+  const taxKeys = Object.entries(tax);
+  if (taxKeys.length) {
+    taxKeys.forEach(([k, v]) => meta.append(el("span", "tl-chip", "err:" + k + "=" + v)));
+  } else {
+    meta.append(el("span", "tl-chip", "errors=0"));
+  }
+  Object.entries(summary.guardrail_overrides || {}).forEach(([k, v]) => {
+    meta.append(el("span", "tl-chip", "override:" + k + "=" + v));
+  });
+  items.push(el("p", "muted-note", summary.warning || "Checked-in evaluation slice. Small slices carry uncertainty."), meta);
+
+  const table = el("table", "data-table");
+  const thead = el("thead");
+  const hr = el("tr");
+  ["Slice", "Group", "Verified", "Total"].forEach(label => hr.append(el("th", "", label)));
+  thead.append(hr);
+  const tbody = el("tbody");
+  for (const [label, bucketObj] of [["language", summary.by_language], ["reason", summary.by_reason], ["brand", summary.by_brand]]) {
+    if (!bucketObj) continue;
+    for (const [name, stats] of Object.entries(bucketObj)) {
+      const tr = el("tr");
+      tr.append(el("td", "", label), el("td", "", name), el("td", "", String(stats.verified)), el("td", "", String(stats.cases)));
+      tbody.append(tr);
+    }
+  }
+  table.append(thead, tbody);
+  items.push(table);
+  wrap.replaceChildren(...items);
 }
 
 /* --- Outbox Rendering --- */
@@ -278,7 +350,10 @@ function renderExplainPanel(data, target) {
   }
   provCard.append(provHead, steps);
   if (prov.observed_tms_status) {
-    provCard.append(el("div", "muted-note", "Observed TMS status: " + prov.observed_tms_status));
+    const obsNote = prov.observed_at
+      ? "Observed TMS status: " + prov.observed_tms_status + " (" + fmtTime(prov.observed_at) + ")"
+      : "Observed TMS status: " + prov.observed_tms_status;
+    provCard.append(el("div", "muted-note", obsNote));
   }
   if (prov.unverified_rider_claim) {
     const warn = el("div", "status-strip");
@@ -286,7 +361,32 @@ function renderExplainPanel(data, target) {
     warn.append(el("span", "status-dot"), el("span", "", "Unverified rider claim flagged for investigation — never treated as courier misconduct."));
     provCard.append(warn);
   }
+  const snap = data.policy_snapshot;
+  if (snap) {
+    const pMeta = el("div", "tl-meta");
+    if (snap.tone) pMeta.append(el("span", "tl-chip", "tone=" + snap.tone));
+    if (Array.isArray(snap.allowed_actions)) pMeta.append(el("span", "tl-chip", "actions=" + snap.allowed_actions.join(",")));
+    if (Array.isArray(snap.allowed_languages)) pMeta.append(el("span", "tl-chip", "langs=" + snap.allowed_languages.join(",")));
+    provCard.append(pMeta);
+  }
+  if (Array.isArray(handoff.uncertainty_notes) && handoff.uncertainty_notes.length) {
+    const uMeta = el("div", "tl-meta");
+    uMeta.append(el("span", "mono-label", "UNCERTAINTY:"));
+    handoff.uncertainty_notes.forEach(note => uMeta.append(el("span", "tl-chip", note)));
+    provCard.append(uMeta);
+  }
   target.append(provCard);
+
+  if (Array.isArray(data.guardrail_overrides) && data.guardrail_overrides.length) {
+    const grCard = el("div", "insp-card");
+    grCard.append(el("h3", "", "Guardrail overrides (" + data.guardrail_overrides.length + ")"));
+    const grMeta = el("div", "tl-meta");
+    for (const ov of data.guardrail_overrides) {
+      grMeta.append(el("span", "tl-chip", ov.rule + ": " + (ov.model_value ?? "—") + " → " + (ov.enforced ?? "—")));
+    }
+    grCard.append(grMeta);
+    target.append(grCard);
+  }
 
   // Structured Decision Timeline
   const timeline = Array.isArray(data.decision_timeline) ? data.decision_timeline : [];

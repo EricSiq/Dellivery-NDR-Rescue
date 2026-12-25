@@ -133,6 +133,7 @@ async def extract(masked_text: str, context: dict) -> Extraction:
         result = Extraction.model_validate_json(content)
         # Native scripts and recognized Romanized Hindi markers are deterministic.
         # Models sometimes classify Romanized Hindi as English or native Hindi.
+        raw_detected_language = result.detected_language
         if language != "en":
             result.detected_language = language
         input_tokens, output_tokens = usage_counts(provider, usage)
@@ -146,6 +147,7 @@ async def extract(masked_text: str, context: dict) -> Extraction:
             cost = (input_tokens * input_rate + output_tokens * output_rate) / 1_000_000
         result.usage = {"provider": provider, "model": getattr(settings, f"{provider}_model"),
                         "prompt_version": PROMPT_VERSION,
+                        "model_detected_language": raw_detected_language,
                         "input_tokens": input_tokens,
                         "output_tokens": output_tokens, "estimated_inr": cost}
         trace("structured_output", masked_extraction(result))
