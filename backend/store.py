@@ -50,6 +50,10 @@ class Outbox(Base):
     status = Column(String, default="PENDING", nullable=False)
     attempts = Column(Integer, default=0, nullable=False)
     next_attempt_at = Column(DateTime(timezone=True), nullable=True)
+    lease_owner = Column(String, nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    fencing_token = Column(Integer, default=0, nullable=False)
+    last_error_class = Column(String, nullable=True)
 
 
 class ConversationMemory(Base):
@@ -85,6 +89,26 @@ class SyncCheckpoint(Base):
     next_page = Column(Integer, default=1, nullable=False)
     processed = Column(Integer, default=0, nullable=False)
     state = Column(String, default="idle", nullable=False)
+    lease_owner = Column(String, nullable=True)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    fencing_token = Column(Integer, default=0, nullable=False)
+
+
+class TmsRateEvent(Base):
+    __tablename__ = "tms_rate_events"
+    id = Column(String, primary_key=True)
+    key_fingerprint = Column(String, nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True)
+    background = Column(Boolean, default=False, nullable=False)
+
+
+class WorkerHeartbeat(Base):
+    __tablename__ = "worker_heartbeats"
+    worker_id = Column(String, primary_key=True)
+    role = Column(String, nullable=False)
+    last_seen_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    status = Column(String, default="ok", nullable=False)
+    meta = Column(JSON, default=dict, nullable=False)
 
 
 def initialize():

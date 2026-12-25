@@ -39,11 +39,35 @@ def _migration_001_baseline(connection: Connection) -> None:
     )
 
 
+def _migration_002_coordination(connection: Connection) -> None:
+    from backend.store import Base
+
+    Base.metadata.create_all(bind=connection)
+    for table, column, definition in (
+        ("tms_outbox", "lease_owner", "VARCHAR NULL"),
+        ("tms_outbox", "lease_expires_at", "TIMESTAMP WITH TIME ZONE NULL"),
+        ("tms_outbox", "fencing_token", "INTEGER NOT NULL DEFAULT 0"),
+        ("tms_outbox", "last_error_class", "VARCHAR NULL"),
+        ("sync_checkpoints", "lease_owner", "VARCHAR NULL"),
+        ("sync_checkpoints", "lease_expires_at", "TIMESTAMP WITH TIME ZONE NULL"),
+        ("sync_checkpoints", "fencing_token", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        _ensure_column(connection, table, column, definition)
+    connection.execute(
+        text("CREATE INDEX IF NOT EXISTS ix_tms_rate_events_fp_ts ON tms_rate_events (key_fingerprint, created_at)")
+    )
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
         description="Create baseline tables and additive demo column upgrades",
         apply=_migration_001_baseline,
+    ),
+    Migration(
+        version="002_distributed_coordination",
+        description="Add outbox/checkpoint leases, fencing tokens, shared TMS rate events, and worker heartbeats",
+        apply=_migration_002_coordination,
     ),
 ]
 

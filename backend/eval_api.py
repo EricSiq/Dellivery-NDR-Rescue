@@ -21,10 +21,21 @@ from backend.policy import action_allowed, effective_language, get_policy, openi
 from backend.clock import source_timestamp, today_ist
 from backend.locks import LockPool
 from backend import memory
+from backend.coordination import DatabaseRateLimiter
 from backend.explain import POLICY_VERSION
 
 router = APIRouter(prefix="/api/eval")
 limiter = RateLimiter()
+_db_limiter = None
+
+
+def get_limiter():
+    global _db_limiter
+    if (get_settings().coordinator_mode or "local").strip().lower() == "database":
+        if _db_limiter is None or _db_limiter.sessions is not Session:
+            _db_limiter = DatabaseRateLimiter(Session)
+        return _db_limiter
+    return limiter
 conversation_locks = LockPool()
 shipment_locks = LockPool()
 
@@ -219,7 +230,7 @@ LOCAL_OPENINGS = {
 async def start(request: StartRequest):
     enabled()
     encrypted = cipher().encrypt(request.tms_api_key.encode()).decode()
-    client = TMSClient(get_settings().tms_base_url, request.tms_api_key, limiter)
+    client = TMSClient(get_settings().tms_base_url, request.tms_api_key, get_limiter())
     try:
         shipment = await client.shipment(request.awb)
         ndr = await client.request("GET", "/v1/ndr", params={"awb": request.awb})
@@ -334,7 +345,7 @@ async def stop_conversation(identifier, text):
                     item.status = "DEAD_LETTER"
                     session.commit()
                     return {"messages": [{"text": REPLIES.get(language, REPLIES["en"])["stop"]}]}
-                client = TMSClient(get_settings().tms_base_url, key, limiter)
+                client = TMSClient(get_settings().tms_base_url, key, get_limiter())
                 try:
                     await execute_outbox(session, client, row, operation, "opt_out", {})
                 except HTTPException:
@@ -351,7 +362,7 @@ async def process_message(identifier: str, request: MessageRequest):
         if not conversation:
             raise HTTPException(404, "Conversation not found")
         key = cipher().decrypt(conversation.credential.encode()).decode()
-        client = TMSClient(get_settings().tms_base_url, key, limiter)
+        client = TMSClient(get_settings().tms_base_url, key, get_limiter())
         language = script_language(request.text)
         previous_language = next((event["language"] for event in reversed(conversation.events)
                                   if "language" in event), language)
