@@ -1,6 +1,6 @@
 # Handover
 
-The public service at https://dellivery-ndr-rescue-6lww.onrender.com/ returned 404 at the root on revision `ecf5197`, while `/ui/` and `/health/ready` returned 200. The root redirect fix was pushed in `db06228`. Verify the deployed revision and redirect after Render finishes deploying.
+The public service at https://dellivery-ndr-rescue-6lww.onrender.com/ returned 404 at the root on revision `ecf5197`, while `/ui/` and `/health/ready` returned 200. The root redirect fix was pushed in `db06228`. The deployed revision `ff54b50` returned 200 after redirecting the root to `/ui/`, and readiness returned 200.
 
 ## Public deployment access check
 
