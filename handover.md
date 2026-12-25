@@ -63,7 +63,7 @@ The paced local Gemini validation passed five synthetic cases, including English
 
 The approved initial setup provisioned free Render PostgreSQL and configured a disposable demo tenant and Ops login. The authenticated public smoke passed login, inspector, Gemini proposal, confirmed TMS write, STOP suppression and the recovery endpoint. The deployed inspector also returned Gemini and the expected language for English, Hinglish, Hindi and Tamil. Hosted synthetic turn estimates ranged from ₹0.02190 to ₹0.02314 at the documented token rates.
 
-The first readiness request after a 16-minute probe delay took 328 ms and the next took 94 ms. Deployments occurred during the interval, so this does not establish a true cold start. The observed revision was `f4b74bb`.
+The first readiness request after a 16-minute probe delay took 328 ms and the next took 94 ms. Deployments occurred during that interval. A later measurement on revision `7ade747` waited 20 minutes after deployment without app requests. The first readiness response took 28,375 ms and the next took 109 ms. This is consistent with a free-instance wake-up. Platform spin-down was not independently observed.
 
 The demo login and TMS key are in the ignored local `.env.ops.local` file. Render free PostgreSQL expires after 30 days. Native Chrome speech synthesis emitted start and end events on the public console in a headless test. Physical speaker output was not verified. Microphone testing was skipped at the user's request. The recovery endpoint was reachable; the public check did not inject a lost acknowledgment into the hosted service. Local reconciliation tests cover that fault.
 
