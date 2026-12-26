@@ -4,6 +4,7 @@ let loadedRows = [];
 let lastPageCount = 0;
 let selectedConversationId = "";
 let conversationId = "";
+let simAwb = "";
 let seenOperatorReplies = 0;
 let lastInspector = {};
 
@@ -11,10 +12,41 @@ const statusEl = document.getElementById("status");
 const statusStrip = document.getElementById("status-strip");
 const connPill = document.getElementById("conn-pill");
 const connLabel = document.getElementById("conn-label");
+const controlBar = document.getElementById("workspace");
+const sessionChip = document.getElementById("session-chip");
+const signOutBtn = document.getElementById("sign-out");
+const loadQueueBtn = document.getElementById("load-queue-btn");
+
+const EVENT_LABELS = {
+  ndr_ingested: "NDR ingested",
+  opening: "Opening sent",
+  turn: "Customer turn",
+  action_proposed: "Action proposed",
+  policy_outcome: "Policy check",
+  guardrail_override: "Guardrail override",
+  customer_confirmation: "Customer confirmed",
+  write_result: "TMS write result",
+  write_discrepancy: "Write discrepancy",
+  correction_verified: "Correction verified",
+  recovery: "Outbox recovery",
+  recovery_observed: "Recovery observed",
+  human_takeover: "Human takeover",
+  silence_handoff: "Silence handoff",
+  handback: "Handback to automation",
+  opt_out_requested: "Opt-out (STOP)",
+  unverified_customer_claim: "Unverified rider claim",
+  operator_reply: "Operator reply",
+  customer_during_takeover: "Message during takeover",
+  transcript_viewed: "Transcript viewed",
+};
+
+let statusSeq = 0;
 
 function setStatus(message, tone = "info") {
+  statusSeq += 1;
   statusEl.textContent = message;
   statusStrip.dataset.tone = tone;
+  return statusSeq;
 }
 
 function el(tag, className, text) {
@@ -100,7 +132,10 @@ async function post(path, body) {
   return response.json();
 }
 
+let workspaceGeneration = 0;
+
 async function refreshWorkspace(append = false) {
+  const generation = ++workspaceGeneration;
   const filter = document.getElementById("queue-state").value;
   const offset = append ? loadedRows.length : 0;
   const params = new URLSearchParams();
@@ -123,6 +158,7 @@ async function refreshWorkspace(append = false) {
       load("/api/ops/eval-summary"),
     ]),
   ]);
+  if (generation !== workspaceGeneration) return loadedRows;
   lastPageCount = rows.length;
   loadedRows = append ? [...loadedRows, ...rows.filter(r => !loadedRows.some(e => e.id === r.id))] : rows;
   document.getElementById("load-more").hidden = lastPageCount < 200;
@@ -133,7 +169,8 @@ async function refreshWorkspace(append = false) {
     renderEvalSummary(evalSummary, metricsData);
     renderOutbox(outboxRows);
   }
-  await populateQueueFilters();
+  await populateQueueFilters(generation);
+  if (generation !== workspaceGeneration) return loadedRows;
   renderQueue();
   renderAwbSuggestions();
   return loadedRows;
@@ -204,18 +241,21 @@ function renderEvalSummary(summary, liveMetrics) {
   const items = [];
   const fb = liveMetrics && liveMetrics.fallback_rate !== null && liveMetrics.fallback_rate !== undefined
     ? (liveMetrics.fallback_rate * 100).toFixed(0) + "%" : "—";
-  const liveRow = el("div", "tl-meta");
-  liveRow.append(
-    el("span", "tl-chip", "live_fallback_rate=" + fb),
-    el("span", "tl-chip", "live_guardrail_overrides=" + (liveMetrics ? (liveMetrics.guardrail_override_total ?? 0) : 0)),
-    el("span", "tl-chip", "live_discrepancies=" + (liveMetrics ? (liveMetrics.discrepancy_count ?? 0) : 0)),
+  const liveHead = el("div", "eval-strip");
+  liveHead.append(
+    el("span", "eval-stat", "Live fallback: " + fb),
+    el("span", "eval-stat", "Guardrail overrides: " + (liveMetrics ? (liveMetrics.guardrail_override_total ?? 0) : 0)),
+    el("span", "eval-stat", "Discrepancies: " + (liveMetrics ? (liveMetrics.discrepancy_count ?? 0) : 0)),
   );
   if (liveMetrics && liveMetrics.provider_breakdown) {
     Object.entries(liveMetrics.provider_breakdown).forEach(([k, v]) => {
-      liveRow.append(el("span", "tl-chip", k + ":" + v));
+      liveHead.append(el("span", "tl-chip", k + ": " + v));
     });
   }
-  items.push(el("p", "muted-note", "Live tenant AI telemetry (NLU turns only; deterministic confirmations excluded)."), liveRow);
+  items.push(
+    el("p", "muted-note", "Live tenant AI telemetry (NLU turns only; deterministic confirmations excluded)."),
+    liveHead,
+  );
 
   if (!summary || !summary.available) {
     items.push(el("p", "muted-note", "No checked-in evaluation snapshot available."));
@@ -225,46 +265,61 @@ function renderEvalSummary(summary, liveMetrics) {
 
   const snapFb = summary.fallback_rate !== null && summary.fallback_rate !== undefined
     ? (summary.fallback_rate * 100).toFixed(0) + "%" : "—";
-  const meta = el("div", "tl-meta");
-  meta.append(
-    el("span", "tl-chip", "eval=" + (summary.eval_version || "—")),
-    el("span", "tl-chip", "rev=" + (summary.revision || "—")),
-    el("span", "tl-chip", "model=" + (summary.model || "—")),
-    el("span", "tl-chip", "policy=" + (summary.policy_version || "—")),
-    el("span", "tl-chip", "prompt=" + (summary.prompt_version || "—")),
-    el("span", "tl-chip", "n=" + (summary.cases ?? 0)),
-    el("span", "tl-chip", "verified=" + (summary.verified ?? 0) + "/" + (summary.cases ?? 0)),
-    el("span", "tl-chip", "fallback=" + snapFb),
-    el("span", "tl-chip", "exclusions=" + ((summary.exclusions || []).length)),
+  const snapHead = el("div", "eval-strip");
+  const verTone = (summary.verified ?? 0) === (summary.cases ?? 0) && (summary.cases ?? 0) > 0 ? "badge-ok" : "badge-warn";
+  snapHead.append(
+    makeBadge((summary.verified ?? 0) + "/" + (summary.cases ?? 0) + " verified", verTone),
+    el("span", "eval-stat", "Model: " + (summary.model || "—")),
+    el("span", "eval-stat", "Fallback: " + snapFb),
+    el("span", "eval-stat", "Errors: " + Object.values(summary.error_taxonomy || {}).reduce((a, b) => a + b, 0)),
+    el("span", "eval-stat", "Exclusions: " + ((summary.exclusions || []).length)),
   );
-  const tax = summary.error_taxonomy || {};
-  const taxKeys = Object.entries(tax);
-  if (taxKeys.length) {
-    taxKeys.forEach(([k, v]) => meta.append(el("span", "tl-chip", "err:" + k + "=" + v)));
-  } else {
-    meta.append(el("span", "tl-chip", "errors=0"));
-  }
-  Object.entries(summary.guardrail_overrides || {}).forEach(([k, v]) => {
-    meta.append(el("span", "tl-chip", "override:" + k + "=" + v));
-  });
-  items.push(el("p", "muted-note", summary.warning || "Checked-in evaluation slice. Small slices carry uncertainty."), meta);
+  items.push(el("p", "muted-note", summary.warning || "Checked-in evaluation slice. Small slices carry uncertainty."), snapHead);
 
+  const metaLine = el("div", "muted-note mono-label",
+    [summary.eval_version, "rev " + (summary.revision || "—"), summary.policy_version, summary.prompt_version]
+      .filter(Boolean).join(" · "));
+  items.push(metaLine);
+
+  const overrides = Object.entries(summary.guardrail_overrides || {});
+  const taxEntries = Object.entries(summary.error_taxonomy || {});
+  if (overrides.length || taxEntries.length) {
+    const tagRow = el("div", "tl-meta");
+    overrides.forEach(([k, v]) => tagRow.append(makeBadge("override · " + k + " (" + v + ")", "badge-warn")));
+    taxEntries.forEach(([k, v]) => tagRow.append(makeBadge("error · " + k + " (" + v + ")", "badge-bad")));
+    items.push(tagRow);
+  }
+
+  const tableWrap = el("div", "table-wrap");
   const table = el("table", "data-table");
   const thead = el("thead");
   const hr = el("tr");
-  ["Slice", "Group", "Verified", "Total"].forEach(label => hr.append(el("th", "", label)));
+  ["Slice", "Group", "Verified", "Rate"].forEach(label => hr.append(el("th", "", label)));
   thead.append(hr);
   const tbody = el("tbody");
   for (const [label, bucketObj] of [["language", summary.by_language], ["reason", summary.by_reason], ["brand", summary.by_brand]]) {
     if (!bucketObj) continue;
     for (const [name, stats] of Object.entries(bucketObj)) {
       const tr = el("tr");
-      tr.append(el("td", "", label), el("td", "", name), el("td", "", String(stats.verified)), el("td", "", String(stats.cases)));
+      const pct = stats.cases ? Math.round((stats.verified / stats.cases) * 100) : 0;
+      const rateCell = el("td", "eval-rate-cell");
+      const bar = el("span", "eval-bar");
+      const fill = el("span", "eval-bar-fill");
+      fill.style.width = pct + "%";
+      bar.append(fill);
+      rateCell.append(bar, el("span", "mono-label", pct + "%"));
+      tr.append(
+        el("td", "", label),
+        el("td", "", name),
+        el("td", "", stats.verified + "/" + stats.cases),
+        rateCell,
+      );
       tbody.append(tr);
     }
   }
   table.append(thead, tbody);
-  items.push(table);
+  tableWrap.append(table);
+  items.push(tableWrap);
   wrap.replaceChildren(...items);
 }
 
@@ -399,20 +454,29 @@ function renderExplainPanel(data, target) {
   const timeline = Array.isArray(data.decision_timeline) ? data.decision_timeline : [];
   if (timeline.length) {
     const tlCard = el("div", "insp-card");
-    tlCard.append(el("h3", "", "Decision timeline (" + timeline.length + " events)"));
+    const tlCountLabel = timeline.length === 1 ? "1 event" : timeline.length + " events";
+    tlCard.append(el("h3", "", "Decision timeline (" + tlCountLabel + ")"));
     const list = el("ol", "timeline");
     for (const item of timeline) {
       const li = el("li", "tl-item");
+      li.dataset.event = item.event_type || "";
+      li.dataset.category = item.category || "";
       const dot = el("span", "tl-dot");
       dot.dataset.actor = item.actor || "system";
+      dot.dataset.category = item.category || "";
+      dot.dataset.event = item.event_type || "";
       const body = el("div");
       const head = el("div", "tl-head");
-      head.append(el("span", "tl-title", item.event_type), el("span", "tl-time", fmtTime(item.at)));
+      const label = EVENT_LABELS[item.event_type] || item.event_type;
+      head.append(el("span", "tl-title", label), el("span", "tl-time", fmtTime(item.at)));
       const meta = el("div", "tl-meta");
-      meta.append(el("span", "tl-chip", "actor:" + (item.actor || "system")));
+      meta.append(el("span", "tl-chip", item.actor || "system"));
       for (const [k, v] of Object.entries(item)) {
         if (["event_type", "actor", "category", "at"].includes(k)) continue;
-        meta.append(el("span", "tl-chip", k + "=" + (typeof v === "object" ? JSON.stringify(v) : String(v))));
+        const formatted = (k === "expected" || k === "observed") ? fmtSlot(v)
+          : Array.isArray(v) ? v.join(", ")
+          : typeof v === "object" ? JSON.stringify(v) : String(v);
+        meta.append(el("span", "tl-chip", k + ": " + formatted));
       }
       body.append(head, meta);
       li.append(dot, body);
@@ -449,6 +513,15 @@ function renderInspector(row) {
   meta.append(el("span", "mono-label", "ID " + String(row.id).slice(0, 8)));
   left.append(meta);
   summary.append(left);
+  const simLink = el("button", "btn btn-ghost btn-sm", simAwb === row.awb ? "Active in simulator" : "Load in simulator");
+  simLink.type = "button";
+  simLink.disabled = simAwb === row.awb;
+  simLink.onclick = () => {
+    const awbInput = document.getElementById("awb");
+    awbInput.value = row.awb;
+    awbInput.focus();
+  };
+  summary.append(simLink);
   detail.append(summary);
 
   // Evidence & privacy controls
@@ -567,6 +640,7 @@ function renderInspector(row) {
   takeoverRow.append(takeover, handback);
 
   const replyForm = el("form", "reply-row");
+  let pendingSubmission = null;
   const sendReply = el("button", "btn btn-primary btn-sm", "Send as operator");
   sendReply.type = "submit";
   replyForm.onsubmit = async (event) => {
@@ -577,10 +651,16 @@ function renderInspector(row) {
       return;
     }
     try {
-      await post("/api/ops/conversations/" + row.id + "/reply", { text: reply.value });
+      if (!pendingSubmission || pendingSubmission.text !== reply.value) {
+        pendingSubmission = { text: reply.value, submission_id: crypto.randomUUID() };
+      }
+      sendReply.disabled = true;
+      await post("/api/ops/conversations/" + row.id + "/reply", pendingSubmission);
       setStatus("Operator reply sent", "ok");
       reply.value = "";
+      pendingSubmission = null;
     } catch (error) { setStatus(error.message, "error"); }
+    finally { sendReply.disabled = false; }
   };
   replyForm.append(reply, sendReply);
   takeoverCard.append(takeoverRow, replyForm);
@@ -618,8 +698,9 @@ function renderInspector(row) {
   detail.append(eventsDetails);
 }
 
-async function populateQueueFilters() {
+async function populateQueueFilters(generation = workspaceGeneration) {
   const facets = await load("/api/ops/queue-filters");
+  if (generation !== workspaceGeneration) return;
   const brandSel = document.getElementById("queue-brand");
   const reasonSel = document.getElementById("queue-reason");
   const prevBrand = brandSel.value;
@@ -672,14 +753,16 @@ function renderQueue() {
     const button = el("button", "queue-item");
     button.type = "button";
     button.dataset.id = row.id;
+    button.dataset.state = row.state || "";
     button.setAttribute("aria-pressed", row.id === selectedConversationId ? "true" : "false");
 
     const top = el("div", "queue-item-top");
     top.append(el("span", "queue-awb", row.awb), makeBadge(row.state));
 
+    const eventCount = row.events?.length || 0;
     const meta = el("div", "queue-item-meta");
     if (row.brand) meta.append(el("span", "", row.brand), el("span", "", "·"));
-    meta.append(el("span", "", (row.events?.length || 0) + " events"));
+    meta.append(el("span", "", eventCount === 1 ? "1 event" : eventCount + " events"));
     if (row.suspected_fake_attempt) meta.append(makeBadge("CLAIM", "badge-warn"));
     if (row.suppressed) meta.append(makeBadge("STOP", "badge-bad"));
 
@@ -732,6 +815,26 @@ document.getElementById("queue-state").addEventListener("change", async () => {
   } catch (error) { setStatus(error.message, "error"); }
 });
 
+function setConnectedUi(connected, username = "") {
+  connPill.dataset.connected = connected ? "true" : "false";
+  controlBar.dataset.connected = connected ? "true" : "false";
+  connLabel.textContent = connected ? "Connected · " + username : "Signed out";
+  sessionChip.hidden = !connected;
+  sessionChip.textContent = connected ? "Signed in as " + username : "";
+  signOutBtn.hidden = !connected;
+  loadQueueBtn.className = connected ? "btn btn-secondary btn-sm" : "btn btn-primary";
+}
+
+signOutBtn.onclick = () => {
+  authorization = "";
+  loadedRows = [];
+  selectedConversationId = "";
+  document.getElementById("password").value = "";
+  setConnectedUi(false);
+  renderQueue();
+  setStatus("Signed out. Credentials cleared from browser memory.", "info");
+};
+
 document.getElementById("login").addEventListener("submit", async (event) => {
   event.preventDefault();
   const username = document.getElementById("username").value;
@@ -739,13 +842,11 @@ document.getElementById("login").addEventListener("submit", async (event) => {
   authorization = "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), b => String.fromCharCode(b)).join(""));
   try {
     const rows = await refreshWorkspace();
-    connPill.dataset.connected = "true";
-    connLabel.textContent = "Connected · " + username;
+    setConnectedUi(true, username);
     setStatus(rows.length + " conversations loaded", "ok");
   } catch (error) {
     authorization = "";
-    connPill.dataset.connected = "false";
-    connLabel.textContent = "Signed out";
+    setConnectedUi(false);
     setStatus(error.message, "error");
   }
 });
@@ -819,13 +920,16 @@ document.getElementById("refresh-outcomes").onclick = async () => {
   btn.disabled = true;
   try {
     let result = await post("/api/ops/refresh-outcomes", {});
+    let seq = statusSeq;
     while (result.state === "running") {
-      setStatus("Outcome refresh running. Checked " + result.checked + ", errors " + result.errors + ".", "busy");
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      seq = setStatus("Outcome refresh running. Checked " + result.checked + ", errors " + result.errors + ".", "busy");
+      await new Promise(resolve => setTimeout(resolve, 600));
       result = await load("/api/ops/refresh-outcomes");
     }
-    setStatus("Outcome refresh " + result.state + ". Checked " + result.checked + ", errors " + result.errors + ".",
-      result.state === "complete" ? "ok" : "warn");
+    if (statusSeq === seq) {
+      setStatus("Outcome refresh " + result.state + ". Checked " + result.checked + ", errors " + result.errors + ".",
+        result.state === "complete" ? "ok" : "warn");
+    }
     if (result.state === "complete") renderMetrics(await load("/api/ops/metrics"));
   } catch (error) { setStatus(error.message, "error"); }
   finally { btn.disabled = false; }
@@ -837,14 +941,17 @@ document.getElementById("sync").onclick = async () => {
   btn.disabled = true;
   try {
     let result = await post("/api/ops/sync", {});
+    let seq = statusSeq;
     while (result.state === "running") {
-      setStatus("Sync running. Processed " + result.processed + ".", "busy");
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      seq = setStatus("Sync running. Processed " + result.processed + ".", "busy");
+      await new Promise(resolve => setTimeout(resolve, 600));
       result = await load("/api/ops/sync");
     }
     if (result.state === "complete") await refreshWorkspace();
-    setStatus("Sync " + result.state + ". Processed " + result.processed + ".",
-      result.state === "complete" ? "ok" : "warn");
+    if (statusSeq === seq) {
+      setStatus("Sync " + result.state + ". Processed " + result.processed + ".",
+        result.state === "complete" ? "ok" : "warn");
+    }
   } catch (error) { setStatus(error.message, "error"); }
   finally { btn.disabled = false; }
 };
@@ -962,11 +1069,12 @@ document.getElementById("start").onsubmit = async (event) => {
   try {
     const result = await post("/api/ops/simulator/start", { awb: document.getElementById("awb").value });
     conversationId = result.conversation_id;
+    simAwb = document.getElementById("awb").value.trim();
     seenOperatorReplies = 0;
     lastInspector = {};
     document.getElementById("chat").replaceChildren();
     result.messages.forEach(message => bubble(message.text, "agent"));
-    document.getElementById("sim-session-badge").textContent = "ACTIVE";
+    document.getElementById("sim-session-badge").textContent = "ACTIVE · " + simAwb;
     document.getElementById("inspector-cards").replaceChildren();
     document.getElementById("inspector").textContent = "Conversation " + conversationId;
   } catch (error) { setStatus(error.message, "error"); }
@@ -1054,15 +1162,30 @@ document.getElementById("listen").onclick = async () => {
   }
 };
 
-/* --- Segmented Navigation Active State + Auto-Open Collapsed Details --- */
+/* --- Segmented Navigation Active State + Scroll Spy + Auto-Open Details --- */
 const segLinks = Array.from(document.querySelectorAll(".seg-link"));
+function setActiveNav(targetId) {
+  segLinks.forEach(other => {
+    if ((other.getAttribute("href") || "") === "#" + targetId) other.setAttribute("aria-current", "location");
+    else other.removeAttribute("aria-current");
+  });
+}
 segLinks.forEach(link => {
   link.addEventListener("click", () => {
-    segLinks.forEach(other => other.removeAttribute("aria-current"));
-    link.setAttribute("aria-current", "location");
     const targetId = (link.getAttribute("href") || "").replace(/^#/, "");
+    setActiveNav(targetId);
     const section = targetId ? document.getElementById(targetId) : null;
     const details = section ? section.querySelector("details.section-details") : null;
     if (details) details.open = true;
   });
 });
+if ("IntersectionObserver" in window) {
+  const observer = new IntersectionObserver(entries => {
+    const visible = entries.filter(e => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+    if (visible.length) setActiveNav(visible[0].target.id);
+  }, { rootMargin: "-20% 0px -60% 0px", threshold: [0.1, 0.4] });
+  ["workspace", "metrics-section", "outbox-section", "policies-section"].forEach(id => {
+    const node = document.getElementById(id);
+    if (node) observer.observe(node);
+  });
+}

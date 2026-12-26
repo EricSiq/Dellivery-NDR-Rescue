@@ -14,12 +14,14 @@ PATTERNS = {
 }
 TEST_URL = b"postgresql+psycopg://rescue:test-only@localhost:5432/rescue_test"
 TEST_AUTHORITY = TEST_URL.rsplit(b"/", 1)[0]
+ALLOWED_SYNTHETIC_FILES = {"evals/ood_synthetic.jsonl"}
 
 
 def findings(path, data):
     name = PurePosixPath(path).name.lower()
     if (name == ".env" or (name.startswith(".env.") and name != ".env.example")
-            or name.endswith((".jsonl", ".db", ".sqlite", ".sqlite3", ".pem", ".key"))):
+            or (name.endswith((".jsonl", ".db", ".sqlite", ".sqlite3", ".pem", ".key"))
+                and path not in ALLOWED_SYNTHETIC_FILES)):
         yield "sensitive-file"
     for rule, pattern in PATTERNS.items():
         for match in re.finditer(pattern, data):

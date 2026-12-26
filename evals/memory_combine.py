@@ -41,7 +41,8 @@ def main():
     parser.add_argument("recovery", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    load = lambda p: json.loads(p.read_text(encoding="utf-8"))
+    def load(p):
+        return json.loads(p.read_text(encoding="utf-8"))
     result = combine(load(args.original), load(args.recovery))
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 

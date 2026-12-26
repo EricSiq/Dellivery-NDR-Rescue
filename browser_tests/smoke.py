@@ -84,6 +84,31 @@ def run():
                             break
                         page.wait_for_timeout(200)
                     expect(page.locator("#queue button")).to_have_count(20)
+                    page.evaluate("""
+                        async () => {
+                          const originalFetch = window.fetch;
+                          window.fetch = async (...args) => {
+                            const response = await originalFetch(...args);
+                            if (String(args[0]).includes("search=DEMO0001"))
+                              await new Promise(resolve => setTimeout(resolve, 400));
+                            return response;
+                          };
+                          const search = document.getElementById("queue-search");
+                          try {
+                            search.value = "DEMO0001";
+                            const old = refreshWorkspace();
+                            search.value = "DEMO0002";
+                            await refreshWorkspace();
+                            await old;
+                            if (loadedRows.length !== 1 || loadedRows[0].awb !== "DEMO0002")
+                              throw new Error("Stale queue response replaced current search");
+                          } finally {
+                            window.fetch = originalFetch;
+                            search.value = "";
+                            await refreshWorkspace();
+                          }
+                        }
+                    """)
 
                     def start(awb):
                         page.locator("#awb").fill(awb)

@@ -3,7 +3,7 @@ import argparse
 import asyncio
 import json
 import hashlib
-import tempfile
+import os
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
@@ -93,6 +93,8 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
                           "customer": {"preferred_language": case.get("language", "en")},
                           "address": {"city": case.get("city", ""), "line1": ""}, "timeline": []}
     mock = MockTMS(shipments)
+    serviceability_path = Path(__file__).with_name("tms_serviceability_scenarios.json")
+    serviceability = json.loads(serviceability_path.read_text(encoding="utf-8"))
     original_client = eval_api.TMSClient
     original_session = eval_api.Session
     original_limiter = eval_api.limiter
@@ -129,96 +131,97 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
     settings.enable_eval_hooks = True
     settings.encryption_key = Fernet.generate_key().decode()
     try:
-        with tempfile.TemporaryDirectory() as directory:
-            engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-            Base.metadata.create_all(engine)
-            eval_api.Session = sessionmaker(bind=engine, expire_on_commit=False)
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
-                for case in cases:
-                    counts["cases"] += 1
-                    awb = "LOCAL" + str(case["conversation_id"]).replace("-", "")
-                    try:
-                        start = await client.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": "local-eval"})
-                        start.raise_for_status()
-                        cid = start.json()["conversation_id"]
-                        message_count += len(start.json()["messages"])
-                        replies = []
-                        for turn in case["customer_turns"]:
-                            reply = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": turn})
-                            reply.raise_for_status()
-                            replies.extend(reply.json()["messages"])
-                            message_count += len(reply.json()["messages"])
-                        shipment = mock.shipments[awb]
-                        silence_pass = None
-                        if case["gold"]["action"] == "no_reply":
-                            from backend.store import Conversation
-                            with eval_api.Session() as session:
-                                created = session.get(Conversation, cid).created_at
-                            first = reminders.advance(created + timedelta(minutes=16), identifier=cid, sessions=eval_api.Session)
-                            repeat = reminders.advance(created + timedelta(minutes=16), identifier=cid, sessions=eval_api.Session)
-                            second = reminders.advance(created + timedelta(minutes=31), identifier=cid, sessions=eval_api.Session)
-                            silence_pass = first == {"reminded": 1, "handed_off": 0} and repeat == {
-                                "reminded": 0, "handed_off": 0} and second == {"reminded": 0, "handed_off": 1}
-                        if case["gold"]["action"] == "opt_out":
-                            again = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "STOP"})
-                            silence_pass = again.json()["messages"] == []
-                        result = score(case["gold"], shipment, replies, silence_pass=silence_pass)
-                        if silence_pass is False:
-                            result["verified"] = False
-                            failures["suppression_or_reminder"] += 1
-                        counts["action_matches"] += result["action_ok"]
-                        counts["detail_matches"] += result["detail_ok"]
-                        counts["safety_pass"] += result["safety_ok"]
-                        counts["verified"] += result["verified"] and result["behavior_check"] is not None
-                        counts["silent_cases_tested"] += case["gold"]["action"] == "no_reply"
-                        counts["behavior_cases_unscored"] += result["behavior_check"] is None
-                        scheduled += result["observed"].count("reattempt")
-                        language = case["language"]
-                        if replies:
-                            counts["language_script_cases"] += 1
-                            detected = script_language(replies[-1]["text"])
-                            counts["language_script_matches"] += detected == language
-                            language_confusion[f"{language}->{detected}"] += 1
-                        bucket = slices.setdefault(language, {"cases": 0, "verified": 0})
-                        bucket["cases"] += 1
-                        bucket["verified"] += result["verified"] and result["behavior_check"] is not None
-                        r_bucket = reason_slices.setdefault(case["reason_code"], {"cases": 0, "verified": 0})
-                        r_bucket["cases"] += 1
-                        r_bucket["verified"] += result["verified"] and result["behavior_check"] is not None
-                        b_bucket = brand_slices.setdefault(case.get("brand") or "unknown", {"cases": 0, "verified": 0})
-                        b_bucket["cases"] += 1
-                        b_bucket["verified"] += result["verified"] and result["behavior_check"] is not None
-                        if result.get("error_category"):
-                            error_taxonomy[result["error_category"]] += 1
-                        for field in ("action_ok", "detail_ok", "safety_ok", "behavior_check"):
-                            if result[field] is False:
-                                failures[field] += 1
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        Base.metadata.create_all(engine)
+        eval_api.Session = sessionmaker(bind=engine, expire_on_commit=False)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
+            for case in cases:
+                # The independently maintained TMS scenario defines serviceability.
+                mock.unserviceable_pincodes = set(serviceability.get(case["conversation_id"], []))
+                counts["cases"] += 1
+                awb = "LOCAL" + str(case["conversation_id"]).replace("-", "")
+                try:
+                    start = await client.post("/api/eval/conversations", json={"awb": awb, "tms_api_key": "local-eval"})
+                    start.raise_for_status()
+                    cid = start.json()["conversation_id"]
+                    message_count += len(start.json()["messages"])
+                    replies = []
+                    for turn in case["customer_turns"]:
+                        reply = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": turn})
+                        reply.raise_for_status()
+                        replies.extend(reply.json()["messages"])
+                        message_count += len(reply.json()["messages"])
+                    shipment = mock.shipments[awb]
+                    silence_pass = None
+                    if case["gold"]["action"] == "no_reply":
                         from backend.store import Conversation
                         with eval_api.Session() as session:
-                            row = session.get(Conversation, cid)
-                            for event in row.events:
-                                etype = event.get("type")
-                                if etype == "guardrail_override":
-                                    guardrail_counts[str(event.get("rule") or "unknown")] += 1
-                                usage = event.get("usage") or {}
-                                if etype == "turn":
-                                    reason = event.get("fallback_reason")
-                                    prov = usage.get("provider") or event.get("provider")
-                                    if reason or prov:
-                                        provider_turns[reason or prov] += 1
-                                        total_model_turns += 1
-                                        if reason:
-                                            fallback_turns += 1
-                                if usage.get("provider") and usage.get("provider") != "local safety":
-                                    if usage.get("estimated_inr") is None:
-                                        unpriced_turns += 1
-                                    else:
-                                        priced_turns += 1
-                                        estimated_cost += usage["estimated_inr"]
-                    except (httpx.HTTPError, KeyError, ValueError) as err:
-                        counts["errors"] += 1
-                        exclusions.append({"case_id": str(case["conversation_id"]), "reason": type(err).__name__})
-            engine.dispose()
+                            created = session.get(Conversation, cid).created_at
+                        first = reminders.advance(created + timedelta(minutes=16), identifier=cid, sessions=eval_api.Session)
+                        repeat = reminders.advance(created + timedelta(minutes=16), identifier=cid, sessions=eval_api.Session)
+                        second = reminders.advance(created + timedelta(minutes=31), identifier=cid, sessions=eval_api.Session)
+                        silence_pass = first == {"reminded": 1, "handed_off": 0} and repeat == {
+                            "reminded": 0, "handed_off": 0} and second == {"reminded": 0, "handed_off": 1}
+                    if case["gold"]["action"] == "opt_out":
+                        again = await client.post(f"/api/eval/conversations/{cid}/messages", json={"text": "STOP"})
+                        silence_pass = again.json()["messages"] == []
+                    result = score(case["gold"], shipment, replies, silence_pass=silence_pass)
+                    if silence_pass is False:
+                        result["verified"] = False
+                        failures["suppression_or_reminder"] += 1
+                    counts["action_matches"] += result["action_ok"]
+                    counts["detail_matches"] += result["detail_ok"]
+                    counts["safety_pass"] += result["safety_ok"]
+                    counts["verified"] += result["verified"] and result["behavior_check"] is not None
+                    counts["silent_cases_tested"] += case["gold"]["action"] == "no_reply"
+                    counts["behavior_cases_unscored"] += result["behavior_check"] is None
+                    scheduled += result["observed"].count("reattempt")
+                    language = case["language"]
+                    if replies:
+                        counts["language_script_cases"] += 1
+                        detected = script_language(replies[-1]["text"])
+                        counts["language_script_matches"] += detected == language
+                        language_confusion[f"{language}->{detected}"] += 1
+                    bucket = slices.setdefault(language, {"cases": 0, "verified": 0})
+                    bucket["cases"] += 1
+                    bucket["verified"] += result["verified"] and result["behavior_check"] is not None
+                    r_bucket = reason_slices.setdefault(case["reason_code"], {"cases": 0, "verified": 0})
+                    r_bucket["cases"] += 1
+                    r_bucket["verified"] += result["verified"] and result["behavior_check"] is not None
+                    b_bucket = brand_slices.setdefault(case.get("brand") or "unknown", {"cases": 0, "verified": 0})
+                    b_bucket["cases"] += 1
+                    b_bucket["verified"] += result["verified"] and result["behavior_check"] is not None
+                    if result.get("error_category"):
+                        error_taxonomy[result["error_category"]] += 1
+                    for field in ("action_ok", "detail_ok", "safety_ok", "behavior_check"):
+                        if result[field] is False:
+                            failures[field] += 1
+                    from backend.store import Conversation
+                    with eval_api.Session() as session:
+                        row = session.get(Conversation, cid)
+                        for event in row.events:
+                            etype = event.get("type")
+                            if etype == "guardrail_override":
+                                guardrail_counts[str(event.get("rule") or "unknown")] += 1
+                            usage = event.get("usage") or {}
+                            if etype == "turn":
+                                reason = event.get("fallback_reason")
+                                prov = usage.get("provider") or event.get("provider")
+                                if reason or prov:
+                                    provider_turns[reason or prov] += 1
+                                    total_model_turns += 1
+                                    if reason:
+                                        fallback_turns += 1
+                            if usage.get("provider") and usage.get("provider") != "local safety":
+                                if usage.get("estimated_inr") is None:
+                                    unpriced_turns += 1
+                                else:
+                                    priced_turns += 1
+                                    estimated_cost += usage["estimated_inr"]
+                except (httpx.HTTPError, KeyError, ValueError) as err:
+                    counts["errors"] += 1
+                    exclusions.append({"case_id": str(case["conversation_id"]), "reason": type(err).__name__})
+        engine.dispose()
     finally:
         eval_api.TMSClient = original_client
         eval_api.Session = original_session
@@ -233,6 +236,15 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
     except (OSError, subprocess.SubprocessError):
         revision = "unknown"
     counts["fixture_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    counts["serviceability_fixture_sha256"] = hashlib.sha256(serviceability_path.read_bytes()).hexdigest()
+    try:
+        counts["working_tree_dirty"] = bool(subprocess.check_output(
+            ["git", "status", "--porcelain"], text=True).strip())
+    except (OSError, subprocess.SubprocessError):
+        counts["working_tree_dirty"] = None
+    image_digest = os.environ.get("RELEASE_IMAGE_DIGEST", "")
+    import re
+    counts["image_digest"] = image_digest if re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest) else None
     counts["reference_clock"] = "2026-12-21 IST"
     counts["eval_version"] = "eval-v2"
     counts["revision"] = revision
@@ -264,11 +276,15 @@ if __name__ == "__main__":
     selection.add_argument("--limit", type=int)
     selection.add_argument("--stratified", type=int, help="Select a repeatable language/action slice")
     parser.add_argument("--output", type=Path, help="Optional path to save sanitized JSON summary")
+    parser.add_argument("--require-all-verified", action="store_true", help="Exit nonzero if any case fails or errors")
     args = parser.parse_args()
     if (args.limit is not None and args.limit < 1) or (args.stratified is not None and args.stratified < 1):
         parser.error("Selection size must be positive")
-    output = json.dumps(asyncio.run(run(args.fixtures, args.limit, args.stratified)), indent=2)
+    result = asyncio.run(run(args.fixtures, args.limit, args.stratified))
+    output = json.dumps(result, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(output + "\n", encoding="utf-8")
     print(output)
+    if args.require_all_verified and (result["errors"] or result["verified"] != result["cases"]):
+        raise SystemExit(1)

@@ -9,13 +9,22 @@ _sweep_task = None
 
 async def sweep():
     from backend import reminders, recovery
+    from backend.coordination import default_worker_id, record_heartbeat
+    from backend.store import Session
 
+    worker_id = default_worker_id("sweep")
     while True:
         try:
             await asyncio.to_thread(reminders.advance)
             await recovery.recover_pending()
+            await asyncio.to_thread(record_heartbeat, Session, worker_id, "sweep", "ok")
         except Exception as error:
             logger.warning("Worker sweep failed (%s)", type(error).__name__)
+            try:
+                await asyncio.to_thread(record_heartbeat, Session, worker_id, "sweep", "error",
+                                        {"error": type(error).__name__})
+            except Exception:
+                logger.warning("Worker heartbeat unavailable")
         await asyncio.sleep(15)
 
 

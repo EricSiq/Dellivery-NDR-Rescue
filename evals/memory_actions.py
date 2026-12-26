@@ -60,7 +60,7 @@ def scenarios(today):
             ([w["prepaid"], w["discount"]], [prepaid, None]),
         ]
         rows.extend((f"{lang}_{family}", turns, expected)
-                    for family, (turns, expected) in zip(FAMILIES, pairs))
+                    for family, (turns, expected) in zip(FAMILIES, pairs, strict=True))
     return rows
 
 

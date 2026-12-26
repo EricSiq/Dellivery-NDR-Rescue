@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Integer, JSON, String, Text, create_engine
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, JSON, String, Text, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from backend.config import get_settings
@@ -74,6 +74,16 @@ class BrandConfig(Base):
     tone = Column(String, default="neutral", nullable=False)
     allowed_actions = Column(JSON, default=list, nullable=False)
     allowed_languages = Column(JSON, default=lambda: ["en", "hinglish", "hi", "ta"], nullable=False)
+
+
+class PilotCohortShipment(Base):
+    __tablename__ = "pilot_cohort_shipments"
+    tenant_id = Column(String, primary_key=True)
+    cohort_id = Column(String, primary_key=True)
+    awb = Column(String, primary_key=True)
+    status = Column(String, nullable=False)
+    channel_cost_inr = Column(Float, nullable=True)
+    voice_cost_inr = Column(Float, nullable=True)
 
 
 class ShipmentObservation(Base):
@@ -161,6 +171,16 @@ class ChannelBinding(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
+class ShipmentChannelAssociation(Base):
+    __tablename__ = "shipment_channel_associations"
+    conversation_id = Column(String, primary_key=True)
+    channel = Column(String, primary_key=True, index=True)
+    external_id = Column(String, primary_key=True)
+    sender_id = Column(String, primary_key=True, index=True)
+    tenant_id = Column(String, nullable=False, index=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+
+
 class RecipientSuppression(Base):
     __tablename__ = "recipient_suppressions"
     tenant_id = Column(String, primary_key=True)
@@ -198,6 +218,7 @@ class OutboundMessage(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     receipt_at = Column(DateTime(timezone=True), nullable=True)
+    provider_latency_ms = Column(Integer, nullable=True)
 
 
 class LegalHold(Base):

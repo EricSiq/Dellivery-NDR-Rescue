@@ -156,3 +156,16 @@ Responsive grid: `300px` (Queue) · `minmax(0, 1.35fr)` (Inspector) · `minmax(3
 3. `uv run --group browser python -m browser_tests.smoke` passes end-to-end against a live local FastAPI server with zero JS `pageerror`s.
 4. `uv run python -m scripts.check_secrets` reports 0 potential issues.
 5. Visual screenshot inspection via Playwright at desktop (`1440×900`), tablet (`900×900`), and mobile (`390×844`) — checking signed-out, signed-in with loaded queue, active chat + Explain decision + discrepancy banner, and Brand Policies — confirming crisp alignment, contrast, no horizontal overflow, and clean multilingual glyph rendering.
+
+---
+
+## 7. v2.1 Polish Pass — 26 December 2026
+
+Following a visual and `/ponytail-audit` review of live desktop (`1440×900`) and mobile (`390×844`/`320×700`) screenshots, the layout and explainability presentation were tightened without adding dependencies or changing backend contracts:
+
+- **Workspace-first hierarchy:** Moved the 3-column Queue / Inspector / Simulator grid above `Pilot outcomes` (`workspaceTop` dropped from `1256px` with Eval expanded to **`257px`** on `1440×900`).
+- **Collapsed signed-in access bar:** Once authenticated, `#login` hides the username/password fields and shows a compact `Signed in as <user>` chip, secondary `Load queue` refresh button, and `Sign out` action (leaving `Sync NDRs` as the sole primary CTA).
+- **Co-located Queue filters & sticky side panes:** Moved `#queue-state` from the top bar into the Queue pane header, added semantic left-border state accents (`HUMAN_TAKEOVER`, `OPTED_OUT`, `RESOLVED`, `AWAITING_CONFIRMATION`), fixed `1 event` pluralization, and made `.queue-pane` and `.simulator-pane` sticky (`>= 1201px`) so long timelines leave no dead whitespace.
+- **Linked simulator context:** Shows `ACTIVE · <AWB>` in the simulator badge and a `Load in simulator` / `Active in simulator` button inside the inspector summary.
+- **Semantic timeline & readable Eval breakdown:** Fixed misleading green dot on `write_discrepancy` (now red dot + rose card; `guardrail_override` amber), mapped raw event types to human labels (`EVENT_LABELS`), formatted `expected`/`observed` slots via `fmtSlot()`, and replaced the chip soup in **AI evaluation breakdown & guardrails** with summary badges, wrapped metadata, and inline CSS progress bars inside `.table-wrap`.
+- **Live navigation & accessibility floor:** Added `IntersectionObserver` scroll-spy for `.seg-nav`, raised all CSS font sizes to **`>= 11px`** (`smallFontLeaves: 122 → 0`), increased `.chip-btn` height (`30px` desktop / `36px` mobile; `tinyBtnCount: 8 → 0`), and achieved **`0px` horizontal overflow** at `1440px`, `390px`, and `320px`.

@@ -188,7 +188,7 @@ def run(origin, delay_seconds=10, seed=147, output=None, selected_cases=None, fa
             run_result = {"case": name, "arm": arm, "turns": []}
             fallback = False
             try:
-                for index, (text, expected_turn) in enumerate(zip(turns, expected)):
+                for index, (text, expected_turn) in enumerate(zip(turns, expected, strict=True)):
                     if arm == "off":
                         request_with_retries(app, "DELETE", memory_path)
                     time.sleep(delay_seconds)

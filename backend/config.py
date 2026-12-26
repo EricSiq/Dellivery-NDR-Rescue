@@ -6,6 +6,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     process_role: str = "combined"
     pilot_tenant_allowlist: str = ""
+    channel_provider: str = "local_fake"
+    whatsapp_phone_id: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_graph_version: str = ""
+    whatsapp_tenant_id: str = ""
+    whatsapp_templates_json: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_verify_token: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
     database_url: str = "sqlite:///./rescue.db"
     require_postgres: bool = False

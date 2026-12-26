@@ -206,11 +206,13 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
             schedule(key, 0)
         return "failed" if ok else "stale_lease"
     except WriteDiscrepancy as error:
+        evidence = dict(error.evidence)
+
         def _apply_discrepancy(conv):
             if not conv.suppressed:
                 conv.state = "HUMAN_TAKEOVER"
             conv.pending = None
-            conv.events = [*conv.events, {"type": "write_discrepancy", **error.evidence,
+            conv.events = [*conv.events, {"type": "write_discrepancy", **evidence,
                 "at": datetime.now(timezone.utc).isoformat()}]
 
         if not complete_outbox_and_update_conversation(

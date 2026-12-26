@@ -10,6 +10,8 @@ The [production implementation prompt](docs/ProductionImplementationPrompt.md)
 and [readiness assessment](docs/ProductionReadiness.md) define the phased build
 and remaining owner decisions.
 
+The [Sprint 5 acceptance guide](docs/Sprint5Acceptance.md) covers native WhatsApp setup, verification and release gates.
+
 ## Run locally
 
 Install Python 3.11+ and uv, then run `uv sync --frozen`. Copy `.env.example` to `.env` and set a Fernet key using `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep the generated key and all credentials private.

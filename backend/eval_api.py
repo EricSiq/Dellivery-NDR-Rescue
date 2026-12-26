@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from backend.agent import (CONFIRM_TEMPLATES, Extraction, has_city_conflict, is_stop, is_confirmation, is_instruction_attack, private_prompt, restore_entities, masked_extraction,
                            resolve_address, normalize_pincode, script_language, valid_reattempt_dates, validate_slot, REPLIES, POLICY_REPLIES)
 from backend.config import get_settings
+from backend.crypto import cipher, seal, unseal
 from backend.store import Conversation, Outbox, Session
 from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed, operation_key, reconcile_write, retry_after_seconds
 from backend.llm import extract
@@ -53,9 +54,6 @@ class StartRequest(BaseModel):
 class MessageRequest(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     expected_version: int | None = Field(default=None, ge=0)
-
-
-from backend.crypto import cipher, seal, unseal
 
 
 def draft_details(conversation, action):
@@ -369,7 +367,7 @@ async def stop_conversation(identifier, text, *, inbound_ctx=None):
             return {"messages": []}
         encrypted_key = row.credential
         from backend.messaging import suppress_recipient
-        from backend.store import ChannelBinding
+        from backend.store import ChannelBinding, ShipmentChannelAssociation
         bindings = list(session.scalars(select(ChannelBinding).where(
             ChannelBinding.tenant_id == row.tenant_id,
             ChannelBinding.conversation_id == identifier,
@@ -377,6 +375,13 @@ async def stop_conversation(identifier, text, *, inbound_ctx=None):
         ).order_by(ChannelBinding.channel, ChannelBinding.sender_id)))
         for binding in bindings:
             suppress_recipient(session, row.tenant_id, binding.channel, binding.sender_id)
+        associations = session.scalars(select(ShipmentChannelAssociation).where(
+            ShipmentChannelAssociation.tenant_id == row.tenant_id,
+            ShipmentChannelAssociation.conversation_id == identifier,
+            ShipmentChannelAssociation.enabled.is_(True),
+        ).order_by(ShipmentChannelAssociation.channel, ShipmentChannelAssociation.sender_id))
+        for association in associations:
+            suppress_recipient(session, row.tenant_id, association.channel, association.sender_id)
         language = next((e["language"] for e in reversed(row.events) if "language" in e), "en")
         if script_language(text) != "en":
             language = script_language(text)

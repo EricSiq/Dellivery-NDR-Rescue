@@ -1,5 +1,7 @@
 # Deployment
 
+See [Sprint 5 integration and release evidence](Sprint5Acceptance.md) for native WhatsApp setup, operational thresholds and outstanding staging gates.
+
 The current deployment is a single-worker demo. Follow the [production implementation gates](ProductionImplementationPrompt.md) and [readiness assessment](ProductionReadiness.md) before enabling real messaging or multiple workers.
 
 ## Current deployment
@@ -34,5 +36,15 @@ For local staging, create an ignored `.env.staging` with the database URL, encry
 
 For hosted staging, configure a separate background service running `.venv/bin/python -m backend.worker` with the same image digest and environment. Hosting plans and database costs depend on the selected platform. The demo Render blueprint remains available for its existing deployment.
 
-Set `PILOT_TENANT_ALLOWLIST` to comma-separated tenant IDs to restrict queued sends. Production outbound startup currently fails until a live provider adapter is integrated. Before a canary, rehearse backup restoration with sends disabled, reconcile suppression and idempotency records, verify courier visibility and obtain client approval. Record recovery time and data loss against agreed objectives.
+Set `PILOT_TENANT_ALLOWLIST` to restrict queued sends. WhatsApp requires a single matching tenant, approved templates and signed webhook configuration. Production rejects the fake adapter. Before a canary, rehearse backup restoration with sends disabled, reconcile suppression and idempotency records, verify courier visibility and obtain client approval. Record recovery time and data loss against agreed objectives.
+
+# WhatsApp pilot configuration
+
+Set `CHANNEL_PROVIDER=whatsapp`, `WHATSAPP_PHONE_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_GRAPH_VERSION` and `WHATSAPP_TENANT_ID`. Set `PILOT_TENANT_ALLOWLIST` to the same tenant ID. Use a supported Graph API version and approved templates from the client's WhatsApp Business account. Store tokens in the hosting secret manager.
+
+`WHATSAPP_TEMPLATES_JSON` maps internal template names and language codes to approved provider names and locale codes. For example, `{"ndr_opening":{"en":{"name":"approved_opening","language":"en_US","body_parameter":true}}}`. Enable a body parameter only when the approved template defines one. Configure each supported language and message type. Operator replies require an approved compatible template.
+
+Configure `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` for the native `/api/webhooks/whatsapp` callback. Alternatively, a trusted gateway may sign normalized requests using `MESSAGING_WEBHOOK_SECRET`, `x-webhook-timestamp` and `x-webhook-signature`. Use the phone ID as `external_id`, stable event IDs and the provider message ID for receipts. Native ambiguous replies enter the tenant-scoped routing review queue.
+
+Test with an approved handset and inspect actual delivery receipts before enabling a pilot. Reconcile `UNKNOWN_NEEDS_REVIEW` sends manually before attempting another message. Import all COD shipments, including pending outcomes, through `PUT /api/ops/pilot/cohorts/cod` using an administrator token. Supply channel and voice costs in INR when known. Cohort cost fields exclude model and fixed costs.
 

@@ -42,7 +42,7 @@
     <main class="shell">
 
       <!-- Command & Auth Bar -->
-      <section class="panel control-bar corner-squares" id="workspace" aria-label="Operations access and controls">
+      <section class="panel control-bar corner-squares" id="workspace" data-connected="false" aria-label="Operations access and controls">
         <span class="corner top-left" aria-hidden="true"></span>
         <span class="corner top-right" aria-hidden="true"></span>
         <span class="corner bottom-left" aria-hidden="true"></span>
@@ -54,15 +54,17 @@
             <p class="subtitle">Deterministic NDR rescue with masked audit trails, explicit confirmation gates, and human takeover.</p>
           </div>
           <form id="login" class="login-form">
-            <label class="field-compact">
+            <label class="field-compact login-input">
               <span>Demo username</span>
               <input id="username" autocomplete="username" required value="demo">
             </label>
-            <label class="field-compact">
+            <label class="field-compact login-input">
               <span>Demo password</span>
               <input id="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
             </label>
-            <button type="submit" class="btn btn-primary">Load queue</button>
+            <span class="session-chip" id="session-chip" hidden></span>
+            <button type="submit" id="load-queue-btn" class="btn btn-primary">Load queue</button>
+            <button type="button" id="sign-out" class="btn btn-ghost btn-sm" hidden>Sign out</button>
           </form>
         </div>
 
@@ -83,58 +85,11 @@
               <input id="poller" type="checkbox">
               <span>Poll every 60 seconds</span>
             </label>
-            <label class="select-chip">
-              <span class="sr-label">Queue state</span>
-              <select id="queue-state">
-                <option value="">All states</option>
-                <option>QUEUED</option>
-                <option>AWAITING_CUSTOMER</option>
-                <option>COLLECTING_DETAILS</option>
-                <option>AWAITING_CONFIRMATION</option>
-                <option>HUMAN_TAKEOVER</option>
-                <option>RESOLVED</option>
-                <option>OPTED_OUT</option>
-              </select>
-            </label>
           </div>
         </div>
       </section>
 
-      <!-- Verified Metrics Interlude -->
-      <section class="panel metrics-panel" id="metrics-section" aria-label="Verified pilot metrics">
-        <div class="section-head">
-          <div>
-            <h2>Pilot outcomes</h2>
-            <p class="muted-note">Observed TMS status only. Scheduled reattempts are never counted as delivered.</p>
-          </div>
-          <span class="mono-label" id="metrics-updated">AWAITING LOAD</span>
-        </div>
-        <div class="kpi-grid" id="kpi-grid">
-          <div class="kpi-card"><span class="kpi-label">Contacted</span><strong class="kpi-value">—</strong><span class="kpi-hint">Distinct AWBs</span></div>
-          <div class="kpi-card"><span class="kpi-label">Resolved</span><strong class="kpi-value">—</strong><span class="kpi-hint">Workflow closed</span></div>
-          <div class="kpi-card"><span class="kpi-label">Scheduled</span><strong class="kpi-value">—</strong><span class="kpi-hint">Reattempt verified</span></div>
-          <div class="kpi-card"><span class="kpi-label">Observed delivered</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS DELIVERED</span></div>
-          <div class="kpi-card"><span class="kpi-label">RTO confirmed</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS RTO_CONFIRMED</span></div>
-          <div class="kpi-card"><span class="kpi-label">Delivery rate</span><strong class="kpi-value">—</strong><span class="kpi-hint">Terminal outcomes</span></div>
-          <div class="kpi-card"><span class="kpi-label">Median 1st contact</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes from NDR</span></div>
-          <div class="kpi-card"><span class="kpi-label">Median resolve time</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes to RESOLVED</span></div>
-          <div class="kpi-card"><span class="kpi-label">Opted out</span><strong class="kpi-value">—</strong><span class="kpi-hint">STOP suppressed</span></div>
-          <div class="kpi-card"><span class="kpi-label">Est. model cost</span><strong class="kpi-value">—</strong><span class="kpi-hint">INR estimated</span></div>
-        </div>
-        <details class="subtle-details">
-          <summary>Metric basis &amp; raw JSON</summary>
-          <ul class="basis-list" id="metrics-basis"></ul>
-          <pre id="metrics" class="code-well"></pre>
-        </details>
-        <details class="subtle-details" id="eval-summary-details">
-          <summary>AI evaluation breakdown &amp; guardrails</summary>
-          <div id="eval-summary-wrap" class="section-details-body">
-            <p class="muted-note">Load the queue to inspect live fallback/guardrail counts and the checked-in evaluation snapshot.</p>
-          </div>
-        </details>
-      </section>
-
-      <!-- Main 3-Column Technical Split Workspace -->
+      <!-- Main 3-Column Technical Split Workspace (promoted above the fold) -->
       <div class="workspace-grid">
 
         <!-- Left Pane: Queue -->
@@ -145,6 +100,16 @@
               <span class="count-badge" id="queue-count">0</span>
             </div>
             <input id="queue-search" type="search" class="search-input" placeholder="Filter AWB or brand…" aria-label="Filter loaded queue by AWB or brand">
+            <select id="queue-state" aria-label="Filter queue by state">
+              <option value="">All states</option>
+              <option>QUEUED</option>
+              <option>AWAITING_CUSTOMER</option>
+              <option>COLLECTING_DETAILS</option>
+              <option>AWAITING_CONFIRMATION</option>
+              <option>HUMAN_TAKEOVER</option>
+              <option>RESOLVED</option>
+              <option>OPTED_OUT</option>
+            </select>
             <div class="filter-row">
               <select id="queue-brand" aria-label="Filter queue by brand">
                 <option value="">All brands</option>
@@ -274,6 +239,40 @@
           </div>
         </section>
       </div>
+
+      <!-- Verified Metrics & Evaluation Breakdown (below operational workspace) -->
+      <section class="panel metrics-panel" id="metrics-section" aria-label="Verified pilot metrics">
+        <div class="section-head">
+          <div>
+            <h2>Pilot outcomes</h2>
+            <p class="muted-note">Observed TMS status only. Scheduled reattempts are never counted as delivered.</p>
+          </div>
+          <span class="mono-label" id="metrics-updated">AWAITING LOAD</span>
+        </div>
+        <div class="kpi-grid" id="kpi-grid">
+          <div class="kpi-card"><span class="kpi-label">Contacted</span><strong class="kpi-value">—</strong><span class="kpi-hint">Distinct AWBs</span></div>
+          <div class="kpi-card"><span class="kpi-label">Resolved</span><strong class="kpi-value">—</strong><span class="kpi-hint">Workflow closed</span></div>
+          <div class="kpi-card"><span class="kpi-label">Scheduled</span><strong class="kpi-value">—</strong><span class="kpi-hint">Reattempt verified</span></div>
+          <div class="kpi-card"><span class="kpi-label">Observed delivered</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS DELIVERED</span></div>
+          <div class="kpi-card"><span class="kpi-label">RTO confirmed</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS RTO_CONFIRMED</span></div>
+          <div class="kpi-card"><span class="kpi-label">Delivery rate</span><strong class="kpi-value">—</strong><span class="kpi-hint">Terminal outcomes</span></div>
+          <div class="kpi-card"><span class="kpi-label">Median 1st contact</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes from NDR</span></div>
+          <div class="kpi-card"><span class="kpi-label">Median resolve time</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes to RESOLVED</span></div>
+          <div class="kpi-card"><span class="kpi-label">Opted out</span><strong class="kpi-value">—</strong><span class="kpi-hint">STOP suppressed</span></div>
+          <div class="kpi-card"><span class="kpi-label">Est. model cost</span><strong class="kpi-value">—</strong><span class="kpi-hint">INR estimated</span></div>
+        </div>
+        <details class="subtle-details">
+          <summary>Metric basis &amp; raw JSON</summary>
+          <ul class="basis-list" id="metrics-basis"></ul>
+          <pre id="metrics" class="code-well"></pre>
+        </details>
+        <details class="subtle-details" id="eval-summary-details">
+          <summary>AI evaluation breakdown &amp; guardrails</summary>
+          <div id="eval-summary-wrap" class="section-details-body">
+            <p class="muted-note">Load the queue to inspect live fallback/guardrail counts and the checked-in evaluation snapshot.</p>
+          </div>
+        </details>
+      </section>
 
       <!-- Secondary Ops Panels: Outbox & Brand Policy -->
       <div class="secondary-grid">

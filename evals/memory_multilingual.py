@@ -86,7 +86,7 @@ def definitions(today):
         # A distinct slot correction after a partial draft, rather than a duplicate.
         rows[8] = ([p["slot"], p["afternoon2"]], [None, None],
                    [(set(), {"morning"}), (set(), {"afternoon"})])
-        for family, (turns, expected, allowed) in zip(FAMILIES, rows):
+        for family, (turns, expected, allowed) in zip(FAMILIES, rows, strict=True):
             name = f"{lang}_{family}"
             cases.append((name, turns, expected))
             facts[name] = allowed

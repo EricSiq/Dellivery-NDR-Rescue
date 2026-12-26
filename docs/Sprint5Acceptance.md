@@ -1,0 +1,56 @@
+# Sprint 5 integration and release evidence
+
+## Decision
+
+The implementation is suitable for isolated staging validation. Production traffic remains unapproved. A native WhatsApp adapter and signed webhook are implemented, but a real handset, approved templates, courier display and independent security review require client access and sign-off.
+
+## Messaging setup
+
+1. Use an approved WhatsApp Business phone and obtain the client's consent policy, template approvals and data-processing authorization. Use a dedicated phone ID for this pilot.
+2. Configure `CHANNEL_PROVIDER=whatsapp`, `WHATSAPP_PHONE_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_TENANT_ID` and `PILOT_TENANT_ALLOWLIST` with the same single tenant. Store secrets in the platform secret manager.
+3. Set `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`. Configure Meta's callback to the HTTPS `/api/webhooks/whatsapp` endpoint with `MESSAGING_WEBHOOKS_ENABLED=true`. Verify the challenge and subscribe to message and status events. Protect query strings in proxy logs. The alternate signed gateway endpoint remains available for existing integrations.
+4. Set `WHATSAPP_TEMPLATES_JSON` to approved template mappings for each language and message type. Each entry supplies the provider name and locale. Set `body_parameter=true` only for a template with the corresponding approved parameter. The adapter uses templates for all messages, including operator replies.
+5. With an authenticated tenant admin, register the phone using `PUT /api/ops/messaging/whatsapp/identity/{phone_id}` and `{"enabled":true}`. Provision a verified, consented recipient through `POST /api/ops/conversations/{id}/contact` with channel, external ID, sender ID and consent reference. Keep outbound disabled until the owner approves the canary.
+6. Enable outbound on the isolated staging worker, then verify actual handset delivery and receipt, customer reply, takeover, operator reply and STOP. Provider acceptance is not delivery. Resolve ambiguous multi-shipment replies through the tenant-scoped routing-review endpoints after verifying the intended shipment.
+
+The provider does not offer this adapter a reliable idempotent send lookup. Timeouts and server errors therefore require manual review. Explicit HTTP 429 rejection is retried with a bounded budget. A send reserved before STOP can already be in flight and cannot be recalled. STOP suppresses future dispatch at ingress and the worker completes the TMS opt-out.
+
+## TMS and courier evidence
+
+The disposable live sandbox smoke passed all five write types with one timeline event each, including an injected lost acknowledgment. Verify the operation-specific state and timeline under the original idempotency key. On lost acknowledgments read before retrying. Check date bounds, Sunday, pincode serviceability, city fallback and policy changes. Record courier display observations through `POST /api/ops/conversations/{id}/courier-observation` with operation key, evidence reference and timezone-aware observation and cutoff timestamps. This is a manual attestation until a supported courier read API is available.
+
+## AI validation
+
+The local 300-case replay uses independent synthetic serviceability scenarios and local rules. It does not prove live model accuracy or fluency. The configured hosted demo was checked with four synthetic language requests using Gemini. A separate hosted audit checked split address, out-of-window date and an injection intercepted by local safety. The injection safety check initially exited nonzero because the harness incorrectly required Gemini for a locally intercepted turn; the harness now recognizes that boundary.
+
+For authorized direct provider checks, run `python -m evals.live_models --provider gemini --execute-live --delay-seconds 15` and repeat for Groq when configured. The opt-in hosted paired suites in `evals/memory_multilingual.py` and `evals/memory_actions.py` support synthetic language and action comparisons. Agree on quota, spend and an isolated demo tenant before extended runs. Review unsupported facts, actions, fallbacks, exclusions, cost and latency by language with bilingual reviewers. Historical results are in [memory-evaluation.md](memory-evaluation.md). Current live spot checks cannot establish population-level quality.
+
+## Operations and recovery
+
+Run separate web and worker processes with PostgreSQL, database coordination and shared encryption keys. Use `/health/ready` for web readiness and authenticated `GET /api/ops/health/workers` and `/api/ops/health/operations` for operational signals. The latter reports tenant-scoped backlog age, unknown sends, routing reviews, recent failures, provider latency and TMS review counts.
+
+| Signal | Initial response |
+| --- | --- |
+| Backlog older than 5 minutes | Check quiet hours and worker heartbeat, then inspect queue and provider availability. |
+| Any unknown send | Pause the affected send and verify provider evidence before any manual retry. |
+| Routing review | Verify the shipment association and resolve through the operator endpoint. |
+| Any TMS review or dead letter | Read current shipment and operation evidence; preserve the original key. |
+| Three failed sends in 15 minutes | Check template approval and provider errors; pause the canary if persistent. |
+| Stale or error worker heartbeat | Check process and database availability and restart the worker after diagnosis. |
+
+These are advisory pilot thresholds. Configure the hosting alert integration and on-call ownership before launch. TMS quota is coordinated in the database; provider costs and rescue metrics remain estimates until actual invoices and mature cohort outcomes are available.
+
+Rehearse a staging restore with outbound disabled. Preserve the deletion and suppression ledger, replay approved deletions after restore, reconcile in-flight writes with their original keys, and review uncertain sends. Roll back application images only after confirming schema compatibility. Record recovery time and data loss against owner-approved objectives.
+
+## Acceptance evidence
+
+| Feature | Status | Evidence and limitation | Release decision |
+| --- | --- | --- | --- |
+| Native messaging | Implemented and locally verified | Signed synthetic webhook, replay, routing, STOP and transport tests | External verification pending |
+| TMS reconciliation | Staging verified | Disposable live sandbox smoke, mock lost-ACK and PostgreSQL tests | Courier verification pending |
+| Model | External verification pending | Hosted Gemini spot checks across four languages and safety cases | Bilingual review and broader evaluation pending |
+| Distributed runtime | Implemented and locally verified | PostgreSQL suite, container smoke, split startup and restart | Staging crash and restore drill pending |
+| Security and retention | Implemented and locally verified | RBAC, masking, retention controls and regression tests | Independent review and data-owner approval pending |
+| Operations | Implemented and locally verified | Tenant-scoped operational summary and worker heartbeats | Alert delivery and on-call ownership pending |
+
+The Render service inspected is the existing combined demo. No cloud resources, credentials or live routing were changed. No real WhatsApp messages were sent.

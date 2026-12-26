@@ -13,6 +13,7 @@ class MockTMS:
         self.drop_next_ack = False
         self.wrong_next_slot = False
         self.requests = []
+        self.unserviceable_pincodes = set()
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -22,7 +23,8 @@ class MockTMS:
             pin = parts[2]
             valid = len(pin) == 6 and pin.isdigit() and not pin.startswith("0")
             return httpx.Response(200, json={"pincode": pin, "valid": valid,
-                                             "serviceable": valid and pin != "999999"})
+                                             "serviceable": valid and pin != "999999"
+                                             and pin not in self.unserviceable_pincodes})
         if parts[:2] == ["v1", "ndr"]:
             rows = [{"awb": awb, "ndr_id": row["ndr_id"], "reason_code": row["reason_code"],
                      "brand": row.get("brand", ""), "customer": row.get("customer", {}),

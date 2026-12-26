@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 from typing import Protocol
@@ -27,17 +28,43 @@ from backend.store import (
     InboundReceipt,
     OutboundMessage,
     RecipientSuppression,
+    ShipmentChannelAssociation,
     Session,
 )
 
 
 def lock_recipient(session, tenant, channel, sender):
     from backend.coordination import lock_shipment_xact
-    lock_shipment_xact(session, tenant, f"recipient:{channel}:{sender}")
+    phone = recipient_phone(sender)
+    scope = f"phone:{phone}" if phone else f"{channel}:{sender}"
+    lock_shipment_xact(session, tenant, f"recipient:{scope}")
+
+
+def recipient_phone(sender):
+    """Recognize Indian mobile numbers in provider sender IDs."""
+    compact = re.sub(r"[\s()+-]", "", sender)
+    if re.fullmatch(r"[6-9]\d{9}", compact):
+        return "91" + compact
+    if re.fullmatch(r"91[6-9]\d{9}", compact):
+        return compact
+    return None
 
 
 def recipient_suppressed(session, tenant, channel, sender):
-    return session.get(RecipientSuppression, (tenant, channel, sender)) is not None
+    phone = recipient_phone(sender)
+    return (session.get(RecipientSuppression, (tenant, channel, sender)) is not None
+            or bool(phone and session.get(RecipientSuppression, (tenant, "phone", phone))))
+
+
+def bound_recipient_suppressed(session, tenant, channel, conversation_id):
+    for model in (ChannelBinding, ShipmentChannelAssociation):
+        senders = session.scalars(select(model.sender_id).where(
+            model.tenant_id == tenant, model.channel == channel,
+            model.conversation_id == conversation_id, model.enabled.is_(True),
+        ))
+        if any(recipient_suppressed(session, tenant, channel, sender) for sender in senders):
+            return True
+    return False
 
 
 def tenant_in_pilot(tenant):
@@ -47,12 +74,20 @@ def tenant_in_pilot(tenant):
 
 def suppress_recipient(session, tenant, channel, sender):
     lock_recipient(session, tenant, channel, sender)
-    if not recipient_suppressed(session, tenant, channel, sender):
+    if session.get(RecipientSuppression, (tenant, channel, sender)) is None:
         session.add(RecipientSuppression(tenant_id=tenant, channel=channel, sender_id=sender))
-    conversations = select(ChannelBinding.conversation_id).where(
+    phone = recipient_phone(sender)
+    if phone and session.get(RecipientSuppression, (tenant, "phone", phone)) is None:
+        session.add(RecipientSuppression(tenant_id=tenant, channel="phone", sender_id=phone))
+    legacy = select(ChannelBinding.conversation_id).where(
         ChannelBinding.tenant_id == tenant, ChannelBinding.channel == channel,
         ChannelBinding.sender_id == sender,
     )
+    associations = select(ShipmentChannelAssociation.conversation_id).where(
+        ShipmentChannelAssociation.tenant_id == tenant, ShipmentChannelAssociation.channel == channel,
+        ShipmentChannelAssociation.sender_id == sender,
+    )
+    conversations = legacy.union(associations)
     session.execute(update(OutboundMessage).where(
         OutboundMessage.tenant_id == tenant, OutboundMessage.channel == channel,
         OutboundMessage.conversation_id.in_(conversations),
@@ -82,9 +117,10 @@ _TERMINAL_RECEIPTS = frozenset({"DELIVERED", "FAILED", "CANCELLED"})
 
 @dataclass(frozen=True)
 class SendResult:
-    status: str  # "accepted" | "failed" | "unknown"
+    status: str  # "accepted" | "failed" | "unknown" | "retryable"
     provider_message_id: str | None = None
     error_class: str | None = None
+    retry_after_seconds: int | None = None
 
 
 class ChannelAdapter(Protocol):
@@ -130,7 +166,8 @@ def verify_webhook_signature(
     tolerance_seconds: int = 300,
     now_ts: int | None = None,
 ) -> bool:
-    if not secret or not signature_header or not timestamp_header:
+    if (not secret or not re.fullmatch(r"[0-9]{1,12}", timestamp_header or "")
+            or not re.fullmatch(r"v1=[0-9a-f]{64}", signature_header.strip())):
         return False
     try:
         ts = int(timestamp_header)
@@ -194,14 +231,8 @@ def enqueue_outbound_in_session(
         raise LookupError("Conversation not found")
     if conv.suppressed and kind != "opt_out_ack":
         raise PermissionError("Conversation opted out")
-    if kind != "opt_out_ack":
-        bindings = session.scalars(select(ChannelBinding).where(
-            ChannelBinding.tenant_id == tenant_id, ChannelBinding.conversation_id == conversation_id,
-            ChannelBinding.channel == channel, ChannelBinding.enabled.is_(True),
-        ))
-        for binding in bindings:
-            if recipient_suppressed(session, tenant_id, channel, binding.sender_id):
-                raise PermissionError("Recipient opted out")
+    if kind != "opt_out_ack" and bound_recipient_suppressed(session, tenant_id, channel, conversation_id):
+        raise PermissionError("Recipient opted out")
     msg_id = uuid.uuid4().hex
     session.add(OutboundMessage(
         id=msg_id,
@@ -223,11 +254,18 @@ def enqueue_bound_message(session, conversation, kind, template_name, body, key)
     """Queue only when a trusted channel binding exists."""
     if not get_settings().outbound_messaging_enabled:
         return None
-    binding = session.scalars(select(ChannelBinding).where(
+    binding = session.scalars(select(ShipmentChannelAssociation).where(
+        ShipmentChannelAssociation.tenant_id == conversation.tenant_id,
+        ShipmentChannelAssociation.conversation_id == conversation.id,
+        ShipmentChannelAssociation.enabled.is_(True),
+    ).order_by(ShipmentChannelAssociation.channel, ShipmentChannelAssociation.external_id,
+               ShipmentChannelAssociation.sender_id)).first()
+    if binding is None:
+        binding = session.scalars(select(ChannelBinding).where(
         ChannelBinding.tenant_id == conversation.tenant_id,
         ChannelBinding.conversation_id == conversation.id,
         ChannelBinding.enabled.is_(True),
-    ).order_by(ChannelBinding.channel, ChannelBinding.external_id, ChannelBinding.sender_id)).first()
+        ).order_by(ChannelBinding.channel, ChannelBinding.external_id, ChannelBinding.sender_id)).first()
     if binding is None:
         raise HTTPException(409, "Verified channel binding required")
     return enqueue_outbound_in_session(
@@ -318,6 +356,36 @@ def _finish_outbound(sessions, message_id: str, worker_id: str, token: int, **va
         return (result.rowcount or 0) == 1
 
 
+def authorize_dispatch(sessions, message_id, worker_id, token):
+    """Serialize the send reservation with STOP. Reserved sends may already be in flight."""
+    with sessions.begin() as session:
+        message = session.get(OutboundMessage, message_id)
+        if not message or message.lease_owner != worker_id or message.fencing_token != token:
+            return False
+        senders = set()
+        for model in (ChannelBinding, ShipmentChannelAssociation):
+            senders.update(session.scalars(select(model.sender_id).where(
+                model.tenant_id == message.tenant_id, model.channel == message.channel,
+                model.conversation_id == message.conversation_id, model.enabled.is_(True),
+            )))
+        for sender in sorted(senders):
+            lock_recipient(session, message.tenant_id, message.channel, sender)
+        session.refresh(message)
+        conv = session.get(Conversation, message.conversation_id)
+        blocked = not conv or not tenant_in_pilot(message.tenant_id)
+        if message.kind != "opt_out_ack":
+            blocked = blocked or conv.suppressed or bound_recipient_suppressed(
+                session, message.tenant_id, message.channel, message.conversation_id)
+        if message.lease_owner != worker_id or message.fencing_token != token or message.status != "QUEUED":
+            return False
+        message.status = "CANCELLED" if blocked else "SENDING"
+        message.updated_at = datetime.now(timezone.utc)
+        if blocked:
+            message.lease_owner = None
+            message.lease_expires_at = None
+        return not blocked
+
+
 async def dispatch_outbound_one(
     sessions,
     message_id: str,
@@ -349,15 +417,7 @@ async def dispatch_outbound_one(
         sealed_payload = msg.payload
         outside_pilot = not tenant_in_pilot(msg.tenant_id)
         if kind != "opt_out_ack":
-            bindings = list(session.scalars(select(ChannelBinding).where(
-                ChannelBinding.tenant_id == msg.tenant_id,
-                ChannelBinding.conversation_id == conversation_id,
-                ChannelBinding.channel == channel,
-                ChannelBinding.enabled.is_(True),
-            )))
-            suppressed = suppressed or any(recipient_suppressed(
-                session, msg.tenant_id, channel, binding.sender_id
-            ) for binding in bindings)
+            suppressed = suppressed or bound_recipient_suppressed(session, msg.tenant_id, channel, conversation_id)
 
     if outside_pilot:
         return "CANCELLED" if _finish_outbound(
@@ -380,6 +440,9 @@ async def dispatch_outbound_one(
         ) else "stale_lease"
 
     body = unseal(sealed_payload)["body"]
+    if not authorize_dispatch(sessions, message_id, worker_id, token):
+        return "cancelled_or_stale"
+    started = time.monotonic()
     result = await adapter.send(
         channel=channel,
         conversation_id=conversation_id,
@@ -387,22 +450,33 @@ async def dispatch_outbound_one(
         body=body,
         idempotency_key=idem_key,
     )
+    latency_ms = round((time.monotonic() - started) * 1000)
+    if result.status == "retryable":
+        delay = min(300, max(1, result.retry_after_seconds or 30, 2 ** (attempts + 1)))
+        retry = attempts + 1 < 4
+        ok = _finish_outbound(
+            sessions, message_id, worker_id, token, status="QUEUED" if retry else "FAILED",
+            attempts=attempts + 1, error_class=result.error_class, provider_latency_ms=latency_ms,
+            next_attempt_at=now + timedelta(seconds=delay) if retry else None,
+        )
+        return ("RETRY_SCHEDULED" if retry else "FAILED") if ok else "stale_lease"
     if result.status == "accepted":
         ok = _finish_outbound(
             sessions, message_id, worker_id, token,
             status="ACCEPTED", provider_message_id=result.provider_message_id,
-            attempts=attempts + 1, error_class=None, next_attempt_at=None,
+            attempts=attempts + 1, error_class=None, next_attempt_at=None, provider_latency_ms=latency_ms,
         )
         return "ACCEPTED" if ok else "stale_lease"
     if result.status == "unknown":
         ok = _finish_outbound(
             sessions, message_id, worker_id, token,
             status="UNKNOWN_NEEDS_REVIEW", attempts=attempts + 1, error_class=result.error_class,
+            provider_latency_ms=latency_ms,
         )
         return "UNKNOWN_NEEDS_REVIEW" if ok else "stale_lease"
     ok = _finish_outbound(
         sessions, message_id, worker_id, token,
-        status="FAILED", attempts=attempts + 1, error_class=result.error_class,
+        status="FAILED", attempts=attempts + 1, error_class=result.error_class, provider_latency_ms=latency_ms,
     )
     return "FAILED" if ok else "stale_lease"
 
@@ -471,6 +545,11 @@ async def inbound_webhook(channel: str, request: Request):
     if not isinstance(payload, dict):
         raise HTTPException(400, "Expected JSON object")
 
+    return persist_webhook_event(channel, payload, raw_body)
+
+
+def persist_webhook_event(channel: str, payload: dict, raw_body: bytes, *, allow_routing_review=False):
+    """Persist an already authenticated, normalized provider event."""
     event_id = str(payload.get("event_id") or "").strip()
     external_id = str(payload.get("external_id") or "").strip()
     event_type = str(payload.get("type") or "").strip().lower()
@@ -501,15 +580,39 @@ async def inbound_webhook(channel: str, request: Request):
             if claimed_tenant is not None and str(claimed_tenant) != mapping.tenant_id:
                 raise HTTPException(403, "Tenant identity mismatch")
             tenant_id = mapping.tenant_id
+            routing_review = False
             if event_type == "message":
                 if not sender_id:
                     raise HTTPException(422, "sender_id is required for inbound messages")
                 binding = session.get(ChannelBinding, (channel, external_id, sender_id))
                 if binding is None or not binding.enabled or binding.tenant_id != tenant_id:
                     raise HTTPException(403, "Unknown or disabled channel sender binding")
-                if conv_id is not None and conv_id != binding.conversation_id:
+                candidates = set(session.scalars(select(ShipmentChannelAssociation.conversation_id).where(
+                    ShipmentChannelAssociation.tenant_id == tenant_id,
+                    ShipmentChannelAssociation.channel == channel,
+                    ShipmentChannelAssociation.external_id == external_id,
+                    ShipmentChannelAssociation.sender_id == sender_id,
+                    ShipmentChannelAssociation.enabled.is_(True),
+                )))
+                if not candidates:
+                    candidates = {binding.conversation_id}
+                if conv_id and conv_id not in candidates:
                     raise HTTPException(403, "Channel sender conversation mismatch")
-                conv_id = binding.conversation_id
+                if not conv_id and len(candidates) != 1:
+                    from backend.agent import is_stop
+                    if msg_text and is_stop(msg_text):
+                        conv_id = sorted(candidates)[0]
+                    elif allow_routing_review:
+                        routing_review = True
+                    else:
+                        raise HTTPException(409, "Conversation identifier required for multiple shipments")
+                if not routing_review:
+                    conv_id = conv_id or next(iter(candidates))
+                # Suppress at ingress, before a worker can dispatch another send.
+                # Conversation/TMS opt-out is completed by the durable inbound worker.
+                from backend.agent import is_stop
+                if msg_text and is_stop(msg_text):
+                    suppress_recipient(session, tenant_id, channel, sender_id)
             if conv_id is not None:
                 conv = session.get(Conversation, conv_id)
                 if not conv or conv.tenant_id != tenant_id:
@@ -522,7 +625,7 @@ async def inbound_webhook(channel: str, request: Request):
                 conversation_id=conv_id,
                 payload_hash=payload_hash,
                 payload=sealed_inbound,
-                status="persisted",
+                status="routing_review" if routing_review else "persisted",
             )
             if event_type == "receipt":
                 # Persist and apply in one transaction so a crash cannot burn event_id unapplied.
@@ -532,6 +635,10 @@ async def inbound_webhook(channel: str, request: Request):
                     provider_message_id=receipt_provider_id,
                     receipt_status=receipt_status,
                 )
+                if receipt_status_result == "not_found":
+                    # A receipt can arrive before the send response is committed.
+                    # Leave its ID unconsumed so the provider can retry.
+                    return {"status": "not_found", "event_id": event_id}
                 event_row.status = f"receipt_{receipt_status_result}"
                 event_row.processed_at = datetime.now(timezone.utc)
             session.add(event_row)
@@ -541,7 +648,7 @@ async def inbound_webhook(channel: str, request: Request):
     if event_type == "receipt":
         return {"status": receipt_status_result, "event_id": event_id}
 
-    return {"status": "persisted", "event_id": event_id}
+    return {"status": "routing_review" if routing_review else "persisted", "event_id": event_id}
 
 
 def claim_inbound_batch(
@@ -840,9 +947,19 @@ async def dispatch_outbound_batch(
     sessions = sessions or Session
     if not get_settings().outbound_messaging_enabled:
         return {"disabled": True, "dispatched": 0}
-    adapter = adapter or LocalFakeChannel()
+    if adapter is None:
+        if get_settings().channel_provider == "whatsapp":
+            from backend.whatsapp import WhatsAppChannel
+            adapter = WhatsAppChannel()
+        else:
+            adapter = LocalFakeChannel()
     worker_id = worker_id or default_worker_id("outbound")
     now = now or datetime.now(timezone.utc)
+    with sessions.begin() as session:
+        session.execute(update(OutboundMessage).where(
+            OutboundMessage.status == "SENDING", OutboundMessage.lease_expires_at <= now,
+        ).values(status="UNKNOWN_NEEDS_REVIEW", error_class="SendLeaseExpired",
+                 lease_owner=None, lease_expires_at=None))
     with sessions() as session:
         ids = list(session.scalars(
             select(OutboundMessage.id)

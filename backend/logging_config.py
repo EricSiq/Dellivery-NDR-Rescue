@@ -51,6 +51,8 @@ class RedactingJsonFormatter(logging.Formatter):
 
 def configure_logging(log_format: str = "text") -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # Access logs include query strings, including the webhook verification token.
+    logging.getLogger("uvicorn.access").disabled = True
     if (log_format or "text").strip().lower() != "json":
         return
     handler = logging.StreamHandler()

@@ -53,6 +53,7 @@ def run(image):
             raise RuntimeError("Container readiness timed out")
         assert b"Dellivery" in request("/ui/")
         assert isinstance(request("/api/ops/conversations", auth=True), list)
+        assert request("/api/ops/eval-summary", auth=True).get("available") is True
         started = request("/api/eval/conversations", {"awb": "DEMO0001", "tms_api_key": "local-demo"})
         path = "/api/eval/conversations/" + started["conversation_id"] + "/messages"
         day = "tomorrow" if datetime.now(ZoneInfo("Asia/Kolkata")).weekday() == 6 else "today"

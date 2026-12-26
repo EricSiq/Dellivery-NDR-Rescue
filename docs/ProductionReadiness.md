@@ -18,11 +18,13 @@ Status categories distinguish **foundations** from **runtime-integrated & verifi
 | Phase 2 — `conversations.version` CAS on every turn, proposal, confirm, takeover, handback, STOP, discrepancy & reminder | **Runtime-integrated** | Yes | Yes | Pending | Pending |
 | Phase 2 — Operation-bound timeline corroboration (`tms.effect_landed` with `pre_timeline_count`/`key`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
 | Phase 3 — Signed webhook, atomic receipt persistence, sender binding, fenced/receipted inbound processor, outbound worker & local fake (`backend/messaging.py`) | **Runtime-integrated (local fake)** | Yes | Yes | Pending | Pending |
-| Phase 3 — Live WhatsApp/SMS BSP provider adapter | **Not implemented** (disabled by default) | N/A | N/A | Pending | Pending |
+| Phase 3 — WhatsApp Cloud API adapter and native signed webhook | **Runtime-integrated** (disabled by default) | Yes | Yes | Pending | Pending |
 | Phase 4 — Data inventory, legal holds, retention scheduler, deletion audit (`backend/retention.py`) | **Runtime-integrated** (policy approval pending) | Yes | Yes | Pending | Pending |
 | Phase 5 — Tenant-scoped worker health (`GET /api/ops/health/workers`) & secret scan | **Runtime-integrated** | Yes | Yes | Pending | Pending |
 | Phase 5 — Independent security review & staging DR drill | **Not completed** | N/A | N/A | Pending | Pending |
 | Phase 6 — Canary rollout & kill switch (`OUTBOUND_MESSAGING_ENABLED=false`) | **Config ready** | Yes | Yes | Pending | Pending |
+
+See [Sprint 5 acceptance](Sprint5Acceptance.md) for current integration evidence and remaining gates. The following snapshot records the earlier baseline.
 
 ## Verification snapshot (26 December 2026)
 

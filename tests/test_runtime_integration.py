@@ -15,7 +15,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from backend import auth, config, coordination, crypto, eval_api, main, messaging, migrations, ops, recovery, retention, store, tenants
 from backend.mock_tms import MockTMS
-from backend.tms import TMSClient, effect_landed
+from backend.tms import effect_landed
 
 
 def _db(tmp_path, monkeypatch, **settings_overrides):
@@ -425,7 +425,7 @@ async def test_postgres_stop_race_and_atomic_recovery(monkeypatch):
             elif r_stop and r_confirm:
                 assert conv.suppressed is True and conv.state == "OPTED_OUT" and conv.version == 3
             else:
-                assert False, f"STOP must always win: stop={r_stop}, confirm={r_confirm}"
+                raise AssertionError(f"STOP must always win: stop={r_stop}, confirm={r_confirm}")
 
         # Real PG-16 atomic inbound rollback when lease is stolen mid-turn.
         with sessions.begin() as session:

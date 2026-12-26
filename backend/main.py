@@ -19,6 +19,7 @@ from backend.logging_config import configure_logging, correlation_id_var
 from backend.store import Session, database_url, engine, initialize
 from backend.eval_api import router as eval_router
 from backend.messaging import router as webhook_router
+from backend.whatsapp import router as whatsapp_router
 from backend.ops import router as ops_router
 from backend import ops
 from backend import reminders, recovery
@@ -29,8 +30,18 @@ _CORR_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")
 
 
 def validate_hosted_configuration(config):
-    if config.auth_mode.strip().lower() == "production" and config.outbound_messaging_enabled:
-        raise RuntimeError("Production outbound requires a live channel adapter")
+    if config.outbound_messaging_enabled:
+        if config.channel_provider == "whatsapp":
+            from backend.whatsapp import validate_whatsapp
+            validate_whatsapp(config)
+            if config.pilot_tenant_allowlist.strip() != config.whatsapp_tenant_id:
+                raise RuntimeError("WhatsApp requires a single matching pilot tenant")
+            native = bool(config.whatsapp_app_secret and config.whatsapp_verify_token)
+            gateway = bool(config.messaging_webhook_secret)
+            if not config.messaging_webhooks_enabled or not (native or gateway):
+                raise RuntimeError("WhatsApp requires native webhook secrets or a signed gateway")
+        elif config.channel_provider != "local_fake" or config.auth_mode.strip().lower() == "production":
+            raise RuntimeError("Production outbound requires a live channel adapter")
     validate_auth_configuration(config)
     if config.messaging_webhooks_enabled and not (config.messaging_webhook_secret or "").strip():
         raise RuntimeError("MESSAGING_WEBHOOK_SECRET is required when MESSAGING_WEBHOOKS_ENABLED=true")
@@ -90,6 +101,7 @@ app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
 app.include_router(eval_router)
 app.include_router(ops_router)
 app.include_router(webhook_router)
+app.include_router(whatsapp_router)
 app.mount("/ui", StaticFiles(directory=Path(__file__).resolve().parent.parent / "frontend", html=True), name="ui")
 app.add_middleware(
     CORSMiddleware,

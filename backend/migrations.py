@@ -107,6 +107,48 @@ def _migration_008_recipient_suppression(connection: Connection) -> None:
     RecipientSuppression.__table__.create(bind=connection, checkfirst=True)
 
 
+def _migration_009_shipment_channels(connection: Connection) -> None:
+    from backend.store import ShipmentChannelAssociation
+
+    ShipmentChannelAssociation.__table__.create(bind=connection, checkfirst=True)
+    connection.execute(text("""
+        INSERT INTO shipment_channel_associations
+            (conversation_id, channel, external_id, sender_id, tenant_id, enabled)
+        SELECT conversation_id, channel, external_id, sender_id, tenant_id, enabled
+        FROM channel_bindings b
+        WHERE NOT EXISTS (
+            SELECT 1 FROM shipment_channel_associations a
+            WHERE a.conversation_id = b.conversation_id AND a.channel = b.channel
+              AND a.external_id = b.external_id AND a.sender_id = b.sender_id
+        )
+    """))
+
+
+def _migration_010_pilot_cohorts(connection: Connection) -> None:
+    from backend.store import PilotCohortShipment
+
+    PilotCohortShipment.__table__.create(bind=connection, checkfirst=True)
+
+
+def _migration_011_normalize_suppressions(connection: Connection) -> None:
+    from backend.messaging import recipient_phone
+    from backend.store import RecipientSuppression
+
+    table = RecipientSuppression.__table__
+    rows = connection.execute(table.select()).mappings().all()
+    existing = {(row["tenant_id"], row["channel"], row["sender_id"]) for row in rows}
+    for row in rows:
+        phone = recipient_phone(row["sender_id"])
+        key = (row["tenant_id"], "phone", phone)
+        if phone and key not in existing:
+            connection.execute(table.insert().values(tenant_id=key[0], channel=key[1], sender_id=key[2]))
+            existing.add(key)
+
+
+def _migration_012_provider_latency(connection: Connection) -> None:
+    _ensure_column(connection, "outbound_messages", "provider_latency_ms", "INTEGER NULL")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
@@ -148,6 +190,26 @@ MIGRATIONS: list[Migration] = [
         description="Persist tenant and channel recipient opt-outs",
         apply=_migration_008_recipient_suppression,
     ),
+    Migration(
+        version="009_shipment_channels",
+        description="Associate one channel recipient with multiple shipments",
+        apply=_migration_009_shipment_channels,
+    ),
+    Migration(
+        version="010_pilot_cohorts",
+        description="Store tenant COD cohort outcomes and attributable channel costs",
+        apply=_migration_010_pilot_cohorts,
+    ),
+    Migration(
+        version="011_normalize_suppressions",
+        description="Backfill normalized Indian phone suppression keys",
+        apply=_migration_011_normalize_suppressions,
+    ),
+    Migration(
+        version="012_provider_latency",
+        description="Record provider request duration without storing provider payloads",
+        apply=_migration_012_provider_latency,
+    ),
 ]
 
 
@@ -174,37 +236,22 @@ def applied_versions(engine) -> list[str]:
 
 
 def upgrade(engine, target_version: str | None = None) -> list[str]:
-    """Apply pending migrations in version order, each inside its own transaction."""
+    """Serialize startup migrations and apply them in version order."""
+    newly_applied: list[str] = []
     with engine.begin() as connection:
+        if connection.dialect.name == "postgresql":
+            connection.execute(text("SELECT pg_advisory_xact_lock(734812609124)"))
+        elif connection.dialect.name == "sqlite":
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
         _ensure_tracking_table(connection)
         done = {row[0] for row in connection.execute(text("SELECT version FROM schema_migrations"))}
-    newly_applied: list[str] = []
-    for migration in MIGRATIONS:
-        if migration.version in done:
+        for migration in MIGRATIONS:
+            if migration.version not in done:
+                migration.apply(connection)
+                connection.execute(text(
+                    "INSERT INTO schema_migrations (version, description, applied_at) VALUES (:v, :d, :at)"
+                ), {"v": migration.version, "d": migration.description, "at": datetime.now(timezone.utc)})
+                newly_applied.append(migration.version)
             if target_version and migration.version == target_version:
                 break
-            continue
-        with engine.begin() as connection:
-            # Re-check under transaction for concurrent startup safety.
-            exists = connection.execute(
-                text("SELECT 1 FROM schema_migrations WHERE version = :v"),
-                {"v": migration.version},
-            ).first()
-            if exists:
-                continue
-            migration.apply(connection)
-            connection.execute(
-                text(
-                    "INSERT INTO schema_migrations (version, description, applied_at) "
-                    "VALUES (:v, :d, :at)"
-                ),
-                {
-                    "v": migration.version,
-                    "d": migration.description,
-                    "at": datetime.now(timezone.utc),
-                },
-            )
-            newly_applied.append(migration.version)
-        if target_version and migration.version == target_version:
-            break
     return newly_applied

@@ -28,6 +28,7 @@ from backend.store import (
     DeletionRequest,
     Outbox,
     OutboundMessage,
+    PilotCohortShipment,
     Session,
     ShipmentObservation,
     SyncCheckpoint,
@@ -60,6 +61,83 @@ def _get_outcome_status(tenant: str) -> dict:
 require_viewer = require_role("viewer", "operator", "admin", "service")
 require_operator = require_role("operator", "admin", "service")
 require_admin = require_role("admin")
+
+
+class ChannelIdentityUpdate(BaseModel):
+    enabled: bool = True
+
+
+@router.put("/messaging/whatsapp/identity/{phone_id}")
+def whatsapp_identity(phone_id: str, body: ChannelIdentityUpdate, principal: Principal = Depends(require_admin)):
+    from backend.store import ChannelIdentity
+    tenant = resolve_tenant(principal)
+    config = get_settings()
+    if not phone_id.isdigit() or phone_id != config.whatsapp_phone_id or tenant != config.whatsapp_tenant_id:
+        raise HTTPException(403, "Configured WhatsApp identity required")
+    with Session.begin() as session:
+        row = session.get(ChannelIdentity, ("whatsapp", phone_id))
+        if row and row.tenant_id != tenant:
+            raise HTTPException(409, "Channel identity belongs to another tenant")
+        if row:
+            row.enabled = body.enabled
+        else:
+            session.add(ChannelIdentity(channel="whatsapp", external_id=phone_id,
+                                        tenant_id=tenant, enabled=body.enabled))
+    return {"enabled": body.enabled}
+
+
+@router.get("/messaging/routing-review")
+def routing_reviews(principal: Principal = Depends(require_operator)):
+    """List ambiguous inbound events without exposing message bodies."""
+    from backend.crypto import unseal
+    from backend.store import ChannelBinding, InboundEvent, ShipmentChannelAssociation
+    tenant = resolve_tenant(principal)
+    with Session() as session:
+        rows = session.scalars(select(InboundEvent).where(
+            InboundEvent.tenant_id == tenant, InboundEvent.status == "routing_review",
+        ).order_by(InboundEvent.received_at).limit(100))
+        result = []
+        for row in rows:
+            sender = unseal(row.payload).get("sender_id") if row.payload else None
+            candidates = set()
+            for model in (ChannelBinding, ShipmentChannelAssociation):
+                candidates.update(session.scalars(select(model.conversation_id).where(
+                    model.tenant_id == tenant, model.channel == row.channel,
+                    model.external_id == row.external_id, model.sender_id == sender,
+                    model.enabled.is_(True),
+                )))
+            result.append({"event_id": row.provider_event_id, "channel": row.channel,
+                           "received_at": row.received_at, "candidate_conversation_ids": sorted(candidates)})
+        return result
+
+
+class RoutingResolution(BaseModel):
+    conversation_id: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/messaging/routing-review/{event_id}")
+def resolve_routing(event_id: str, body: RoutingResolution, principal: Principal = Depends(require_operator)):
+    from backend.crypto import unseal
+    from backend.store import ChannelBinding, InboundEvent, ShipmentChannelAssociation
+    tenant = resolve_tenant(principal)
+    with Session.begin() as session:
+        row = session.scalars(select(InboundEvent).where(
+            InboundEvent.provider_event_id == event_id, InboundEvent.tenant_id == tenant,
+        ).with_for_update()).first()
+        if not row or row.status != "routing_review" or not row.payload:
+            raise HTTPException(404, "Routing review not found")
+        sender = unseal(row.payload).get("sender_id")
+        matches = any(session.scalars(select(model.conversation_id).where(
+            model.tenant_id == tenant, model.channel == row.channel,
+            model.external_id == row.external_id, model.sender_id == sender,
+            model.conversation_id == body.conversation_id, model.enabled.is_(True),
+        )).first() for model in (ChannelBinding, ShipmentChannelAssociation))
+        conv = session.get(Conversation, body.conversation_id)
+        if not matches or not conv or conv.tenant_id != tenant or conv.suppressed:
+            raise HTTPException(409, "Conversation is not an active recipient association")
+        row.conversation_id = body.conversation_id
+        row.status = "persisted"
+    return {"status": "persisted"}
 
 
 def _require_demo_mode():
@@ -372,6 +450,8 @@ def repair_demo(identifier: str, principal: Principal = Depends(require_admin)):
 
 class OperatorMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
+    submission_id: str | None = Field(default=None, min_length=1, max_length=128,
+                                      pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class CourierObservation(BaseModel):
@@ -421,7 +501,7 @@ class ContactBindingRequest(BaseModel):
 async def provision_contact(identifier: str, body: ContactBindingRequest,
                             principal: Principal = Depends(require_role("admin"))):
     """Provision a client-verified, consented recipient and queue the opening."""
-    from backend.store import ChannelBinding, ChannelIdentity
+    from backend.store import ChannelBinding, ChannelIdentity, ShipmentChannelAssociation
     from backend.messaging import enqueue_bound_message, lock_recipient, recipient_suppressed
 
     tenant = resolve_tenant(principal)
@@ -440,8 +520,8 @@ async def provision_contact(identifier: str, body: ContactBindingRequest,
         if not identity or not identity.enabled or identity.tenant_id != tenant:
             raise HTTPException(403, "Channel identity unavailable")
         binding = session.get(ChannelBinding, (body.channel, body.external_id, body.sender_id))
-        if binding and (binding.tenant_id != tenant or binding.conversation_id != identifier):
-            raise HTTPException(409, "Recipient binding already assigned")
+        if binding and binding.tenant_id != tenant:
+            raise HTTPException(409, "Recipient binding belongs to another tenant")
         if not binding:
             session.add(ChannelBinding(channel=body.channel, external_id=body.external_id,
                                        sender_id=body.sender_id, tenant_id=tenant,
@@ -449,6 +529,16 @@ async def provision_contact(identifier: str, body: ContactBindingRequest,
             session.flush()
         if binding and not binding.enabled:
             raise HTTPException(409, "Recipient binding disabled")
+        association_key = (identifier, body.channel, body.external_id, body.sender_id)
+        association = session.get(ShipmentChannelAssociation, association_key)
+        if not association:
+            session.add(ShipmentChannelAssociation(
+                conversation_id=identifier, channel=body.channel, external_id=body.external_id,
+                sender_id=body.sender_id, tenant_id=tenant, enabled=True,
+            ))
+            session.flush()
+        elif not association.enabled or association.tenant_id != tenant:
+            raise HTTPException(409, "Shipment channel association disabled")
         language = next((e.get("language") for e in reversed(row.events or []) if e.get("language")), "en")
         opening = eval_api.LOCAL_OPENINGS.get(language, eval_api.OPENINGS).get(
             row.reason_code, "How can we help with your delivery?")
@@ -466,6 +556,13 @@ async def provision_contact(identifier: str, body: ContactBindingRequest,
 @router.post("/conversations/{identifier}/reply")
 async def operator_reply(identifier: str, body: OperatorMessage, principal: Principal = Depends(require_operator)):
     tenant = resolve_tenant(principal)
+    if get_settings().auth_mode == "production" and not body.submission_id:
+        raise HTTPException(422, "Submission identifier required")
+    import hashlib
+    from backend.store import OutboundMessage
+    key = "operator:" + hashlib.sha256(
+        f"{tenant}:{identifier}:{principal.actor_id}:{body.submission_id or uuid.uuid4().hex}".encode()
+    ).hexdigest()
     async with eval_api.conversation_locks[identifier]:
         with Session.begin() as session:
             row = session.get(Conversation, identifier)
@@ -473,11 +570,26 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
                 raise HTTPException(404, "Conversation not found")
             if row.suppressed or row.state != "HUMAN_TAKEOVER":
                 raise HTTPException(409, "Human takeover required")
+            lock_shipment_xact(session, row.tenant_id, row.awb)
+            session.refresh(row)
+            if row.suppressed or row.state != "HUMAN_TAKEOVER":
+                raise HTTPException(409, "Human takeover required")
+            existing = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == key)).first()
+            if existing:
+                if eval_api.unseal(existing.payload).get("body") != body.text:
+                    raise HTTPException(409, "Submission identifier reused with different text")
+                return {"messages": [{"text": body.text}], "deduplicated": True}
+            for prior in row.events or []:
+                if prior.get("submission_key") == key:
+                    if not prior.get("sealed") or eval_api.unseal(prior["sealed"]).get("text") != body.text:
+                        raise HTTPException(409, "Submission identifier reused with different text")
+                    return {"messages": [{"text": body.text}], "deduplicated": True}
             if not safe_reply(body.text):
                 raise HTTPException(422, "Unsupported promise")
             masked, _ = private_prompt(body.text)
             event = {"type": "operator_reply", "reply": masked,
                      "username": principal.actor_id,
+                     "submission_key": key,
                      "sealed": eval_api.seal({"text": body.text}),
                      "at": datetime.now(timezone.utc).isoformat()}
             lock_shipment_xact(session, row.tenant_id, row.awb)
@@ -487,7 +599,7 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
                 raise HTTPException(409, "Conversation state changed concurrently")
             from backend.messaging import enqueue_bound_message
             enqueue_bound_message(session, row, "operator_reply", "operator_reply",
-                                  body.text, "operator:" + uuid.uuid4().hex)
+                                  body.text, key)
     return {"messages": [{"text": body.text}]}
 
 
@@ -543,6 +655,37 @@ def voice_eligibility(identifier: str, principal: Principal = Depends(require_vi
         if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
         return {"eligible": not row.suppressed and row.state == "AWAITING_CUSTOMER"}
+
+
+class CohortShipmentInput(BaseModel):
+    awb: str = Field(min_length=1, max_length=100)
+    status: Literal["PENDING", "DELIVERED", "RTO_CONFIRMED"]
+    channel_cost_inr: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    voice_cost_inr: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class CohortImport(BaseModel):
+    cohort_id: str = Field(min_length=1, max_length=100)
+    shipments: list[CohortShipmentInput] = Field(min_length=1, max_length=1000)
+
+
+@router.put("/pilot/cohorts/cod")
+def import_cod_cohort(body: CohortImport, principal: Principal = Depends(require_admin)):
+    """Upsert the client's complete COD cohort in batches, including pending shipments."""
+    tenant = resolve_tenant(principal)
+    if len({row.awb for row in body.shipments}) != len(body.shipments):
+        raise HTTPException(422, "Duplicate AWB in batch")
+    with Session.begin() as session:
+        for item in body.shipments:
+            key = (tenant, body.cohort_id, item.awb)
+            row = session.get(PilotCohortShipment, key)
+            if row is None:
+                row = PilotCohortShipment(tenant_id=tenant, cohort_id=body.cohort_id, awb=item.awb)
+                session.add(row)
+            row.status = item.status
+            row.channel_cost_inr = item.channel_cost_inr
+            row.voice_cost_inr = item.voice_cost_inr
+    return {"upserted": len(body.shipments)}
 
 
 @router.get("/metrics")
@@ -871,6 +1014,13 @@ def workers_health(principal: Principal = Depends(require_viewer)):
         ))))
     summary["outbound_failed_or_unknown"] = outbound_failed
     return summary
+
+
+@router.get("/health/operations")
+def operations_health(principal: Principal = Depends(require_viewer)):
+    from backend.observability import operational_summary
+    with Session() as session:
+        return operational_summary(session, resolve_tenant(principal))
 
 
 @router.get("/retention/inventory")

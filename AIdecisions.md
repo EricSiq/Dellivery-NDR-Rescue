@@ -1,5 +1,15 @@
 # AI decisions
 
+## Sprint 5 integration
+
+Added native signed WhatsApp webhook handling and a tenant-scoped routing review. STOP suppresses at ingress; uncertain provider sends remain reviewable because provider acceptance cannot be reliably deduplicated. A bounded retry handles explicit rate-limit rejection. Operational summaries expose aggregate signals without message bodies. See [the acceptance guide](docs/Sprint5Acceptance.md) for remaining external gates.
+
+## Sprint 1–4 release audit
+
+Serialize startup migrations with a PostgreSQL transaction advisory lock and use an immediate SQLite transaction for local migration tests. Ignore stale workspace refresh responses in the browser. Evaluation serviceability scenarios are maintained separately from scoring labels; held-out pincodes exercise the mock boundary. These synthetic scenarios cannot establish live TMS serviceability. Evaluation provenance records dirty status, fixture digest and the release image digest when supplied.
+
+The local release audit exercised PostgreSQL, browser refresh ordering, a split web/worker image and recovery of an expired synthetic send lease. Unknown send outcomes require review. Provider delivery, courier visibility and live-model quality still require staging evidence before production approval.
+
 ## Memory comparison
 
 The eight-pair synthetic comparison on revision `e7584f5` found one unsupported structured-output flag without memory and none with memory on the second turn. Both arms had zero unsupported proposals and missed the same Tamil proposal. This small and partly ambiguous result does not establish that the ledger reduces hallucinations. The test also identified native-script combining marks being stripped during prompt masking. See [the evaluation](docs/memory-evaluation.md).
@@ -221,4 +231,14 @@ Evaluation summaries include the fixture SHA-256 and reference clock alongside r
 The default combined role preserves the demo. Split web and worker roles require PostgreSQL coordination. Workers sweep durable reminder and recovery state to pick up work created by web replicas. A pilot tenant allowlist limits outbound queueing and dispatch when configured. Production outbound is blocked until a live channel adapter is integrated.
 
 The staging compose file uses one image for both roles. PostgreSQL and secrets are supplied externally. Live canary approval depends on a verified provider, recovery rehearsal and client sign-off.
+
+# Audit remediation
+
+Shipment associations now allow a recipient to have multiple active NDRs. Inbound messages require an explicit conversation when routing is ambiguous, except STOP, which suppresses the recipient. Operator submissions carry a stable retry identifier. Indian phone-shaped sender IDs share a tenant-scoped suppression key across channels.
+
+Dispatch reserves a send under the recipient lock before calling the provider. STOP blocks later reservations. A reserved request may already be in flight. Expired sends require review because the provider may have accepted them.
+
+The WhatsApp transport uses approved templates and a single configured pilot tenant. It requires a signed normalization gateway for inbound events and receipts. The provider does not guarantee application idempotency for a send, so unknown outcomes require reconciliation.
+
+The local evaluation now configures simulated pincode serviceability per rejection scenario. The prior mock treated all six-digit codes except 999999 as serviceable. The resulting score measures the corrected simulation and local rules. Live model and provider quality still require separate verification.
 

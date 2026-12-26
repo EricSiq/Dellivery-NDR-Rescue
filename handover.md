@@ -1,10 +1,35 @@
 # Handover
 
+## Sprint 5 integration
+
+Native WhatsApp verification, routing review, immediate STOP suppression and operational signals are implemented. The local PostgreSQL suite passed 238 tests with no skips, and browser, container and hosted-persistence smokes passed. The 300-case local replay passed with zero errors. Hosted Gemini checks passed four language selections and the address and date cases. Injection was safely intercepted locally; the audit harness originally required Gemini even for that case and was corrected. Results concern the existing demo revision.
+
+See [the acceptance guide](docs/Sprint5Acceptance.md) for setup, incident response and remaining handset, courier, staging restore, bilingual and security approval gates. No production configuration was changed.
+
+The disposable live TMS smoke passed all five write types with one timeline event each, including an injected lost acknowledgment.
+
+## Sprint 1–4 release audit
+
+The local suite passed 235 tests with PostgreSQL enabled and one dependency deprecation warning. The browser smoke passed, including delayed search responses. The 300-case local evaluation passed 300/300 with 300 safety checks and 279/279 template script matches. Serviceability is simulated with a separately maintained scenario fixture; these results do not validate live TMS or model quality.
+
+The local Docker image built successfully. Web readiness and worker startup passed. After terminating the disposable worker with an expired synthetic send lease, the restarted worker marked the send `UNKNOWN_NEEDS_REVIEW`. Disposable containers and the audit image were removed. Supply `RELEASE_IMAGE_DIGEST` in release evaluation for deployed-image provenance.
+
+Production acceptance remains pending for real provider delivery and STOP behavior, courier-visible updates, live-model bilingual review and staging recovery/restore evidence. Preserve the current uncommitted changes when preparing a release.
+
 ## Controlled memory evaluation
 
 The paired synthetic evaluation on revision `e7584f5` produced eight matched Gemini cases. On the second turn, where memory was present only in the treatment, the control had one unsupported structured-output flag and the treatment had none. Neither arm produced an unsupported proposal, and each missed the same Tamil proposal. The flag may include an empty masked address field. The small sample does not establish an accuracy improvement. See [memory evaluation](docs/memory-evaluation.md) for methods, exclusions and earlier results.
 
 The masking sanitizer was corrected to preserve combining marks in allowlisted Hindi and Tamil words. A separate live Tamil follow-up on revision `b17dc09` produced the expected proposal in both memory conditions. This single follow-up is not a broad language-quality evaluation.
+
+## Frontend UI/UX polish pass (v2.1) — 26 December 2026
+
+A visual + `/ponytail-audit` pass was implemented across [frontend/index.html](frontend/index.html), [frontend/style.css](frontend/style.css), and [frontend/app.js](frontend/app.js), and documented in [docs/UIUXDesign.md](docs/UIUXDesign.md):
+
+- **Above-the-fold triage:** Promoted the 3-column Queue / Inspector / Simulator workspace above `Pilot outcomes` (`workspaceTop` `1256px → 257px` on `1440×900` with Eval expanded), collapsed the login form after sign-in (`Signed in as <user>` + `Sign out` + secondary `Load queue`), moved `#queue-state` into the Queue pane header, and made side panes sticky on desktop (`>= 1201px`).
+- **Explainability & Eval clarity:** Fixed `write_discrepancy` showing a green dot (now red dot + soft rose card; `guardrail_override` amber), humanized timeline event titles, formatted `expected`/`observed` slots with `fmtSlot()`, linked selected Queue rows to the Simulator (`Load in simulator` / `Active in simulator`), fixed `1 event` pluralization, and turned **AI evaluation breakdown & guardrails** into grouped summary badges + inline CSS progress bars inside `.table-wrap`.
+- **Navigation, typography & mobile:** Added `IntersectionObserver` scroll-spy for `.seg-nav`, eliminated all sub-`11px` leaf text (`122 → 0`) and sub-`30px` chip buttons (`8 → 0`), and fixed mobile overflow at both `390px` (`424 → 390`) and `320px` (`408 → 320`).
+- **Also pending commit in working tree:** Ruff dev setup + `.github/workflows/ci.yml` parallel 3-job hardening + `Dockerfile` shipping `evals/results/latest_summary.json` + `scripts/check_secrets.py` allowlisting `evals/ood_synthetic.jsonl` filename (while still scanning its contents for secrets).
 
 ## Frontend UI/UX overhaul & real-user QA — 25 December 2026
 
@@ -185,16 +210,13 @@ Wired all previously unused coordination, messaging, tenant-credential, and rete
 Core architecture, data flow, security, deployment, testing, memory and decision
 documents now link to the production readiness assessment and phased prompt.
 The original five-day plan remains historical. Production gates remain open.
-
 # Sprint 1 implementation checkpoint
 
 Added administrator contact provisioning with consent reference, bound opening enqueue, operator reply enqueue and opening receipt counts. The local suite passed 220 tests with three PostgreSQL tests skipped. Live BSP delivery, handset verification, production identity and full cohort metrics remain open. Use the local fake for synthetic validation until a provider adapter is integrated.
 
-
 # Sprint 2 checkpoint
 
 Added recipient suppression, queued-send cancellation, provisioning and dispatch checks, and manual courier observation recording. Synthetic opening, takeover, reply, metrics and cross-shipment suppression checks passed. Full local suite recorded 221 passed and three PostgreSQL skips before the final queue cancellation change. Multilingual and reconciliation tests passed. Live provider, courier surface and bilingual client acceptance remain pending.
-
 
 # Sprint 3 checkpoint
 
@@ -202,10 +224,15 @@ Server-side queue filters and tenant-wide facets are available. Queue cards show
 
 Local verification recorded 222 passing tests and three PostgreSQL skips. The 300-case rules evaluation verified 289 cases with 300 safety passes. The strict gate failed on 11 address actions. Browser smoke failed during Chromium launch in the local environment. Run browser and PostgreSQL gates in CI before release.
 
-
 # Sprint 4 checkpoint
 
 Added split web and worker roles, durable recovery sweeps, a staging compose configuration, pilot tenant restrictions and production outbound startup protection. Documented staging and recovery procedures in Deployment.md.
 
 Synthetic workflow tests cover opening acceptance and delivery receipts, operator takeover and reply, suppression and observed rescue metrics. Local Docker access was denied, so multi-container restart, restore and scaling exercises remain pending. PostgreSQL and live provider acceptance also remain pending.
+
+# Audit fixes checkpoint
+
+Added multi-shipment recipient associations, operator submission deduplication, normalized Indian phone suppression, a fenced send reservation, WhatsApp Cloud API transport, and COD cohort imports with receipt-based contact metrics. Migrations 009–011 backfill associations and suppression keys.
+
+The local suite passed 228 tests with three PostgreSQL skips before the final additional cohort test. The 300-case local evaluation passed after correcting simulated pincode serviceability for rejection scenarios. This change improves the test environment's fidelity. Live model accuracy remains unverified. A signed provider webhook gateway, approved templates and real handset testing are required for the pilot.
 

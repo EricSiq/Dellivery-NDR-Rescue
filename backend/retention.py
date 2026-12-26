@@ -232,7 +232,10 @@ def run_retention(
                 _scrub_conversation(session, conv)
 
         expired_inbound = list(session.scalars(
-            select(InboundEvent).where(InboundEvent.tenant_id == tenant_id, InboundEvent.received_at < cutoff).limit(limit)
+            select(InboundEvent).where(
+                InboundEvent.tenant_id == tenant_id, InboundEvent.received_at < cutoff,
+                InboundEvent.status.not_in(["persisted", "processing", "routing_review"]),
+            ).limit(limit)
         ))
         for evt in expired_inbound:
             if evt.conversation_id and _has_active_hold(session, tenant_id, evt.conversation_id):
