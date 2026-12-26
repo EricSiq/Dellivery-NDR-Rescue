@@ -216,3 +216,9 @@ Queue search, brand, reason and claim filters are applied before pagination with
 
 Evaluation summaries include the fixture SHA-256 and reference clock alongside revision, model and policy metadata. Script matching measures template selection. Live model quality and PostgreSQL concurrency require their own evidence.
 
+# Sprint 4 process roles and rollout
+
+The default combined role preserves the demo. Split web and worker roles require PostgreSQL coordination. Workers sweep durable reminder and recovery state to pick up work created by web replicas. A pilot tenant allowlist limits outbound queueing and dispatch when configured. Production outbound is blocked until a live channel adapter is integrated.
+
+The staging compose file uses one image for both roles. PostgreSQL and secrets are supplied externally. Live canary approval depends on a verified provider, recovery rehearsal and client sign-off.
+

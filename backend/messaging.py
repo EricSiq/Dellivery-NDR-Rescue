@@ -40,6 +40,11 @@ def recipient_suppressed(session, tenant, channel, sender):
     return session.get(RecipientSuppression, (tenant, channel, sender)) is not None
 
 
+def tenant_in_pilot(tenant):
+    allowed = {value.strip() for value in get_settings().pilot_tenant_allowlist.split(",") if value.strip()}
+    return not allowed or tenant in allowed
+
+
 def suppress_recipient(session, tenant, channel, sender):
     lock_recipient(session, tenant, channel, sender)
     if not recipient_suppressed(session, tenant, channel, sender):
@@ -172,6 +177,8 @@ def enqueue_outbound_in_session(
 ) -> dict:
     if channel not in VALID_CHANNELS:
         raise ValueError("Unsupported messaging channel")
+    if not tenant_in_pilot(tenant_id):
+        raise PermissionError("Tenant outside pilot")
     if template_name not in APPROVED_TEMPLATES:
         raise ValueError("Unapproved messaging template")
     now = now or datetime.now(timezone.utc)
@@ -340,6 +347,7 @@ async def dispatch_outbound_one(
         idem_key = msg.idempotency_key
         attempts = int(msg.attempts or 0)
         sealed_payload = msg.payload
+        outside_pilot = not tenant_in_pilot(msg.tenant_id)
         if kind != "opt_out_ack":
             bindings = list(session.scalars(select(ChannelBinding).where(
                 ChannelBinding.tenant_id == msg.tenant_id,
@@ -350,6 +358,11 @@ async def dispatch_outbound_one(
             suppressed = suppressed or any(recipient_suppressed(
                 session, msg.tenant_id, channel, binding.sender_id
             ) for binding in bindings)
+
+    if outside_pilot:
+        return "CANCELLED" if _finish_outbound(
+            sessions, message_id, worker_id, token, status="CANCELLED", error_class="outside_pilot"
+        ) else "stale_lease"
 
     if suppressed and kind != "opt_out_ack":
         return "CANCELLED" if _finish_outbound(

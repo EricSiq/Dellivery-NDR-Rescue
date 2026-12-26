@@ -26,3 +26,13 @@ For a bad release, pause automated outbound work, retain audit and ambiguous int
 ## Submission gate
 
 Verify the remote is the authorized public repository, no secrets or sensitive data appear in tracked files or history, and required README and architecture documentation exist when implementation is submitted. The challenge asks for commits across five days. Record work honestly and do not fabricate commit dates. A working public live link, feature status, test results and AI usage log belong in the eventual README.
+# Split web and worker staging
+
+The default `PROCESS_ROLE=combined` preserves the demo deployment. For separate services, set `PROCESS_ROLE=web` on the API and `PROCESS_ROLE=worker` on the worker. Both require `REQUIRE_POSTGRES=true`, `COORDINATOR_MODE=database` and the same PostgreSQL database and encryption keys. Keep eval hooks disabled in staging.
+
+For local staging, create an ignored `.env.staging` with the database URL, encryption keys and authentication settings. Use an isolated PostgreSQL database. Run `docker compose -f compose.sprint4.yaml build web`, then `docker compose -f compose.sprint4.yaml up -d`. The worker uses the same image. Verify `/health/ready`, worker heartbeats and queue age. Stop the worker during a synthetic job, restart it and inspect the outbox for duplicate effects. Scale the web service behind a load balancer when testing multiple replicas.
+
+For hosted staging, configure a separate background service running `.venv/bin/python -m backend.worker` with the same image digest and environment. Hosting plans and database costs depend on the selected platform. The demo Render blueprint remains available for its existing deployment.
+
+Set `PILOT_TENANT_ALLOWLIST` to comma-separated tenant IDs to restrict queued sends. Production outbound startup currently fails until a live provider adapter is integrated. Before a canary, rehearse backup restoration with sends disabled, reconcile suppression and idempotency records, verify courier visibility and obtain client approval. Record recovery time and data loss against agreed objectives.
+

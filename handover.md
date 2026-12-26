@@ -202,3 +202,10 @@ Server-side queue filters and tenant-wide facets are available. Queue cards show
 
 Local verification recorded 222 passing tests and three PostgreSQL skips. The 300-case rules evaluation verified 289 cases with 300 safety passes. The strict gate failed on 11 address actions. Browser smoke failed during Chromium launch in the local environment. Run browser and PostgreSQL gates in CI before release.
 
+
+# Sprint 4 checkpoint
+
+Added split web and worker roles, durable recovery sweeps, a staging compose configuration, pilot tenant restrictions and production outbound startup protection. Documented staging and recovery procedures in Deployment.md.
+
+Synthetic workflow tests cover opening acceptance and delivery receipts, operator takeover and reply, suppression and observed rescue metrics. Local Docker access was denied, so multi-container restart, restore and scaling exercises remain pending. PostgreSQL and live provider acceptance also remain pending.
+

@@ -4,6 +4,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    process_role: str = "combined"
+    pilot_tenant_allowlist: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
     database_url: str = "sqlite:///./rescue.db"
     require_postgres: bool = False

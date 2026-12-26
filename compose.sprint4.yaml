@@ -1,0 +1,24 @@
+services:
+  web:
+    build: .
+    image: dellivery-ndr-staging:local
+    env_file: .env.staging
+    environment:
+      PROCESS_ROLE: web
+      COORDINATOR_MODE: database
+      REQUIRE_POSTGRES: "true"
+      ENABLE_EVAL_HOOKS: "false"
+    ports:
+      - "127.0.0.1:8000:8000"
+  worker:
+    image: dellivery-ndr-staging:local
+    env_file: .env.staging
+    environment:
+      PROCESS_ROLE: worker
+      COORDINATOR_MODE: database
+      REQUIRE_POSTGRES: "true"
+      ENABLE_EVAL_HOOKS: "false"
+    command: [".venv/bin/python", "-m", "backend.worker"]
+    healthcheck:
+      disable: true
+    stop_grace_period: 60s

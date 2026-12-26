@@ -29,6 +29,8 @@ _CORR_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")
 
 
 def validate_hosted_configuration(config):
+    if config.auth_mode.strip().lower() == "production" and config.outbound_messaging_enabled:
+        raise RuntimeError("Production outbound requires a live channel adapter")
     validate_auth_configuration(config)
     if config.messaging_webhooks_enabled and not (config.messaging_webhook_secret or "").strip():
         raise RuntimeError("MESSAGING_WEBHOOK_SECRET is required when MESSAGING_WEBHOOKS_ENABLED=true")
@@ -43,8 +45,20 @@ def validate_hosted_configuration(config):
 
 @asynccontextmanager
 async def lifespan(app):
+    if settings.process_role not in {"combined", "web", "worker"}:
+        raise RuntimeError("PROCESS_ROLE must be combined, web or worker")
+    if settings.process_role != "combined" and settings.coordinator_mode != "database":
+        raise RuntimeError("Split roles require COORDINATOR_MODE=database")
+    if settings.process_role != "combined" and not settings.require_postgres:
+        raise RuntimeError("Split roles require REQUIRE_POSTGRES=true")
     validate_hosted_configuration(settings)
     initialize()
+    if settings.process_role == "web":
+        try:
+            yield
+        finally:
+            engine.dispose()
+        return
     from backend.memory import prune, start_cleanup, stop_cleanup
     with Session.begin() as session:
         prune(session)
@@ -56,9 +70,13 @@ async def lifespan(app):
     from backend.retention import start_retention_scheduler, stop_retention_scheduler
     start_outbound_worker()
     start_retention_scheduler()
+    from backend.worker import start_sweep, stop_sweep
+    if settings.process_role == "worker":
+        start_sweep()
     try:
         yield
     finally:
+        await stop_sweep()
         await stop_retention_scheduler()
         await stop_outbound_worker()
         await reminders.stop()
