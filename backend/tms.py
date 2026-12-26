@@ -191,6 +191,10 @@ def effect_landed(
 ) -> bool:
     if not _timeline_corroborates(shipment, action, payload, key=key, pre_timeline_count=pre_timeline_count):
         return False
+    return state_matches(shipment, action, payload)
+
+
+def state_matches(shipment: dict, action: str, payload: dict) -> bool:
     if action == "reattempt":
         attempt = shipment.get("next_attempt") or {}
         return shipment.get("status") == "REATTEMPT_SCHEDULED" and all(
@@ -243,6 +247,9 @@ async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dic
             shipment = await client.shipment(awb)
             if effect_landed(shipment, action, payload, key=key, pre_timeline_count=pre_timeline_count):
                 return "SUCCEEDED_RECONCILED"
+            if state_matches(shipment, action, payload):
+                # Matching state alone cannot establish which operation caused it.
+                raise WriteDiscrepancy(action, payload, shipment) from None
             if action == "reattempt" and (shipment.get("status") == "REATTEMPT_SCHEDULED"
                                           or shipment.get("next_attempt")):
                 # An existing booking with a different slot needs review, even

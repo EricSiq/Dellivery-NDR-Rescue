@@ -75,6 +75,22 @@ def _has_unresolved_outbox(session, conversation_id: str) -> bool:
     )).first() is not None
 
 
+def _has_linked_payload(session, conv: Conversation) -> bool:
+    outbound = session.scalars(select(OutboundMessage).where(
+        OutboundMessage.tenant_id == conv.tenant_id, OutboundMessage.conversation_id == conv.id,
+        OutboundMessage.status.in_(["QUEUED", "ACCEPTED", "DELIVERED", "READ", "FAILED", "CANCELLED"]),
+    ))
+    if any(msg.status == "QUEUED" or msg.payload != {"redacted": True} for msg in outbound):
+        return True
+    inbound_payloads = session.scalars(select(InboundEvent.payload).where(
+        InboundEvent.tenant_id == conv.tenant_id, InboundEvent.conversation_id == conv.id,
+        InboundEvent.status.not_in(["persisted", "processing", "routing_review"]),
+        InboundEvent.payload.is_not(None),
+    ))
+    # JSON null may be stored as a JSON value rather than SQL NULL.
+    return any(payload is not None for payload in inbound_payloads)
+
+
 def _scrub_conversation(session, conv: Conversation) -> dict:
     """Scrub sensitive customer text/drafts while preserving opt-out suppression and audit metadata."""
     events_scrubbed = 0
@@ -238,6 +254,8 @@ def run_retention(
             has_pii = bool(conv.pending) or any(
                 any(k in e for k in _SENSITIVE_EVENT_KEYS) for e in (conv.events or [])
             )
+            if not has_pii:
+                has_pii = _has_linked_payload(session, conv)
             if not has_pii:
                 continue
             candidates += 1

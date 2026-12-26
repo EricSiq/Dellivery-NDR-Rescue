@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, Session
-from backend.tms import TMSClient, WriteDiscrepancy, effect_landed, reconcile_write, retry_after_seconds
+from backend.tms import TMSClient, WriteDiscrepancy, state_matches, effect_landed, reconcile_write, retry_after_seconds
 from backend.clock import today_ist
 from backend.policy import action_allowed
 
@@ -140,6 +140,8 @@ async def recover_one_fenced(key, worker_id, fencing_token, sessions=None, clien
         if effect_landed(shipment, action, payload, key=key, pre_timeline_count=pre_timeline_count):
             new_status = "SUCCEEDED_RECONCILED"
         else:
+            if state_matches(shipment, action, payload):
+                raise WriteDiscrepancy(action, payload, shipment)
             with sessions() as session:
                 conv = session.get(Conversation, conversation_id)
                 suppressed = bool(conv.suppressed) if conv else True

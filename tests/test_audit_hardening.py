@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from backend import eval_api, messaging, retention, store, whatsapp
-from backend.tms import effect_landed
+from backend.tms import WriteDiscrepancy, effect_landed, reconcile_write
 from test_runtime_integration import _db
 
 
@@ -42,6 +42,56 @@ def test_uncertain_tms_requires_operation_evidence():
     assert not effect_landed(shipment, "reattempt", payload, key="new")
     shipment["timeline"][0]["operation_key"] = "new"
     assert effect_landed(shipment, "reattempt", payload, key="new")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("action", "payload", "shipment"), [
+    ("address_update", {"line1": "A", "landmark": "B", "city": "C", "pincode": "411021"},
+     {"address": {"line1": "A", "landmark": "B", "city": "C", "pincode": "411021"}}),
+    ("prepaid", {}, {"payment_mode": "PREPAID_PENDING", "payment_link": "synthetic"}),
+    ("rto", {}, {"status": "RTO_CONFIRMED"}),
+    ("opt_out", {}, {"opted_out": True}),
+])
+async def test_matching_state_without_operation_evidence_never_retries(action, payload, shipment):
+    class Client:
+        writes = 0
+
+        async def write(self, *args):
+            self.writes += 1
+            raise httpx.ReadTimeout("synthetic lost response")
+
+        async def shipment(self, awb):
+            return shipment
+
+    client = Client()
+    with pytest.raises(WriteDiscrepancy):
+        await reconcile_write(client, "A", action, payload, "operation")
+    assert client.writes == 1
+
+
+def test_retention_scrubs_linked_payload_even_without_transcript(tmp_path, monkeypatch):
+    engine, sessions, _ = _db(tmp_path, monkeypatch)
+    now = datetime.now(timezone.utc)
+    try:
+        with sessions.begin() as session:
+            for cid, age in [("clean", 50), ("linked", 40)]:
+                session.add(store.Conversation(id=cid, tenant_id="t", awb=cid, ndr_id=cid,
+                    credential="unused", created_at=now - timedelta(days=age), events=[]))
+            session.add(store.OutboundMessage(id="out", idempotency_key="out", tenant_id="t",
+                conversation_id="linked", channel="whatsapp", kind="reply",
+                template_name="operator_reply", payload={"encrypted": "synthetic"}, status="ACCEPTED"))
+            session.add(store.InboundEvent(provider_event_id="in", tenant_id="t", channel="whatsapp",
+                external_id="phone", conversation_id="linked", payload_hash="hash",
+                payload={"encrypted": "synthetic"}, status="processed"))
+        first = retention.run_retention(sessions, "t", dry_run=False, batch_size=1, retention_days=30, now=now)
+        second = retention.run_retention(sessions, "t", dry_run=False, batch_size=1, retention_days=30, now=now)
+        assert first["scrubbed"] == 1
+        assert second["scrubbed"] == 0
+        with sessions() as session:
+            assert session.get(store.OutboundMessage, "out").payload == {"redacted": True}
+            assert session.get(store.InboundEvent, "in").payload is None
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,6 @@
 /* Dellivery NDR Rescue Console — zero-dependency, XSS-safe (textContent only) UI. */
 let authorization = "";
+let authEpoch = 0;
 let loadedRows = [];
 let lastPageCount = 0;
 let selectedConversationId = "";
@@ -85,10 +86,12 @@ function fmtNumber(value, digits = 0) {
 
 /* Render free-tier friendly fetch helper: surfaces a calm waking hint after 3.5s. */
 async function timedFetch(path, options = {}) {
+  const epoch = authEpoch;
   const previousText = statusEl.textContent;
   const previousTone = statusStrip.dataset.tone || "info";
   let showedWakeHint = false;
   const timer = setTimeout(() => {
+    if (epoch !== authEpoch) return;
     showedWakeHint = true;
     setStatus("Waiting for sandbox server (Render free tier may take ~30s to wake)…", "busy");
   }, 3500);
@@ -96,7 +99,7 @@ async function timedFetch(path, options = {}) {
     return await fetch(path, options);
   } finally {
     clearTimeout(timer);
-    if (showedWakeHint && statusEl.textContent.startsWith("Waiting for sandbox server")) {
+    if (epoch === authEpoch && showedWakeHint && statusEl.textContent.startsWith("Waiting for sandbox server")) {
       setStatus(previousText, previousTone);
     }
   }
@@ -117,26 +120,37 @@ function requireAuth() {
 
 async function load(path) {
   requireAuth();
+  const epoch = authEpoch;
   const response = await timedFetch(path, { headers: { Authorization: authorization } });
   if (!response.ok) throw new Error(await formatHttpError(response));
-  return response.json();
+  const data = await response.json();
+  if (epoch !== authEpoch) throw new Error("Session changed.");
+  return data;
 }
 
 async function post(path, body) {
   requireAuth();
+  const epoch = authEpoch;
   const response = await timedFetch(path, {
     method: "POST",
     headers: { Authorization: authorization, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(await formatHttpError(response));
-  return response.json();
+  if (!response.ok) {
+    const error = new Error(await formatHttpError(response));
+    error.status = response.status;
+    throw error;
+  }
+  const data = await response.json();
+  if (epoch !== authEpoch) throw new Error("Session changed.");
+  return data;
 }
 
 let workspaceGeneration = 0;
 
 async function refreshWorkspace(append = false) {
   const generation = ++workspaceGeneration;
+  const epoch = authEpoch;
   const filter = document.getElementById("queue-state").value;
   const offset = append ? loadedRows.length : 0;
   const params = new URLSearchParams();
@@ -150,7 +164,7 @@ async function refreshWorkspace(append = false) {
   if (document.getElementById("queue-claim-only").checked) params.set("claim_only", "true");
   if (offset) params.set("offset", String(offset));
   const query = params.toString() ? "?" + params.toString() : "";
-  const [rows, ...workspace] = await Promise.all([
+  const results = await Promise.all([
     load("/api/ops/conversations" + query),
     ...(append ? [] : [
       load("/api/ops/poller"),
@@ -158,7 +172,12 @@ async function refreshWorkspace(append = false) {
       load("/api/ops/outbox"),
       load("/api/ops/eval-summary"),
     ]),
-  ]);
+  ]).catch(error => {
+    if (epoch !== authEpoch) return null;
+    throw error;
+  });
+  if (!results || epoch !== authEpoch) return loadedRows;
+  const [rows, ...workspace] = results;
   if (generation !== workspaceGeneration) return loadedRows;
   lastPageCount = rows.length;
   loadedRows = append ? [...loadedRows, ...rows.filter(r => !loadedRows.some(e => e.id === r.id))] : rows;
@@ -664,7 +683,12 @@ function renderInspector(row) {
     }
     try {
       let pendingSubmission = pendingOperatorSubmissions.get(row.id);
-      if (!pendingSubmission || pendingSubmission.text !== reply.value) {
+      if (pendingSubmission && pendingSubmission.text !== reply.value) {
+        reply.value = pendingSubmission.text;
+        setStatus("Resolve the previous submission first. Retry it with the original text.", "warn");
+        return;
+      }
+      if (!pendingSubmission) {
         pendingSubmission = { text: reply.value, submission_id: crypto.randomUUID() };
         pendingOperatorSubmissions.set(row.id, pendingSubmission);
       }
@@ -674,7 +698,10 @@ function renderInspector(row) {
       await loadDeliveryStatus();
       reply.value = "";
       pendingOperatorSubmissions.delete(row.id);
-    } catch (error) { setStatus(error.message, "error"); }
+    } catch (error) {
+      if ([400, 401, 403, 404, 422].includes(error.status)) pendingOperatorSubmissions.delete(row.id);
+      setStatus(error.message, "error");
+    }
     finally { sendReply.disabled = false; }
   };
   replyForm.append(reply, sendReply);
@@ -842,6 +869,7 @@ function setConnectedUi(connected, username = "") {
 }
 
 signOutBtn.onclick = () => {
+  ++authEpoch;
   ++workspaceGeneration;
   authorization = "";
   pendingOperatorSubmissions.clear();
@@ -879,16 +907,19 @@ document.getElementById("auth-method").addEventListener("change", (event) => {
 
 document.getElementById("login").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const epoch = ++authEpoch;
   const username = document.getElementById("username").value;
   const password = document.getElementById("password").value;
   const bearer = document.getElementById("auth-method").value === "bearer";
   authorization = bearer ? "Bearer " + password.trim() : "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), b => String.fromCharCode(b)).join(""));
   try {
     const rows = await refreshWorkspace();
+    if (epoch !== authEpoch) return;
     setConnectedUi(true, bearer ? "token user" : username);
     document.getElementById("password").value = "";
     setStatus(rows.length + " conversations loaded", "ok");
   } catch (error) {
+    if (epoch !== authEpoch) return;
     authorization = "";
     setConnectedUi(false);
     setStatus(error.message, "error");

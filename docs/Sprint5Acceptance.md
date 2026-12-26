@@ -1,5 +1,11 @@
 # Sprint 5 integration and release evidence
 
+The follow-up audit added regression coverage for linked-only retention,
+unkeyed matching TMS state and worker recovery. The final local PostgreSQL
+suite passed 262 tests. Chrome smoke passed after correcting the sign-out
+refresh race. Provider billing remains estimated from observed send states
+and configured unit costs until invoice evidence is supplied.
+
 ## Acceptance review for 58183f9
 
 The following review covers the Sprint 5 branch. Render's existing web service

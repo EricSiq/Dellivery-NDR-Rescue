@@ -1,5 +1,14 @@
 # Handover
 
+The follow-up audit verified the twelve reported controls against the Sprint 5
+branch. Retention now also finds linked payloads when a conversation has no
+remaining transcript. Uncertain TMS writes with matching state and no matching
+operation evidence move to review without another POST, including on restart.
+The console rejects responses from earlier sessions and retains the original
+operator submission until the outcome is known. The full disposable PostgreSQL
+suite passed 262 tests with one dependency warning. Chrome smoke and JavaScript
+syntax checks passed. Real provider billing and handset delivery remain pending.
+
 Audit hardening adds proposal confirmation codes, recipient snapshots, strict reconciliation evidence, retention fixes and sign-out cleanup. Local PostgreSQL tests passed 256 cases. Browser, container, split-service and restore smokes passed. The 300-case local rules replay passed. Live provider templates, courier visibility and bilingual acceptance remain unverified.
 
 The cryptography upgrade to 50.0.2 passed 249 PostgreSQL tests, browser smoke and all three container smokes. The runtime OSV audit reports no known vulnerabilities. CI now repeats the dependency audit.

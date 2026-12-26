@@ -13,6 +13,31 @@ from backend.tms import TMSClient
 
 
 @pytest.mark.asyncio
+async def test_recovery_reviews_matching_state_without_operation_key(monkeypatch, tmp_path):
+    monkeypatch.setattr(get_settings(), "encryption_key", Fernet.generate_key().decode())
+    engine = create_engine(f"sqlite:///{tmp_path / 'unkeyed.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(recovery, "Session", sessions)
+    mock = MockTMS({"AWB": {"status": "RTO_CONFIRMED", "timeline": ["RTO_CONFIRMED"]}})
+    monkeypatch.setattr(recovery, "TMSClient",
+                        lambda base, key, limiter: TMSClient("https://mock.test", key, limiter, mock.transport()))
+    try:
+        with sessions.begin() as session:
+            session.add(Conversation(id="c", awb="AWB", ndr_id="n",
+                credential=eval_api.cipher().encrypt(b"test").decode(), state="WRITING_TO_TMS"))
+            session.add(Outbox(key="key", conversation_id="c", action="rto",
+                payload=eval_api.seal({"reason": "synthetic"}), status="IN_FLIGHT"))
+        assert await recovery.recover_pending() == {"recovered": 0, "failed": 1}
+        assert mock.requests == [("GET", "/v1/shipments/AWB")]
+        with sessions() as session:
+            assert session.get(Outbox, "key").status == "NEEDS_REVIEW"
+            assert session.get(Conversation, "c").state == "HUMAN_TAKEOVER"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_recovery_reads_before_replaying_landed_action(monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "encryption_key", Fernet.generate_key().decode())
     engine = create_engine(f"sqlite:///{tmp_path / 'recovery.db'}")
