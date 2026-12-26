@@ -709,7 +709,13 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                                 rule="discount_demand_override", model_value=action,
                                 enforced="discount_demand", policy_version=POLICY_VERSION)]
                         action = "discount_demand"
-                    entities = {} if action == "discount_demand" else restore_entities(result.entities, vault)
+                    if parsed.intent == "address_update" and parsed.entities and action in {"address_update", "unknown"}:
+                        # Explicit, locally parsed address fields are grounded in this turn.
+                        # This also preserves a simple pincode continuation when the model
+                        # returns an unknown intent or an invalid private token.
+                        action, entities = "address_update", parsed.entities
+                    else:
+                        entities = {} if action == "discount_demand" else restore_entities(result.entities, vault)
                     if action == "reattempt" and ({"day_offset", "slot"} & entities.keys()):
                         # Ground proposed time details in this turn. Previously
                         # collected values remain in the encrypted draft.

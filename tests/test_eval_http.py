@@ -358,6 +358,37 @@ async def test_address_draft_survives_until_valid_pin(fake_environment, monkeypa
     assert fake_environment == []
 
 
+@pytest.mark.parametrize("language", ["en", "hinglish", "hindi", "tamil"])
+@pytest.mark.parametrize("initial", ["address", "bad"])
+async def test_explicit_address_recovers_from_model_misclassification(
+        fake_environment, monkeypatch, language, initial):
+    from evals.memory_actions import WORDS
+    from backend.store import Conversation
+
+    async def pincode(self, pin):
+        return {"pincode": pin, "valid": True, "serviceable": pin == "411021"}
+
+    async def extract(text, context):
+        return Extraction(detected_language="en", intent="unknown",
+                          entities={"line1": "PRIVATE999TOKEN"})
+
+    monkeypatch.setattr(eval_api.TMSClient, "pincode", pincode, raising=False)
+    monkeypatch.setattr(eval_api, "extract", extract)
+    words = WORDS[language]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        start = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = start.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        await client.post(path, json={"text": words[initial]})
+        await client.post(path, json={"text": words["pin"]})
+    with eval_api.Session() as session:
+        row = session.get(Conversation, cid)
+        assert row.state == "AWAITING_CONFIRMATION"
+        assert eval_api.unseal(row.pending["payload"]) == {
+            "line1": "42 Sample Road", "landmark": "Library", "city": "Pune", "pincode": "411021"}
+    assert fake_environment == []
+
+
 async def test_memory_is_scoped_context_and_cannot_supply_invented_slot(fake_environment, monkeypatch):
     from backend.store import ConversationMemory
     from sqlalchemy import select

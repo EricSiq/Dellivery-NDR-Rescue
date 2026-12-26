@@ -13,6 +13,7 @@ def parse_address(text: str) -> dict:
     prefix = text[:pin.start()].rstrip(" ,:.-")
     prefix = re.sub(r"(?:pincode|pin|postal code|पिनकोड|பின்கோடு)\s*[:=]?\s*$", "", prefix, flags=re.I).rstrip(" ,:")
     prefix = re.split(r"[.!।]\s*", prefix)[-1].strip()
+    prefix = re.sub(r"^(?:change|update)\s+(?:my\s+)?address\s+to\s+", "", prefix, flags=re.I)
     prefix = re.sub(r"^(?:full address\s*:\s*|it is\s+|(?:(?:my|mera|meri|मेरा|मेरी|என்)\s+)?(?:address|पता|முகவரி)\s*[:=]?\s*)", "", prefix, flags=re.I)
     city = None
     city_match = re.search(r"[,;]\s*(?:city|शहर|நகரம்)\s*[:=]\s*([^,;]+)$", prefix, re.I)

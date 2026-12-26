@@ -25,6 +25,14 @@ The local 300-case replay uses independent synthetic serviceability scenarios an
 
 For authorized direct provider checks, run `python -m evals.live_models --provider gemini --execute-live --delay-seconds 15` and repeat for Groq when configured. The opt-in hosted paired suites in `evals/memory_multilingual.py` and `evals/memory_actions.py` support synthetic language and action comparisons. Agree on quota, spend and an isolated demo tenant before extended runs. Review unsupported facts, actions, fallbacks, exclusions, cost and latency by language with bilingual reviewers. Historical results are in [memory-evaluation.md](memory-evaluation.md). Current live spot checks cannot establish population-level quality.
 
+### Bounded paired follow-up
+
+The [scheduling](../evals/results/sprint5_scheduling.json) and [action](../evals/results/sprint5_actions.json) runs used the existing hosted demo revision `abfc832`, Gemini `gemini-3.5-flash-lite` and prompt `classification-v2`. Twelve synthetic cases covered four languages. Nine pairs met the same-model, same-prompt and memory-presence requirements. Three were excluded after provider fallback or schema failure.
+
+On the second turn, both arms had 0/9 unsupported structured-fact flags, 0/9 unsupported proposals, 0/9 unsafe replies and 3/9 missed proposals. There were no discordant pairs for these measures. The matched language counts were English 3, Hindi 3, Hinglish 2 and Tamil 1. These small, selected cases do not establish a memory benefit or linguistic quality. Address values are redacted in the inspector and cannot be scored as raw model facts. This run did not capture cost or latency; the runner now records available token usage, estimated cost and end-to-end request time for future runs.
+
+The three missed proposals in the matched sample involved split or corrected addresses. The branch now prioritizes explicitly parsed, customer-grounded address fields over an unknown or misclassified model output. Eight regression cases cover split and invalid-pin recovery in all four languages, including an invalid model token. The full local PostgreSQL suite passed 246 tests and the local replay passed 300/300 after this fix. The hosted revision predates the fix, so a new live paired run remains pending.
+
 ## Operations and recovery
 
 Run separate web and worker processes with PostgreSQL, database coordination and shared encryption keys. Use `/health/ready` for web readiness and authenticated `GET /api/ops/health/workers` and `/api/ops/health/operations` for operational signals. The latter reports tenant-scoped backlog age, unknown sends, routing reviews, recent failures, provider latency and TMS review counts.

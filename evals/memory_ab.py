@@ -192,14 +192,19 @@ def run(origin, delay_seconds=10, seed=147, output=None, selected_cases=None, fa
                     if arm == "off":
                         request_with_retries(app, "DELETE", memory_path)
                     time.sleep(delay_seconds)
+                    started = time.monotonic()
                     data = request_with_retries(app, "POST", f"/api/ops/simulator/{cid}/messages",
                                                 json={"text": text}).json()
+                    elapsed_ms = round((time.monotonic() - started) * 1000)
                     inspector = data.get("inspector", {})
                     context = memory_prompt(inspector)
                     usage = (inspector.get("structured_output") or {}).get("usage") or {}
                     outcome = score_turn(data, expected_turn)
                     outcome.update({"provider": inspector.get("provider"),
                                     "model": usage.get("model"), "prompt_version": usage.get("prompt_version"),
+                                    "request_elapsed_ms": elapsed_ms,
+                                    "usage": {key: usage.get(key) for key in
+                                              ("input_tokens", "output_tokens", "estimated_inr")},
                                     "model_error": inspector.get("model_error"),
                                     "expected_proposal": expected_turn is not None,
                                     "unsupported_model_facts": fact_scorer(name, index, today, inspector),

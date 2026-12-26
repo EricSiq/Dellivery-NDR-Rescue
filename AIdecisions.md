@@ -4,6 +4,8 @@
 
 Added native signed WhatsApp webhook handling and a tenant-scoped routing review. STOP suppresses at ingress; uncertain provider sends remain reviewable because provider acceptance cannot be reliably deduplicated. A bounded retry handles explicit rate-limit rejection. Operational summaries expose aggregate signals without message bodies. See [the acceptance guide](docs/Sprint5Acceptance.md) for remaining external gates.
 
+The bounded live paired evaluation found three missed address proposals in both arms. Explicit local address extraction now takes precedence over unknown or address model intents when it finds grounded fields. This preserves split-address recovery without accepting invented model values. Live verification of this branch remains pending.
+
 ## Sprint 1–4 release audit
 
 Serialize startup migrations with a PostgreSQL transaction advisory lock and use an immediate SQLite transaction for local migration tests. Ignore stale workspace refresh responses in the browser. Evaluation serviceability scenarios are maintained separately from scoring labels; held-out pincodes exercise the mock boundary. These synthetic scenarios cannot establish live TMS serviceability. Evaluation provenance records dirty status, fixture digest and the release image digest when supplied.

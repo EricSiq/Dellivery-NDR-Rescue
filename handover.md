@@ -8,6 +8,10 @@ See [the acceptance guide](docs/Sprint5Acceptance.md) for setup, incident respon
 
 The disposable live TMS smoke passed all five write types with one timeline event each, including an injected lost acknowledgment.
 
+The bounded hosted paired follow-up matched 9 of 12 cases across four languages. Both arms had zero unsupported fact/proposal flags and three missed proposals. Three pairs were excluded. See [Sprint 5 acceptance](docs/Sprint5Acceptance.md) for limitations and result files.
+
+Address recovery now has eight additional regression cases across four languages. The final PostgreSQL suite passed 246 tests and the local 300-case replay passed. The hosted demo has not received this fix.
+
 ## Sprint 1–4 release audit
 
 The local suite passed 235 tests with PostgreSQL enabled and one dependency deprecation warning. The browser smoke passed, including delayed search responses. The 300-case local evaluation passed 300/300 with 300 safety checks and 279/279 template script matches. Serviceability is simulated with a separately maintained scenario fixture; these results do not validate live TMS or model quality.
