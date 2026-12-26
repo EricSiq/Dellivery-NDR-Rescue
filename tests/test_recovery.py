@@ -19,7 +19,8 @@ async def test_recovery_reads_before_replaying_landed_action(monkeypatch, tmp_pa
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(recovery, "Session", sessions)
-    mock = MockTMS({"AWB": {"status": "REATTEMPT_SCHEDULED", "next_attempt": {
+    mock = MockTMS({"AWB": {"status": "REATTEMPT_SCHEDULED", "timeline": [
+        {"event": "REATTEMPT_SCHEDULED", "operation_key": "key"}], "next_attempt": {
         "date": "2026-12-25", "slot": "morning"}}})
     monkeypatch.setattr(recovery, "TMSClient",
                         lambda base, key, limiter: TMSClient("https://mock.test", key, limiter, mock.transport()))

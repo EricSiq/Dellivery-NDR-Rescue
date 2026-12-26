@@ -75,7 +75,7 @@ def test_native_status_mapping_and_foreign_phone():
                      {"id": "b", "status": "failed"}],
     }}]}]}
     events = list(whatsapp.normalized_events(payload, "123"))
-    assert [event["status"] for event in events] == ["DELIVERED", "ACCEPTED", "FAILED"]
+    assert [event["status"] for event in events] == ["READ", "ACCEPTED", "FAILED"]
     assert list(whatsapp.normalized_events(payload, "456")) == []
 
 

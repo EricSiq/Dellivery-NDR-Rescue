@@ -553,6 +553,20 @@ async def provision_contact(identifier: str, body: ContactBindingRequest,
         return result
 
 
+@router.get("/conversations/{identifier}/message-status")
+def message_status(identifier: str, principal: Principal = Depends(require_viewer)):
+    from backend.store import OutboundMessage
+    tenant = resolve_tenant(principal)
+    with Session() as session:
+        row = session.get(Conversation, identifier)
+        if not row or row.tenant_id != tenant:
+            raise HTTPException(404, "Conversation not found")
+        return [{"kind": msg.kind, "status": msg.status, "created_at": msg.created_at.isoformat()}
+                for msg in session.scalars(select(OutboundMessage).where(
+                    OutboundMessage.tenant_id == tenant, OutboundMessage.conversation_id == identifier,
+                ).order_by(OutboundMessage.created_at.desc(), OutboundMessage.id.desc()).limit(20))]
+
+
 @router.post("/conversations/{identifier}/reply")
 async def operator_reply(identifier: str, body: OperatorMessage, principal: Principal = Depends(require_operator)):
     tenant = resolve_tenant(principal)
@@ -1004,7 +1018,7 @@ class DeletionRequestBody(BaseModel):
 
 
 @router.get("/health/workers")
-def workers_health(principal: Principal = Depends(require_viewer)):
+def workers_health(principal: Principal = Depends(require_admin)):
     tenant = resolve_tenant(principal)
     summary = worker_health_summary(Session, tenant_id=tenant)
     with Session() as session:

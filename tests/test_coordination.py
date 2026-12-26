@@ -123,7 +123,7 @@ async def test_recover_one_fenced_stop_race_and_crash_reconcile(tmp_path, monkey
                      "opted_out": False, "next_attempt": None, "timeline": []},
             "AWB2": {"awb": "AWB2", "ndr_id": "NDR-c2", "status": "REATTEMPT_SCHEDULED", "payment_mode": "COD",
                      "opted_out": False, "next_attempt": {"date": payload1["date"], "slot": payload1["slot"]},
-                     "timeline": [{"event": "REATTEMPT_SCHEDULED"}]},
+                     "timeline": [{"event": "REATTEMPT_SCHEDULED", "operation_key": "op2"}]},
         })
         tok1 = coordination.claim_outbox(sessions, "op1", "w1")
         limiter = coordination.DatabaseRateLimiter(sessions, limit=25)

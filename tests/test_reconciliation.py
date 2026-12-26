@@ -20,7 +20,8 @@ async def test_ambiguous_write_reads_before_retry(monkeypatch, landed):
         async def shipment(self, awb):
             calls.append(("read",))
             return {"status": "REATTEMPT_SCHEDULED" if landed else "NDR",
-                    "next_attempt": payload if landed else None}
+                    "next_attempt": payload if landed else None,
+                    "timeline": [{"event": "REATTEMPT_SCHEDULED", "operation_key": "stable-key"}] if landed else []}
 
     async def no_sleep(delay):
         pass

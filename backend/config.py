@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     quiet_hours_start_ist: int = 21
     quiet_hours_end_ist: int = 8
     retention_enabled: bool = False
+    data_retention_days: int = 30
     log_format: str = "text"
     gemini_api_key: str = ""
     groq_api_key: str = ""

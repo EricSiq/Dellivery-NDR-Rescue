@@ -302,7 +302,7 @@ async def test_sync_ndrs_checkpoint_lease_prevents_overlap(tmp_path, monkeypatch
 
 
 def test_scheduled_retention_all_tenants_respects_holds(tmp_path, monkeypatch):
-    engine, sessions, _ = _db(tmp_path, monkeypatch, retention_enabled=True, memory_retention_days=7)
+    engine, sessions, _ = _db(tmp_path, monkeypatch, retention_enabled=True, data_retention_days=7)
     try:
         old = datetime.now(timezone.utc) - timedelta(days=20)
         with sessions.begin() as session:

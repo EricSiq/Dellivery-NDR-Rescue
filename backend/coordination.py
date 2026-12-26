@@ -332,13 +332,22 @@ class DatabaseRateLimiter:
             await asyncio.sleep(delay)
 
 
+_last_heartbeat_prune = 0.0
+
+
 def record_heartbeat(sessions, worker_id: str, role: str, status: str = "ok", meta: dict | None = None) -> None:
+    global _last_heartbeat_prune
     now = datetime.now(timezone.utc)
     safe_meta = {
         k: v for k, v in (meta or {}).items()
         if isinstance(k, str) and isinstance(v, (int, float, bool, str)) and len(str(v)) <= 64
     }
     with sessions.begin() as session:
+        if time.monotonic() - _last_heartbeat_prune > 3600:
+            session.execute(delete(WorkerHeartbeat).where(
+                WorkerHeartbeat.last_seen_at < now - timedelta(days=1)
+            ))
+            _last_heartbeat_prune = time.monotonic()
         row = session.get(WorkerHeartbeat, worker_id)
         if row is None:
             session.add(WorkerHeartbeat(
@@ -370,7 +379,7 @@ def worker_health_summary(sessions, stale_seconds: int = 90, tenant_id: str | No
             if stale:
                 stale_count += 1
             items.append({
-                "worker_id": w.worker_id,
+                **({"worker_id": w.worker_id} if tenant_id is None else {}),
                 "role": w.role,
                 "status": "stale" if stale else w.status,
                 "last_seen_age_seconds": round(age, 1) if age is not None else None,

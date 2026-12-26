@@ -1,5 +1,7 @@
 # AI decisions
 
+The client-readiness audit led to proposal-specific confirmation codes for live inbound messages, recipient snapshots, strict uncertain-write evidence and template-body checks. Retention now advances past clean records and reports retained data. Receipt and UI states distinguish queued, accepted, delivered and read.
+
 The OSV runtime dependency audit reported advisories for cryptography 48.0.1. The lockfile now pins 50.0.2 and CI audits the frozen runtime dependencies. The application uses Fernet for encryption. The audit reported no known advisories after the upgrade.
 
 ## Sprint 5 integration

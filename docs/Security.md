@@ -44,6 +44,8 @@ Restrict audit writes and reads, protect against alteration and deletion, monito
 
 ## Secrets, incident response and verification
 
+Retention defaults to `DATA_RETENTION_DAYS=30` for conversation and inbound scrubbing. Memory has its separate `MEMORY_RETENTION_DAYS` setting. Deletion removes linked processed inbound payloads and terminal outbound payloads and cancels queued sends. In-flight or uncertain messages, unresolved writes, credentials, identifiers, legal holds and suppression records require separate review. The deletion response identifies retained exceptions. Obtain data-owner approval for the complete retention and credential-revocation policy.
+
 CI audits locked runtime dependencies against OSV with `uv audit --frozen --no-dev`. The cryptography update to 50.0.2 resolves the advisories reported for 48.0.1. The reported issues concern certificate verification and PKCS#7 decryption. Application encryption uses Fernet. Review new findings and upgrade affected dependencies before release. The audit requires network access and does not cover operating-system packages or replace an independent security review.
 
 Use environment-specific secret management and distinct sandbox credentials. Never commit keys, production data, database URLs or copied logs. Scan staged changes and repository history before publishing. Rotate exposed credentials, revoke access, assess impact, preserve sanitized evidence, notify the owner and document recovery. Set retention, deletion and incident contacts before real usage.

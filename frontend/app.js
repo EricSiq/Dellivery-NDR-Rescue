@@ -7,6 +7,7 @@ let conversationId = "";
 let simAwb = "";
 let seenOperatorReplies = 0;
 let lastInspector = {};
+const pendingOperatorSubmissions = new Map();
 
 const statusEl = document.getElementById("status");
 const statusStrip = document.getElementById("status-strip");
@@ -611,6 +612,7 @@ function renderInspector(row) {
   takeoverCard.append(el("h3", "", "Human takeover & handback"));
   const reply = el("input");
   reply.placeholder = "Operator reply";
+  reply.value = pendingOperatorSubmissions.get(row.id)?.text || "";
   reply.setAttribute("aria-label", "Operator reply");
   const takeoverRow = el("div", "insp-btn-row");
   const takeover = el("button", "btn btn-secondary btn-sm", "Take over");
@@ -640,7 +642,17 @@ function renderInspector(row) {
   takeoverRow.append(takeover, handback);
 
   const replyForm = el("form", "reply-row");
-  let pendingSubmission = null;
+  const deliveryStatus = el("p", "muted-note", "Delivery status unavailable.");
+  const refreshDelivery = el("button", "btn btn-secondary btn-sm", "Refresh delivery status");
+  refreshDelivery.type = "button";
+  async function loadDeliveryStatus() {
+    try {
+      const messages = await load("/api/ops/conversations/" + row.id + "/message-status");
+      deliveryStatus.textContent = messages.length
+        ? messages.map(m => m.kind + ": " + m.status).join(" · ") : "No provider messages queued.";
+    } catch { deliveryStatus.textContent = "Delivery status unavailable."; }
+  }
+  refreshDelivery.onclick = loadDeliveryStatus;
   const sendReply = el("button", "btn btn-primary btn-sm", "Send as operator");
   sendReply.type = "submit";
   replyForm.onsubmit = async (event) => {
@@ -651,19 +663,23 @@ function renderInspector(row) {
       return;
     }
     try {
+      let pendingSubmission = pendingOperatorSubmissions.get(row.id);
       if (!pendingSubmission || pendingSubmission.text !== reply.value) {
         pendingSubmission = { text: reply.value, submission_id: crypto.randomUUID() };
+        pendingOperatorSubmissions.set(row.id, pendingSubmission);
       }
       sendReply.disabled = true;
       await post("/api/ops/conversations/" + row.id + "/reply", pendingSubmission);
-      setStatus("Operator reply sent", "ok");
+      setStatus("Operator reply recorded or queued. Check delivery status.", "info");
+      await loadDeliveryStatus();
       reply.value = "";
-      pendingSubmission = null;
+      pendingOperatorSubmissions.delete(row.id);
     } catch (error) { setStatus(error.message, "error"); }
     finally { sendReply.disabled = false; }
   };
   replyForm.append(reply, sendReply);
-  takeoverCard.append(takeoverRow, replyForm);
+  takeoverCard.append(takeoverRow, replyForm, deliveryStatus, refreshDelivery);
+  if (authorization) loadDeliveryStatus();
   detail.append(takeoverCard);
 
   // TMS Discrepancy Recovery controls
@@ -826,9 +842,27 @@ function setConnectedUi(connected, username = "") {
 }
 
 signOutBtn.onclick = () => {
+  ++workspaceGeneration;
   authorization = "";
+  pendingOperatorSubmissions.clear();
   loadedRows = [];
   selectedConversationId = "";
+  conversationId = "";
+  simAwb = "";
+  lastInspector = {};
+  for (const id of ["detail", "metrics", "metrics-basis", "kpi-grid", "eval-summary-wrap",
+    "outbox", "outbox-table-wrap", "chat", "inspector", "inspector-cards", "awb-suggestions", "brands"]) {
+    document.getElementById(id)?.replaceChildren();
+  }
+  document.getElementById("metrics-updated").textContent = "AWAITING LOAD";
+  document.getElementById("outbox-count").textContent = "0 OPS";
+  for (const id of ["awb", "message"]) document.getElementById(id).value = "";
+  for (const id of ["queue-brand", "queue-reason"]) {
+    const select = document.getElementById(id);
+    while (select && select.options.length > 1) select.remove(1);
+    if (select) select.selectedIndex = 0;
+  }
+  document.getElementById("load-more").hidden = true;
   document.getElementById("password").value = "";
   setConnectedUi(false);
   renderQueue();

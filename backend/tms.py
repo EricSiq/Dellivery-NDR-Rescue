@@ -111,7 +111,10 @@ class TMSClient:
             await asyncio.sleep(max(delay, min(2 ** attempt, 8)) + random.uniform(0, 0.25))
 
     async def shipment(self, awb: str):
-        return await self.request("GET", f"/v1/shipments/{awb}")
+        shipment = await self.request("GET", f"/v1/shipments/{awb}")
+        if shipment.get("awb") != awb:
+            raise httpx.ReadError("TMS shipment identity mismatch")
+        return shipment
 
     async def pincode(self, pin: str):
         return await self.request("GET", f"/v1/pincodes/{pin}")
@@ -148,7 +151,7 @@ def _timeline_corroborates(
 ) -> bool:
     """Require a matching timeline event (scoped past pre_timeline_count or tagged with key) when timeline is present."""
     if "timeline" not in shipment:
-        return True
+        return key is None
     timeline = shipment.get("timeline")
     if not isinstance(timeline, list):
         return False
@@ -162,10 +165,12 @@ def _timeline_corroborates(
         start = max(0, pre_timeline_count)
     for entry in timeline[start:]:
         if isinstance(entry, str) and entry == expected:
-            return True
+            if key is None:
+                return True
+            continue
         if isinstance(entry, dict) and entry.get("event") == expected:
             entry_key = entry.get("idempotency_key") or entry.get("operation_key")
-            if key and entry_key is not None and str(entry_key) != str(key):
+            if key and (entry_key is None or str(entry_key) != str(key)):
                 continue
             if action == "reattempt":
                 if "date" in entry and entry["date"] != payload.get("date"):
@@ -223,9 +228,13 @@ async def reconcile_write(client: TMSClient, awb: str, action: str, payload: dic
             before_attempt()
         try:
             response = await client.write(awb, action, payload, key)
-            if not effect_landed(response, action, payload, key=key, pre_timeline_count=pre_timeline_count):
+            if response.get("awb") is not None and response["awb"] != awb:
+                raise WriteDiscrepancy(action, payload, {})
+            # A successful POST is direct acknowledgment. Operation-key evidence
+            # is mandatory when recovering an uncertain outcome.
+            if not effect_landed(response, action, payload, key=None, pre_timeline_count=pre_timeline_count):
                 response = await client.shipment(awb)
-                if not effect_landed(response, action, payload, key=key, pre_timeline_count=pre_timeline_count):
+                if not effect_landed(response, action, payload, key=None, pre_timeline_count=pre_timeline_count):
                     raise WriteDiscrepancy(action, payload, response)
             return "SUCCEEDED"
         except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as error:

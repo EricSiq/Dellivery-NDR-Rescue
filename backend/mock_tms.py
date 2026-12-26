@@ -9,6 +9,8 @@ import httpx
 class MockTMS:
     def __init__(self, shipments=None):
         self.shipments = deepcopy(shipments or {})
+        for awb, shipment in self.shipments.items():
+            shipment.setdefault("awb", awb)
         self.operations = {}
         self.drop_next_ack = False
         self.wrong_next_slot = False
@@ -79,7 +81,7 @@ class MockTMS:
             event = "CUSTOMER_OPTED_OUT"
         else:
             return httpx.Response(404)
-        shipment.setdefault("timeline", []).append({"event": event})
+        shipment.setdefault("timeline", []).append({"event": event, "operation_key": key})
         result = deepcopy(shipment)
         self.operations[key] = (signature, result)
         if self.drop_next_ack:

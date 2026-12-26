@@ -62,7 +62,12 @@ def calculate(session, tenant):
     confirmed_rto = {awb for awb in rto_awbs if observations.get(awb) == "RTO_CONFIRMED"}
     elapsed = []
     contact_minutes = {}
-    message_count = 0
+    message_count = len(list(session.scalars(select(OutboundMessage.id).where(
+        OutboundMessage.tenant_id == tenant, OutboundMessage.status.in_(["ACCEPTED", "DELIVERED", "READ"]),
+    ))))
+    uncertain_messages = bool(session.scalars(select(OutboundMessage.id).where(
+        OutboundMessage.tenant_id == tenant, OutboundMessage.status == "UNKNOWN_NEEDS_REVIEW",
+    ).limit(1)).first())
     model_cost = 0.0
     unpriced = False
     provider_counts = {}
@@ -83,8 +88,6 @@ def calculate(session, tenant):
                             contact_minutes[row.awb] = (contacted_at, minutes)
                 except (ValueError, TypeError):
                     pass
-            if etype in {"opening", "reminder", "operator_reply", "turn"}:
-                message_count += 1
             if etype == "guardrail_override":
                 rule = str(event.get("rule") or "unknown")
                 guardrail_counts[rule] = guardrail_counts.get(rule, 0) + 1
@@ -117,12 +120,12 @@ def calculate(session, tenant):
     by_id = {row.id: row for row in rows}
     for opening in openings:
         conv = by_id.get(opening.conversation_id)
-        if opening.status == "DELIVERED" and opening.receipt_at and conv and conv.ndr_at:
+        if opening.status in {"DELIVERED", "READ"} and opening.receipt_at and conv and conv.ndr_at:
             minutes = (aware(opening.receipt_at) - aware(conv.ndr_at)).total_seconds() / 60
             if minutes >= 0:
                 delivered_contacts[conv.awb] = min(delivered_contacts.get(conv.awb, minutes), minutes)
     total = None
-    if not unpriced and settings.chat_message_cost_inr is not None and settings.pilot_fixed_cost_inr is not None:
+    if not unpriced and not uncertain_messages and settings.chat_message_cost_inr is not None and settings.pilot_fixed_cost_inr is not None:
         total = model_cost + message_count * settings.chat_message_cost_inr + settings.pilot_fixed_cost_inr
     return {
         "cod_cohorts": cohorts,
@@ -130,8 +133,8 @@ def calculate(session, tenant):
         "receipt_contact_under_30min": sum(minutes < 30 for minutes in delivered_contacts.values()),
         "receipt_contact_median_minutes": median(delivered_contacts.values()) if delivered_contacts else None,
         "opening_queued": len(openings),
-        "opening_accepted": sum(row.status in {"ACCEPTED", "DELIVERED"} for row in openings),
-        "opening_delivered": sum(row.status == "DELIVERED" for row in openings),
+        "opening_accepted": sum(row.status in {"ACCEPTED", "DELIVERED", "READ"} for row in openings),
+        "opening_delivered": sum(row.status in {"DELIVERED", "READ"} for row in openings),
         "opening_failed": sum(row.status == "FAILED" for row in openings),
         "contacted": len(contacted), "resolved": len(resolved),
         "opted_out": len({r.awb for r in rows if r.suppressed}), "scheduled": len(scheduled),
@@ -156,5 +159,5 @@ def calculate(session, tenant):
         "scope": "Distinct AWBs in the tenant. Legacy contact means an opening was generated; receipt contact requires a delivered opening.",
         "sla_basis": "Generated contact uses opening time; receipt contact uses delivery receipt time. Missing or negative intervals are excluded.",
         "delivery_rate_basis": "Observed DELIVERED divided by observed DELIVERED or RTO_CONFIRMED among scheduled AWBs; pending outcomes excluded.",
-        "cost_basis": "Configured chat and fixed costs plus model estimates; excludes untracked voice costs.",
+        "cost_basis": "Estimated accepted outbound messages, configured fixed costs and model usage; excludes untracked voice and provider billing adjustments. Unknown sends make total unpriced.",
     }

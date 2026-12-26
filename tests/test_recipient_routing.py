@@ -67,17 +67,17 @@ async def test_whatsapp_transport_uses_bound_recipient(tmp_path, monkeypatch):
             return httpx.Response(200, json={"messages": [{"id": "wamid.test"}]})
         result = await whatsapp.WhatsAppChannel(httpx.MockTransport(respond)).send(
             channel="whatsapp", conversation_id="one", template_name="ndr_opening",
-            body="hello", idempotency_key="key")
+            body="hello", idempotency_key="key", recipient={"external_id": "12345", "sender_id": "919876543210"})
         assert result.status == "accepted" and result.provider_message_id == "wamid.test"
         rate_limited = await whatsapp.WhatsAppChannel(httpx.MockTransport(
             lambda request: httpx.Response(429, headers={"retry-after": "45"})
         )).send(channel="whatsapp", conversation_id="one", template_name="ndr_opening",
-                body="hello", idempotency_key="key")
+                body="hello", idempotency_key="key", recipient={"external_id": "12345", "sender_id": "919876543210"})
         assert rate_limited.status == "retryable" and rate_limited.retry_after_seconds == 45
         uncertain = await whatsapp.WhatsAppChannel(httpx.MockTransport(
             lambda request: httpx.Response(503)
         )).send(channel="whatsapp", conversation_id="one", template_name="ndr_opening",
-                body="hello", idempotency_key="key")
+                body="hello", idempotency_key="key", recipient={"external_id": "12345", "sender_id": "919876543210"})
         assert uncertain.status == "unknown"
     finally:
         engine.dispose()

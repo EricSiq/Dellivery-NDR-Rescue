@@ -1,6 +1,7 @@
 import json
 import hashlib
 import uuid
+import secrets
 import asyncio
 import httpx
 from datetime import date, datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
-from backend.agent import (CONFIRM_TEMPLATES, Extraction, has_city_conflict, is_stop, is_confirmation, is_instruction_attack, private_prompt, restore_entities, masked_extraction,
+from backend.agent import (CONFIRM_TEMPLATES, Extraction, has_city_conflict, is_stop, is_confirmation, is_instruction_attack, private_prompt, restore_entities, masked_extraction, strip_invisible,
                            resolve_address, normalize_pincode, script_language, valid_reattempt_dates, validate_slot, REPLIES, POLICY_REPLIES)
 from backend.config import get_settings
 from backend.crypto import cipher, seal, unseal
@@ -25,6 +26,13 @@ from backend.locks import LockPool
 from backend import memory
 from backend.coordination import DatabaseRateLimiter, lock_shipment_xact, transition_conversation_cas
 from backend.explain import POLICY_VERSION
+
+
+def bound_confirmation(text, pending):
+    code = (pending or {}).get("confirmation_code")
+    return bool(code and secrets.compare_digest(
+        strip_invisible(text).strip().upper().encode(), ("CONFIRM " + code).encode(),
+    ))
 
 router = APIRouter(prefix="/api/eval")
 limiter = RateLimiter()
@@ -551,7 +559,21 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                 return {"messages": []}
             elif request.expected_version is not None and base_version != request.expected_version:
                 raise HTTPException(409, "Conversation state changed concurrently")
-            elif is_confirmation(request.text) and (conversation.pending or {}).get("action"):
+            elif inbound_ctx and (conversation.pending or {}).get("action") and (
+                is_confirmation(request.text) or strip_invisible(request.text).strip().upper().startswith("CONFIRM ")
+            ) and not bound_confirmation(request.text, conversation.pending):
+                reply = {
+                    "en": "Please use the confirmation code in the latest proposal.",
+                    "hinglish": "Latest proposal ka confirmation code bhejiye.",
+                    "hi": "कृपया नवीनतम प्रस्ताव का पुष्टि कोड भेजें।",
+                    "ta": "சமீபத்திய முன்மொழிவின் உறுதிப்படுத்தல் குறியீட்டை அனுப்பவும்.",
+                }.get(previous_language, "Please use the latest confirmation code.")
+                _finalize_inbound_tx(session, inbound_ctx, identifier, [reply])
+                session.commit()
+                return {"messages": [{"text": reply}]}
+            elif (is_confirmation(request.text) if not inbound_ctx else bound_confirmation(
+                request.text, conversation.pending
+            )) and (conversation.pending or {}).get("action"):
                 action = conversation.pending["action"]
                 payload = unseal(conversation.pending["payload"])
                 if not action_allowed(session, conversation, action):
@@ -853,6 +875,16 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                             **action_summary(action, payload))]
                         label = CONFIRM_TEMPLATES.get(language, CONFIRM_TEMPLATES["en"])
                         reply = f"{label}: {json.dumps(payload, ensure_ascii=False)}"
+                        if inbound_ctx:
+                            code = secrets.token_hex(6).upper()
+                            new_pending["confirmation_code"] = code
+                            instruction = {
+                                "en": "To confirm, reply",
+                                "hinglish": "Confirm karne ke liye bhejein",
+                                "hi": "पुष्टि करने के लिए भेजें",
+                                "ta": "உறுதிப்படுத்த அனுப்பவும்",
+                            }.get(language, "To confirm, reply")
+                            reply += f"\n{instruction}: CONFIRM {code}"
                     else:
                         new_pending = ({"draft_action": action, "draft": seal(draft)}
                             if draft and action_allowed(session, conversation, action) else None)

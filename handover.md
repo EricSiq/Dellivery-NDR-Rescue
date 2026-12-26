@@ -1,5 +1,7 @@
 # Handover
 
+Audit hardening adds proposal confirmation codes, recipient snapshots, strict reconciliation evidence, retention fixes and sign-out cleanup. Local PostgreSQL tests passed 256 cases. Browser, container, split-service and restore smokes passed. The 300-case local rules replay passed. Live provider templates, courier visibility and bilingual acceptance remain unverified.
+
 The cryptography upgrade to 50.0.2 passed 249 PostgreSQL tests, browser smoke and all three container smokes. The runtime OSV audit reports no known vulnerabilities. CI now repeats the dependency audit.
 
 The current PostgreSQL suite passed 249 tests. Docker build, persistence, restore and split web/worker production-mode smoke checks passed locally. The split smoke is now in CI. Hosted staging and real provider acceptance remain pending.

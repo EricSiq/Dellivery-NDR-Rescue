@@ -74,7 +74,7 @@ def normalized_events(payload, phone_id):
             for status in value.get("statuses", []):
                 mid, state = status.get("id"), status.get("status")
                 mapped = {"sent": "ACCEPTED", "delivered": "DELIVERED",
-                          "read": "DELIVERED", "failed": "FAILED"}.get(state)
+                          "read": "READ", "failed": "FAILED"}.get(state)
                 if isinstance(mid, str) and mid and mapped:
                     yield {"event_id": f"wa:{phone_id}:status:{mid}:{state}",
                            "external_id": phone_id, "type": "receipt",
@@ -115,12 +115,14 @@ class WhatsAppChannel:
     def __init__(self, transport=None):
         self.transport = transport
 
-    async def send(self, *, channel, conversation_id, template_name, body, idempotency_key):
+    async def send(self, *, channel, conversation_id, template_name, body, idempotency_key, recipient=None):
         from backend.messaging import SendResult
 
         settings = get_settings()
         if channel != "whatsapp":
             return SendResult("failed", error_class="UnsupportedChannel")
+        if not isinstance(recipient, dict) or recipient.get("external_id") != settings.whatsapp_phone_id:
+            return SendResult("failed", error_class="MissingRecipientSnapshot")
         with Session() as session:
             conv = session.get(Conversation, conversation_id)
             identity = session.get(ChannelIdentity, ("whatsapp", settings.whatsapp_phone_id))
@@ -136,11 +138,13 @@ class WhatsAppChannel:
                 )))
             language = next((event["language"] for event in reversed(conv.events or [])
                              if event.get("language")), "en")
-        if len(recipients) != 1:
-            return SendResult("failed", error_class="AmbiguousRecipient")
+        if recipients != {recipient.get("sender_id")}:
+            return SendResult("failed", error_class="RecipientBindingChanged")
         template = json.loads(settings.whatsapp_templates_json).get(template_name, {}).get(language)
         if not template:
             return SendResult("failed", error_class="MissingApprovedTemplate")
+        if template_name in {"operator_reply", "ndr_confirmation"} and not template.get("body_parameter"):
+            return SendResult("failed", error_class="TemplateCannotCarryReply")
         payload = {"messaging_product": "whatsapp", "to": recipients.pop(), "type": "template",
                    "template": {"name": template["name"], "language": {"code": template["language"]}}}
         if template.get("body_parameter"):

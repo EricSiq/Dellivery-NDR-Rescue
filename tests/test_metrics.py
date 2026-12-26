@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.config import get_settings
 from backend.metrics import calculate
-from backend.store import Base, Conversation, Outbox, ShipmentObservation
+from backend.store import Base, Conversation, Outbox, OutboundMessage, ShipmentObservation
 from backend.clock import source_timestamp
 
 
@@ -21,6 +21,9 @@ def test_delivered_cost_requires_observed_status_and_prices(monkeypatch):
                                  state="RESOLVED", events=[{"type": "opening"}, {"type": "turn",
                                  "state": "RESOLVED", "at": datetime.now(timezone.utc).isoformat()}]))
         session.add(Outbox(key="k", conversation_id="c", action="reattempt", payload={}, status="SUCCEEDED"))
+        session.add(OutboundMessage(id="m", idempotency_key="m", tenant_id="t", conversation_id="c",
+                                    channel="whatsapp", kind="opening", template_name="ndr_opening",
+                                    payload={}, status="ACCEPTED"))
     with sessions() as session:
         result = calculate(session, "t")
         assert result["scheduled"] == 1
@@ -30,7 +33,7 @@ def test_delivered_cost_requires_observed_status_and_prices(monkeypatch):
     with sessions() as session:
         result = calculate(session, "t")
         assert result["observed_delivered_rescues"] == 1
-        assert result["estimated_inr_per_delivered_rescue"] == 4.0
+        assert result["estimated_inr_per_delivered_rescue"] == 3.0
         assert calculate(session, "other")["contacted"] == 0
     engine.dispose()
 

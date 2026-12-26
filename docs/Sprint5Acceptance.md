@@ -6,6 +6,12 @@ The implementation is suitable for isolated staging validation. Production traff
 
 ## Messaging setup
 
+Configure approved templates with a body parameter for `operator_reply` and `ndr_confirmation`. These carry the actual reply and the proposal confirmation code. Live inbound confirmations require the exact `CONFIRM <code>` from the latest proposal. A plain yes or an old code cannot authorize a write. The demo eval contract continues to accept its documented confirmation text.
+
+Queued sends capture the authorized recipient. The WhatsApp adapter rejects changed bindings and older queued messages without a recipient snapshot. Review those messages before creating any replacement. Read receipts are retained separately from delivery receipts.
+
+Uncertain TMS writes require a matching operation key in the shipment timeline to establish reconciliation. If the upstream service cannot provide that evidence, route the case for review. A directly acknowledged write can use matching response state.
+
 Native WhatsApp webhook configuration accepts the Meta app secret and verify token without requiring a separate gateway secret. The normalized gateway endpoint still requires its own signed-request secret. A startup regression test covers both configurations.
 
 1. Use an approved WhatsApp Business phone and obtain the client's consent policy, template approvals and data-processing authorization. Use a dedicated phone ID for this pilot.

@@ -101,16 +101,28 @@ def _scrub_conversation(session, conv: Conversation) -> dict:
     for msg in session.scalars(select(OutboundMessage).where(
         OutboundMessage.tenant_id == conv.tenant_id,
         OutboundMessage.conversation_id == conv.id,
-        OutboundMessage.status.in_(["DELIVERED", "FAILED", "CANCELLED"]),
-    )):
+        OutboundMessage.status.in_(["QUEUED", "ACCEPTED", "DELIVERED", "READ", "FAILED", "CANCELLED"]),
+    ).with_for_update()):
+        if msg.status == "QUEUED":
+            msg.status = "CANCELLED"
+            msg.error_class = "privacy_redaction"
         if msg.payload != {"redacted": True}:
             msg.payload = {"redacted": True}
             outbound_redacted += 1
+    inbound_redacted = 0
+    for evt in session.scalars(select(InboundEvent).where(
+        InboundEvent.tenant_id == conv.tenant_id, InboundEvent.conversation_id == conv.id,
+        InboundEvent.status.not_in(["persisted", "processing", "routing_review"]),
+    )):
+        if evt.payload is not None:
+            evt.payload = None
+            inbound_redacted += 1
     return {
         "events_scrubbed": events_scrubbed,
         "draft_cleared": draft_cleared,
         "memory_deleted": memory_deleted,
         "outbound_redacted": outbound_redacted,
+        "inbound_redacted": inbound_redacted,
         "suppression_preserved": bool(conv.suppressed),
     }
 
@@ -173,8 +185,16 @@ def execute_deletion_request(sessions, tenant_id: str, conversation_id: str, req
         unresolved = _has_unresolved_outbox(session, conversation_id)
         summary = _scrub_conversation(session, conv)
         summary["unresolved_outbox_preserved"] = unresolved
+        summary["credential_and_identifiers_retained"] = True
+        summary["unprocessed_messages_retained"] = bool(session.scalars(select(OutboundMessage.id).where(
+            OutboundMessage.tenant_id == tenant_id, OutboundMessage.conversation_id == conversation_id,
+            OutboundMessage.status.in_(["QUEUED", "SENDING", "UNKNOWN_NEEDS_REVIEW"]),
+        )).first() or session.scalars(select(InboundEvent.provider_event_id).where(
+            InboundEvent.tenant_id == tenant_id, InboundEvent.conversation_id == conversation_id,
+            InboundEvent.status.in_(["persisted", "processing", "routing_review"]),
+        )).first())
         status = "COMPLETED" if any(
-            summary[k] for k in ("events_scrubbed", "draft_cleared", "memory_deleted", "outbound_redacted")
+            summary[k] for k in ("events_scrubbed", "draft_cleared", "memory_deleted", "outbound_redacted", "inbound_redacted")
         ) else "ALREADY_DELETED"
         session.add(DeletionRequest(
             id=req_id, tenant_id=tenant_id, target_id=conversation_id,
@@ -195,7 +215,7 @@ def run_retention(
 ) -> dict:
     """Tenant-scoped, bounded-batch retention job respecting legal holds and unresolved writes."""
     now = _aware(now or datetime.now(timezone.utc))
-    days = max(1, retention_days if retention_days is not None else max(1, get_settings().memory_retention_days))
+    days = max(1, retention_days if retention_days is not None else get_settings().data_retention_days)
     cutoff = now - timedelta(days=days)
     limit = max(1, min(batch_size, 500))
     skip = max(0, offset)
@@ -207,13 +227,13 @@ def run_retention(
     rate_pruned = 0
 
     with sessions.begin() as session:
-        rows = list(session.scalars(
+        rows = session.scalars(
             select(Conversation)
             .where(Conversation.tenant_id == tenant_id, Conversation.created_at < cutoff)
             .order_by(Conversation.created_at.asc(), Conversation.id.asc())
             .offset(skip)
-            .limit(limit)
-        ))
+            .execution_options(yield_per=100)
+        )
         for conv in rows:
             has_pii = bool(conv.pending) or any(
                 any(k in e for k in _SENSITIVE_EVENT_KEYS) for e in (conv.events or [])
@@ -230,13 +250,16 @@ def run_retention(
             scrubbed += 1
             if not dry_run:
                 _scrub_conversation(session, conv)
+            if scrubbed >= limit:
+                break
 
-        expired_inbound = list(session.scalars(
+        expired_inbound = session.scalars(
             select(InboundEvent).where(
                 InboundEvent.tenant_id == tenant_id, InboundEvent.received_at < cutoff,
                 InboundEvent.status.not_in(["persisted", "processing", "routing_review"]),
-            ).limit(limit)
-        ))
+            ).order_by(InboundEvent.received_at, InboundEvent.provider_event_id)
+             .execution_options(yield_per=100)
+        )
         for evt in expired_inbound:
             if evt.conversation_id and _has_active_hold(session, tenant_id, evt.conversation_id):
                 skipped_hold += 1
@@ -245,6 +268,8 @@ def run_retention(
             if not dry_run:
                 session.execute(delete(InboundReceipt).where(InboundReceipt.event_id == evt.provider_event_id))
                 session.delete(evt)
+            if inbound_pruned >= limit:
+                break
 
         rate_cutoff = now - timedelta(hours=1)
         if dry_run:

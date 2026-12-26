@@ -186,11 +186,20 @@ def run():
                     expect(page.locator("#voice-status")).to_contain_text("unavailable")
                     page.get_by_placeholder("Operator reply").fill("Please contact the delivery desk.")
                     page.get_by_role("button", name="Send as operator").click()
-                    expect(page.locator("#status")).to_contain_text("Operator reply sent")
+                    expect(page.locator("#status")).to_contain_text("Operator reply recorded or queued")
                     page.get_by_role("button", name="Check for operator replies").click()
                     expect(page.locator("#chat")).to_contain_text("Please contact the delivery desk.")
                     page.get_by_role("button", name="Hand back to automation").click()
                     expect(page.locator("#status")).to_contain_text("Handback complete")
+                    page.evaluate("""async () => {
+                      const pending = refreshWorkspace();
+                      signOutBtn.click();
+                      await pending;
+                    }""")
+                    expect(page.locator("#detail")).to_be_empty()
+                    expect(page.locator("#metrics")).to_be_empty()
+                    expect(page.locator("#kpi-grid")).to_be_empty()
+                    expect(page.locator("#queue button")).to_have_count(0)
                     if errors:
                         raise AssertionError("Browser JavaScript errors: " + repr(errors))
                 except Exception:

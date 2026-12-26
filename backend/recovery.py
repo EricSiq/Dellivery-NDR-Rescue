@@ -15,6 +15,7 @@ from backend.policy import action_allowed
 
 workers = {}
 active = False
+_recovery_worker_id = None
 
 
 def schedule(key, delay=30):
@@ -76,9 +77,11 @@ async def stop():
 
 
 async def recover_pending(tenant_id=None):
+    global _recovery_worker_id
     from backend.coordination import claim_outbox_batch, default_worker_id, record_heartbeat
-
-    worker_id = default_worker_id("recover")
+    if _recovery_worker_id is None:
+        _recovery_worker_id = default_worker_id("recover")
+    worker_id = _recovery_worker_id
     claimed = claim_outbox_batch(Session, worker_id, tenant_id=tenant_id, limit=50)
     results = {"recovered": 0, "failed": 0, "stale_lease": 0}
     for key, token in claimed:

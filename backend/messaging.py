@@ -111,8 +111,8 @@ APPROVED_TEMPLATES = frozenset({
     "operator_reply",
 })
 VALID_CHANNELS = frozenset({"whatsapp", "sms", "local_fake"})
-_RECEIPT_RANK = {"QUEUED": 0, "ACCEPTED": 1, "DELIVERED": 2}
-_TERMINAL_RECEIPTS = frozenset({"DELIVERED", "FAILED", "CANCELLED"})
+_RECEIPT_RANK = {"QUEUED": 0, "ACCEPTED": 1, "DELIVERED": 2, "READ": 3}
+_TERMINAL_RECEIPTS = frozenset({"READ", "CANCELLED"})
 
 
 @dataclass(frozen=True)
@@ -233,6 +233,16 @@ def enqueue_outbound_in_session(
         raise PermissionError("Conversation opted out")
     if kind != "opt_out_ack" and bound_recipient_suppressed(session, tenant_id, channel, conversation_id):
         raise PermissionError("Recipient opted out")
+    recipients = set()
+    for model in (ChannelBinding, ShipmentChannelAssociation):
+        recipients.update(session.execute(select(model.external_id, model.sender_id).where(
+            model.tenant_id == tenant_id, model.conversation_id == conversation_id,
+            model.channel == channel, model.enabled.is_(True),
+        )).all())
+    recipient = None
+    if len(recipients) == 1:
+        external_id, sender_id = recipients.pop()
+        recipient = {"external_id": external_id, "sender_id": sender_id}
     msg_id = uuid.uuid4().hex
     session.add(OutboundMessage(
         id=msg_id,
@@ -242,7 +252,7 @@ def enqueue_outbound_in_session(
         channel=channel,
         kind=kind,
         template_name=template_name,
-        payload=seal({"body": body}),
+        payload=seal({"body": body, "recipient": recipient}),
         status="QUEUED",
         created_at=now,
         updated_at=now,
@@ -439,16 +449,20 @@ async def dispatch_outbound_one(
             sessions, message_id, worker_id, token, status="QUEUED", next_attempt_at=resume_at
         ) else "stale_lease"
 
-    body = unseal(sealed_payload)["body"]
+    decoded = unseal(sealed_payload)
+    body = decoded["body"]
     if not authorize_dispatch(sessions, message_id, worker_id, token):
         return "cancelled_or_stale"
     started = time.monotonic()
+    from backend.whatsapp import WhatsAppChannel
+    recipient_arg = {"recipient": decoded.get("recipient")} if isinstance(adapter, WhatsAppChannel) else {}
     result = await adapter.send(
         channel=channel,
         conversation_id=conversation_id,
         template_name=template_name,
         body=body,
         idempotency_key=idem_key,
+        **recipient_arg,
     )
     latency_ms = round((time.monotonic() - started) * 1000)
     if result.status == "retryable":
@@ -489,22 +503,27 @@ def _apply_receipt_in_session(
     receipt_at: datetime | None = None,
 ) -> str:
     normalized = (receipt_status or "").strip().upper()
-    if normalized not in {"ACCEPTED", "DELIVERED", "FAILED"}:
+    if normalized not in {"ACCEPTED", "DELIVERED", "READ", "FAILED"}:
         raise ValueError("Unsupported receipt status")
     now = receipt_at or datetime.now(timezone.utc)
     msg = session.scalars(select(OutboundMessage).where(
         OutboundMessage.tenant_id == tenant_id,
         OutboundMessage.provider_message_id == provider_message_id,
-    )).first()
+    ).with_for_update()).first()
     if not msg:
         return "not_found"
     current = msg.status
+    if current in {"DELIVERED", "READ"} and normalized == "FAILED":
+        return "ignored"
+    if current == "FAILED" and normalized not in {"DELIVERED", "READ"}:
+        return "ignored"
     if current in _TERMINAL_RECEIPTS or current == normalized:
         return "ignored"
     if normalized in _RECEIPT_RANK and current in _RECEIPT_RANK and _RECEIPT_RANK[normalized] < _RECEIPT_RANK[current]:
         return "ignored"
     msg.status = normalized
-    msg.receipt_at = now
+    if not (current == "DELIVERED" and normalized == "READ" and msg.receipt_at):
+        msg.receipt_at = now
     msg.updated_at = now
     return normalized
 
@@ -561,7 +580,7 @@ def persist_webhook_event(channel: str, payload: dict, raw_body: bytes, *, allow
     if event_type == "receipt":
         receipt_provider_id = str(payload.get("provider_message_id") or "").strip()
         receipt_status = str(payload.get("status") or "").strip().upper()
-        if not receipt_provider_id or receipt_status not in {"ACCEPTED", "DELIVERED", "FAILED"}:
+        if not receipt_provider_id or receipt_status not in {"ACCEPTED", "DELIVERED", "READ", "FAILED"}:
             raise HTTPException(422, "Invalid receipt event")
 
     conv_id = str(payload["conversation_id"]).strip() if payload.get("conversation_id") else None
