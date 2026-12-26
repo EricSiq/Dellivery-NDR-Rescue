@@ -44,6 +44,8 @@ Restrict audit writes and reads, protect against alteration and deletion, monito
 
 ## Secrets, incident response and verification
 
+CI audits locked runtime dependencies against OSV with `uv audit --frozen --no-dev`. The cryptography update to 50.0.2 resolves the advisories reported for 48.0.1. The reported issues concern certificate verification and PKCS#7 decryption. Application encryption uses Fernet. Review new findings and upgrade affected dependencies before release. The audit requires network access and does not cover operating-system packages or replace an independent security review.
+
 Use environment-specific secret management and distinct sandbox credentials. Never commit keys, production data, database URLs or copied logs. Scan staged changes and repository history before publishing. Rotate exposed credentials, revoke access, assess impact, preserve sanitized evidence, notify the owner and document recovery. Set retention, deletion and incident contacts before real usage.
 
 Security acceptance requires tests for masking across scripts and error paths, prompt injection, cross-tenant access, authorization bypass, opt-out races, false promises, token spoofing, untrusted HTML, log leakage, lost write responses and restoration. See [Testing](Testing.md). No test corpus can prove all PII is detected or all harmful output blocked.

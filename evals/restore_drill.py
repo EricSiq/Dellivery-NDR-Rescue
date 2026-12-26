@@ -10,6 +10,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, select, text
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
 from backend import crypto, migrations, retention
@@ -49,7 +50,8 @@ def run():
             raise RuntimeError("Disposable PostgreSQL did not become ready")
         for db in ("drill_source", "drill_restore"):
             docker("exec", name, "createdb", "-U", "drill", db)
-            engines.append(create_engine(f"postgresql+psycopg://drill:{password}@127.0.0.1:{port}/{db}"))
+            engines.append(create_engine(URL.create("postgresql+psycopg", username="drill",
+                password=password, host="127.0.0.1", port=int(port), database=db)))
         source, restored = engines
         migrations.upgrade(source)
         src = sessionmaker(source, expire_on_commit=False)

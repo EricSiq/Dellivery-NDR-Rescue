@@ -1,5 +1,7 @@
 # AI decisions
 
+The OSV runtime dependency audit reported advisories for cryptography 48.0.1. The lockfile now pins 50.0.2 and CI audits the frozen runtime dependencies. The application uses Fernet for encryption. The audit reported no known advisories after the upgrade.
+
 ## Sprint 5 integration
 
 Added native signed WhatsApp webhook handling and a tenant-scoped routing review. STOP suppresses at ingress; uncertain provider sends remain reviewable because provider acceptance cannot be reliably deduplicated. A bounded retry handles explicit rate-limit rejection. Operational summaries expose aggregate signals without message bodies. See [the acceptance guide](docs/Sprint5Acceptance.md) for remaining external gates.

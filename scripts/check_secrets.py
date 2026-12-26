@@ -27,6 +27,10 @@ def findings(path, data):
         for match in re.finditer(pattern, data):
             if rule == "credential-url" and match.group() == TEST_AUTHORITY:
                 continue
+            # Historical restore drill used an interpolated, ephemeral password.
+            if (rule == "credential-url" and path == "evals/restore_drill.py"
+                    and match.group() == b"postgresql+psycopg://" + b"drill:{password}@127.0.0.1:{port}"):
+                continue
             yield rule
             break
 
