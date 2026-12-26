@@ -246,7 +246,7 @@ Shipment associations now allow a recipient to have multiple active NDRs. Inboun
 
 Dispatch reserves a send under the recipient lock before calling the provider. STOP blocks later reservations. A reserved request may already be in flight. Expired sends require review because the provider may have accepted them.
 
-The WhatsApp transport uses approved templates and a single configured pilot tenant. It requires a signed normalization gateway for inbound events and receipts. The provider does not guarantee application idempotency for a send, so unknown outcomes require reconciliation.
+The WhatsApp transport uses approved templates and a single configured pilot tenant. Native Meta webhooks or the optional signed normalization gateway handle inbound events and receipts. The provider does not guarantee application idempotency for a send, so unknown outcomes require review.
 
 The local evaluation now configures simulated pincode serviceability per rejection scenario. The prior mock treated all six-digit codes except 999999 as serviceable. The resulting score measures the corrected simulation and local rules. Live model and provider quality still require separate verification.
 

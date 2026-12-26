@@ -1,5 +1,29 @@
 # Sprint 5 integration and release evidence
 
+## Acceptance review for 58183f9
+
+The following review covers the Sprint 5 branch. Render's existing web service
+is live on `main` at `abfc832`, with readiness configured at `/health/ready`.
+The Render project lists an available demo database and no separate worker.
+The branch changes have not been deployed to that service.
+
+| Feature | Implementation status | Evidence and environment | Remaining limitation | Release decision |
+| --- | --- | --- | --- | --- |
+| Messaging | Implemented and locally verified | Signed webhook, replay, routing, STOP, recipient snapshot, template and receipt regression tests | Approved templates, consenting handset and actual provider delivery required | External verification pending |
+| TMS writes | Implemented and locally verified | Mock failure/reconciliation tests and historical disposable sandbox smoke for five actions | Confirm operation-key evidence against the target TMS and observe courier display in staging | External verification pending |
+| AI quality | Implemented and locally verified | Local 300/300 deterministic replay; historical hosted Gemini spot checks and nine matched memory pairs | Broader live bilingual evaluation and model cost/latency evidence remain incomplete | External verification pending |
+| Distributed runtime | Implemented and locally verified | 256 PostgreSQL tests passed; local Docker build, split-service, persistence, crash and restore checks passed | Separate hosted worker, staging restart and recovery objectives remain unverified | External verification pending |
+| Security and privacy | Implemented and locally verified | Authentication, tenant isolation, masking, retention and secret-scan checks | Independent review, provider data terms and retention-owner approval required | External verification pending |
+| Operations | Implemented and locally verified | Tenant-scoped health and metrics tests, browser smoke and JavaScript syntax checks passed | Configure alert delivery, on-call ownership and mature cohort data | External verification pending |
+| Hosted staging | External verification pending | Render project inspection shows the existing combined demo on `main` | Separate staging resources and real canary need owner authorization | No production approval |
+| Release documentation | Implemented and locally verified | Architecture, setup, limitations and recovery recorded in the linked guides and handover | Refresh evidence after staging acceptance | Documentation ready |
+
+The PostgreSQL run reported one Starlette dependency deprecation warning.
+The local evaluation uses synthetic data and local rules. Neither it nor the
+container tests establishes live model quality, handset delivery or courier
+visibility. No cloud resources or live customer routing were changed in this
+review. Production approval remains pending.
+
 ## Decision
 
 The implementation is suitable for isolated staging validation. Production traffic remains unapproved. A native WhatsApp adapter and signed webhook are implemented, but a real handset, approved templates, courier display and independent security review require client access and sign-off.

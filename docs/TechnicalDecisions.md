@@ -13,7 +13,7 @@ Status legend: **Implemented** (active in code & tested), **Partially implemente
 | 5 | Ingestion | **Implemented** | On-demand **Sync NDRs** (50/page, `next_page`, persisted checkpoints). Optional 60s poller off by default. |
 | 6 | Quota | **Implemented** | `RateLimiter` (demo/local) and `DatabaseRateLimiter` (`COORDINATOR_MODE=database`, `pg_advisory_xact_lock`, 25 RPM with 5 reserved interactive slots). All TMS callers in `eval_api.py`, `ops.py`, and `recovery.py` route through `get_limiter()`. |
 | 7 | Writes | **Implemented** | Outbox entry persisted atomically with `Idempotency-Key` and Fernet-sealed payload before POST. |
-| 8 | Lost acknowledgments | **Implemented** | GET-before-retry, `SUCCEEDED_RECONCILED`, same key/payload up to 4 POSTs, and **timeline corroboration** in `tms.effect_landed()` whenever `timeline` is present (verifying event name and any `date`/`slot` metadata on `reattempt`). |
+| 8 | Lost acknowledgments | **Implemented** | GET-before-retry, same key/payload up to 4 POSTs. Uncertain writes require matching shipment state and an operation-keyed timeline event for `SUCCEEDED_RECONCILED`; insufficient evidence requires review. |
 | 9 | Workers | **Implemented** | Durable outbox leasing with `FOR UPDATE SKIP LOCKED` on PostgreSQL, fencing tokens, lease expiry reclaim, and no DB tx held across HTTP in `recovery.recover_one_fenced()` (`COORDINATOR_MODE=database`). |
 | 10 | State ownership | **Implemented** | Deterministic state machine, `STOP` precedence, and `conversations.version` CAS (`transition_conversation_cas()`) enforced on confirmation, `take_over_locked`, `handback`, and `reminders.advance()`. |
 | 11 | Outcome policy | **Implemented** | Explicit confirmation, IST `today..+3` excluding Sunday, rechecked at dispatch. |
@@ -45,7 +45,7 @@ The notes below preserve the original design intent before implementation. Refer
 5. **Ingestion.** Default to **Sync NDRs** for paginated Ops sync and targeted eval/demo AWB fetches. Leave the optional 60-second poller off by default.
 6. **Quota.** Share one limiter per TMS credential across processes and replicas (`DatabaseRateLimiter` when `COORDINATOR_MODE=database`). Cap at 25 requests per rolling minute with 5 slots reserved for interactive traffic.
 7. **Writes.** Commit confirmation, state change and a unique outbox entry together. Persist a stable `Idempotency-Key` and the confirmed payload.
-8. **Lost acknowledgements.** After any timeout or 5xx, GET the shipment. Corroborate shipment fields with the `timeline` event when present (`SUCCEEDED_RECONCILED`). Retry absent effects with the identical key and payload, up to four total POST attempts.
+8. **Lost acknowledgements.** After any timeout or 5xx, GET the shipment. Require matching state and an operation-keyed timeline event to mark the write `SUCCEEDED_RECONCILED`. Retry absent effects with the identical key and payload, up to four total POST attempts. Escalate insufficient or conflicting evidence.
 9. **Workers.** Use durable outbox leases with `FOR UPDATE SKIP LOCKED`, fencing tokens and bounded backoff. Avoid holding a database transaction across a network call.
 
 ### Conversation and safety
