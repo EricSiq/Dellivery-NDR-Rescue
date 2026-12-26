@@ -68,3 +68,9 @@ PostgreSQL process-crash tests terminate a worker after simulated TMS acceptance
 | Operations | Implemented and locally verified | Tenant-scoped operational summary and worker heartbeats | Alert delivery and on-call ownership pending |
 
 The Render service inspected is the existing combined demo. No cloud resources, credentials or live routing were changed. No real WhatsApp messages were sent.
+
+## Latest local verification
+
+Revision `00fde8e` includes native webhook startup validation without a gateway secret. The local suite passed 243 tests with six PostgreSQL-dependent skips and one dependency deprecation warning. The earlier isolated PostgreSQL run passed 248 tests before this additional startup regression test. The local rules replay verified 300/300 cases with zero errors. The browser smoke passed, including token-header handling, and the JavaScript syntax check passed. These checks do not establish real provider delivery or hosted staging recovery.
+
+Render inspection confirms the existing service still deploys `main` as a combined web service. The separate staging blueprint remains inactive. Provisioning a worker and database requires an approved hosting budget. Real handset and courier tests require client authorization, a consenting handset, approved templates and access to the courier display. Broader live-model validation requires authorized provider quota and bilingual review.

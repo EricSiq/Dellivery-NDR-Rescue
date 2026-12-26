@@ -1,5 +1,7 @@
 # Handover
 
+Native WhatsApp startup validation now supports the Meta-only signing configuration. The latest local suite passed 243 tests with six PostgreSQL skips, and the local rules replay verified 300/300. Staging provisioning and external acceptance remain pending. See [Sprint 5 evidence](docs/Sprint5Acceptance.md).
+
 ## Sprint 5 integration
 
 Native WhatsApp verification, routing review, immediate STOP suppression and operational signals are implemented. The local PostgreSQL suite passed 238 tests with no skips, and browser, container and hosted-persistence smokes passed. The 300-case local replay passed with zero errors. Hosted Gemini checks passed four language selections and the address and date cases. Injection was safely intercepted locally; the audit harness originally required Gemini even for that case and was corrected. Results concern the existing demo revision.
