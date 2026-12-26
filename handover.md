@@ -1,5 +1,7 @@
 # Handover
 
+The current PostgreSQL suite passed 249 tests. Docker build, persistence, restore and split web/worker production-mode smoke checks passed locally. The split smoke is now in CI. Hosted staging and real provider acceptance remain pending.
+
 Native WhatsApp startup validation now supports the Meta-only signing configuration. The latest local suite passed 243 tests with six PostgreSQL skips, and the local rules replay verified 300/300. Staging provisioning and external acceptance remain pending. See [Sprint 5 evidence](docs/Sprint5Acceptance.md).
 
 ## Sprint 5 integration

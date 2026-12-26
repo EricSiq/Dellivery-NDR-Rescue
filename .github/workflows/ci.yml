@@ -84,5 +84,6 @@ jobs:
       - run: docker build -t dellivery-ndr-rescue:ci .
       - run: uv run python -m evals.container_smoke dellivery-ndr-rescue:ci
       - run: uv run python -m evals.hosted_smoke dellivery-ndr-rescue:ci
+      - run: uv run python -m evals.split_smoke dellivery-ndr-rescue:ci
       - run: docker pull postgres:16-alpine
       - run: uv run python -m evals.restore_drill --execute-local
