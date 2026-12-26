@@ -6,6 +6,8 @@ Added native signed WhatsApp webhook handling and a tenant-scoped routing review
 
 The bounded live paired evaluation found three missed address proposals in both arms. Explicit local address extraction now takes precedence over unknown or address model intents when it finds grounded fields. This preserves split-address recovery without accepting invented model values. Live verification of this branch remains pending.
 
+The local restore drill verifies deletion and suppression replay after a PostgreSQL snapshot. Separate process-crash tests verify that uncertain sends require review and landed TMS writes reconcile without a duplicate. Staging recovery objectives still require owner approval and a real drill.
+
 ## Sprint 1–4 release audit
 
 Serialize startup migrations with a PostgreSQL transaction advisory lock and use an immediate SQLite transaction for local migration tests. Ignore stale workspace refresh responses in the browser. Evaluation serviceability scenarios are maintained separately from scoring labels; held-out pincodes exercise the mock boundary. These synthetic scenarios cannot establish live TMS serviceability. Evaluation provenance records dirty status, fixture digest and the release image digest when supplied.
@@ -244,3 +246,4 @@ The WhatsApp transport uses approved templates and a single configured pilot ten
 
 The local evaluation now configures simulated pincode serviceability per rejection scenario. The prior mock treated all six-digit codes except 999999 as serviceable. The resulting score measures the corrected simulation and local rules. Live model and provider quality still require separate verification.
 
+The local restore drill and PostgreSQL process-crash tests provide synthetic recovery evidence. An inactive staging blueprint keeps outbound disabled and separates web, worker and database resources. The console supports memory-only bearer token sign-in alongside demo Basic authentication. Cloud provisioning and real canaries require separate authorization.

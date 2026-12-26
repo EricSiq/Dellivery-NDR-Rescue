@@ -1,0 +1,85 @@
+# Separate, outbound-disabled staging blueprint. Review costs before creating.
+services:
+  - type: web
+    name: dellivery-ndr-staging-web
+    runtime: docker
+    plan: free
+    region: oregon
+    healthCheckPath: /health/ready
+    envVars:
+      - key: PROCESS_ROLE
+        value: web
+      - key: AUTH_MODE
+        value: production
+      - key: REQUIRE_POSTGRES
+        value: "true"
+      - key: COORDINATOR_MODE
+        value: database
+      - key: ENABLE_EVAL_HOOKS
+        value: "false"
+      - key: DEMO_LOCAL_TMS
+        value: "false"
+      - key: OUTBOUND_MESSAGING_ENABLED
+        value: "false"
+      - key: MESSAGING_WEBHOOKS_ENABLED
+        value: "false"
+      - key: RETENTION_ENABLED
+        value: "false"
+      - key: LOG_FORMAT
+        value: json
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dellivery-ndr-staging-db
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: PRODUCTION_PRINCIPALS_JSON
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+  - type: worker
+    name: dellivery-ndr-staging-worker
+    runtime: docker
+    plan: 0.5c-512mb
+    region: oregon
+    dockerCommand: .venv/bin/python -m backend.worker
+    envVars:
+      - key: PROCESS_ROLE
+        value: worker
+      - key: AUTH_MODE
+        value: production
+      - key: REQUIRE_POSTGRES
+        value: "true"
+      - key: COORDINATOR_MODE
+        value: database
+      - key: ENABLE_EVAL_HOOKS
+        value: "false"
+      - key: DEMO_LOCAL_TMS
+        value: "false"
+      - key: OUTBOUND_MESSAGING_ENABLED
+        value: "false"
+      - key: MESSAGING_WEBHOOKS_ENABLED
+        value: "false"
+      - key: RETENTION_ENABLED
+        value: "false"
+      - key: LOG_FORMAT
+        value: json
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dellivery-ndr-staging-db
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: PRODUCTION_PRINCIPALS_JSON
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+databases:
+  - name: dellivery-ndr-staging-db
+    plan: free
+    region: oregon
+    postgresMajorVersion: "16"

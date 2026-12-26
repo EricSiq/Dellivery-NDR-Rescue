@@ -55,11 +55,18 @@
           </div>
           <form id="login" class="login-form">
             <label class="field-compact login-input">
+              <span>Sign-in method</span>
+              <select id="auth-method">
+                <option value="basic">Demo login</option>
+                <option value="bearer">Production token</option>
+              </select>
+            </label>
+            <label class="field-compact login-input" id="username-field">
               <span>Demo username</span>
               <input id="username" autocomplete="username" required value="demo">
             </label>
             <label class="field-compact login-input">
-              <span>Demo password</span>
+              <span id="credential-label">Demo password</span>
               <input id="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
             </label>
             <span class="session-chip" id="session-chip" hidden></span>

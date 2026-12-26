@@ -12,6 +12,8 @@ The bounded hosted paired follow-up matched 9 of 12 cases across four languages.
 
 Address recovery now has eight additional regression cases across four languages. The final PostgreSQL suite passed 246 tests and the local 300-case replay passed. The hosted demo has not received this fix.
 
+The local PostgreSQL restore drill passed deletion and suppression replay with an unresolved operation preserved. Two process-crash tests passed for TMS write reconciliation and unknown-send suppression. The drill uses synthetic data and does not establish staging recovery objectives.
+
 ## Sprint 1–4 release audit
 
 The local suite passed 235 tests with PostgreSQL enabled and one dependency deprecation warning. The browser smoke passed, including delayed search responses. The 300-case local evaluation passed 300/300 with 300 safety checks and 279/279 template script matches. Serviceability is simulated with a separately maintained scenario fixture; these results do not validate live TMS or model quality.

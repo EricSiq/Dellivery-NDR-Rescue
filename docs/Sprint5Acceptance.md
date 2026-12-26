@@ -50,6 +50,10 @@ These are advisory pilot thresholds. Configure the hosting alert integration and
 
 Rehearse a staging restore with outbound disabled. Preserve the deletion and suppression ledger, replay approved deletions after restore, reconcile in-flight writes with their original keys, and review uncertain sends. Roll back application images only after confirming schema compatibility. Record recovery time and data loss against owner-approved objectives.
 
+The opt-in local drill `python -m evals.restore_drill --execute-local` creates a disposable PostgreSQL container, takes a custom-format snapshot, restores to a second database and replays post-snapshot deletion and suppression records. The local run passed with one deletion and two suppression keys replayed, preserving the unresolved operation. Restore and replay took 0.734 seconds on the test machine. This is a synthetic drill, and the source ledger is exported in memory for the exercise. A real recovery requires an independently protected ledger and measured staging recovery objectives.
+
+PostgreSQL process-crash tests terminate a worker after simulated TMS acceptance and during an uncertain messaging send. A replacement reconciles the TMS operation without a second write. The messaging send becomes `UNKNOWN_NEEDS_REVIEW` without a second send. The test advances the claim clock to exercise lease expiry.
+
 ## Acceptance evidence
 
 | Feature | Status | Evidence and limitation | Release decision |
@@ -57,7 +61,7 @@ Rehearse a staging restore with outbound disabled. Preserve the deletion and sup
 | Native messaging | Implemented and locally verified | Signed synthetic webhook, replay, routing, STOP and transport tests | External verification pending |
 | TMS reconciliation | Staging verified | Disposable live sandbox smoke, mock lost-ACK and PostgreSQL tests | Courier verification pending |
 | Model | External verification pending | Hosted Gemini spot checks across four languages and safety cases | Bilingual review and broader evaluation pending |
-| Distributed runtime | Implemented and locally verified | PostgreSQL suite, container smoke, split startup and restart | Staging crash and restore drill pending |
+| Distributed runtime | Implemented and locally verified | PostgreSQL process termination, container smoke, split startup and local restore/deletion replay | Staging crash and restore drill pending |
 | Security and retention | Implemented and locally verified | RBAC, masking, retention controls and regression tests | Independent review and data-owner approval pending |
 | Operations | Implemented and locally verified | Tenant-scoped operational summary and worker heartbeats | Alert delivery and on-call ownership pending |
 

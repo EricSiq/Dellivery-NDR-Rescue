@@ -70,6 +70,15 @@ def run():
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(url + "/ui/")
+                    page.locator("#auth-method").select_option("bearer")
+                    expect(page.locator("#username")).to_be_disabled()
+                    page.locator("#password").fill("synthetic-token")
+                    with page.expect_request(lambda request: "/api/ops/" in request.url) as bearer_request:
+                        page.get_by_role("button", name="Load queue").click()
+                    assert bearer_request.value.headers.get("authorization") == "Bearer synthetic-token"
+                    expect(page.locator("#status")).to_contain_text("401")
+                    page.locator("#auth-method").select_option("basic")
+                    expect(page.locator("#password")).to_have_value("")
                     page.locator("#password").fill("wrong")
                     page.get_by_role("button", name="Load queue").click()
                     expect(page.locator("#status")).to_contain_text("403")

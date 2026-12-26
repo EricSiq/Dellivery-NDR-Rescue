@@ -30,6 +30,12 @@ For a bad release, pause automated outbound work, retain audit and ambiguous int
 Verify the remote is the authorized public repository, no secrets or sensitive data appear in tracked files or history, and required README and architecture documentation exist when implementation is submitted. The challenge asks for commits across five days. Record work honestly and do not fabricate commit dates. A working public live link, feature status, test results and AI usage log belong in the eventual README.
 # Split web and worker staging
 
+An inactive [staging blueprint](../deploy/render.staging.yaml) defines separate web, worker and PostgreSQL resources. It has not been applied. Review Render plan availability, worker charges and the database expiry before creating a Blueprint from this file on the intended branch. Keep the existing demo blueprint unchanged.
+
+Set the same `ENCRYPTION_KEY` and `PRODUCTION_PRINCIPALS_JSON` securely on both services. The latter is an array of objects containing `token_sha256`, `tenant_id`, `actor_id` and `role`. Generate a high-entropy bearer token locally and store only its SHA-256 digest in the configuration. Use the console's Production token sign-in option with the original token. Keep tokens in a password manager. Configure approved model keys privately if needed. The blueprint keeps outbound messaging and eval hooks disabled. Configure provider credentials and obtain a separate canary approval before enabling sends.
+
+Verify web readiness, authenticated worker heartbeat and tenant boundaries after deployment. Use synthetic data for recovery and model checks. Do not interpret a successful readiness check as provider delivery or courier visibility evidence.
+
 The default `PROCESS_ROLE=combined` preserves the demo deployment. For separate services, set `PROCESS_ROLE=web` on the API and `PROCESS_ROLE=worker` on the worker. Both require `REQUIRE_POSTGRES=true`, `COORDINATOR_MODE=database` and the same PostgreSQL database and encryption keys. Keep eval hooks disabled in staging.
 
 For local staging, create an ignored `.env.staging` with the database URL, encryption keys and authentication settings. Use an isolated PostgreSQL database. Run `docker compose -f compose.sprint4.yaml build web`, then `docker compose -f compose.sprint4.yaml up -d`. The worker uses the same image. Verify `/health/ready`, worker heartbeats and queue age. Stop the worker during a synthetic job, restart it and inspect the outbox for duplicate effects. Scale the web service behind a load balancer when testing multiple replicas.

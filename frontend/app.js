@@ -835,14 +835,24 @@ signOutBtn.onclick = () => {
   setStatus("Signed out. Credentials cleared from browser memory.", "info");
 };
 
+document.getElementById("auth-method").addEventListener("change", (event) => {
+  const bearer = event.target.value === "bearer";
+  document.getElementById("username-field").hidden = bearer;
+  document.getElementById("username").disabled = bearer;
+  document.getElementById("credential-label").textContent = bearer ? "Access token" : "Demo password";
+  document.getElementById("password").value = "";
+});
+
 document.getElementById("login").addEventListener("submit", async (event) => {
   event.preventDefault();
   const username = document.getElementById("username").value;
   const password = document.getElementById("password").value;
-  authorization = "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), b => String.fromCharCode(b)).join(""));
+  const bearer = document.getElementById("auth-method").value === "bearer";
+  authorization = bearer ? "Bearer " + password.trim() : "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), b => String.fromCharCode(b)).join(""));
   try {
     const rows = await refreshWorkspace();
-    setConnectedUi(true, username);
+    setConnectedUi(true, bearer ? "token user" : username);
+    document.getElementById("password").value = "";
     setStatus(rows.length + " conversations loaded", "ok");
   } catch (error) {
     authorization = "";

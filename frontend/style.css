@@ -345,6 +345,7 @@ h3 {
 }
 
 .control-bar[data-connected="true"] .login-input { display: none; }
+.login-input[hidden] { display: none; }
 .control-bar[data-connected="true"] .login-form { align-items: center; }
 
 .session-chip {
