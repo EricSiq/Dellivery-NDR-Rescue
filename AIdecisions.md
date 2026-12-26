@@ -200,3 +200,7 @@ Preserve the deterministic language hint before masking, persist successful writ
 - **Messaging & retention safety:** Added `backend/messaging.py` (raw-byte HMAC webhook verification, timestamp tolerance, tenant identity mapping, replay dedup, quiet-hours deferral, monotonic receipts, `LocalFakeChannel`) and `backend/retention.py` (data inventory, legal holds, opt-out tombstone preservation, unresolved-outbox protection, dry-run default, deletion audit ledger, paginated key rotation). Outbound flags default to `false`.
 - **Ponytail-audit fixes applied:** Validated receipt webhook payloads before persisting `InboundEvent` (avoiding 500s and burned `event_id`s), verified optional webhook `conversation_id` belongs to the webhook tenant, added deterministic ordering + `offset` pagination to `rotate_tenant_ciphertexts` and `run_retention`, offloaded `DatabaseRateLimiter` DB calls via `asyncio.to_thread`, and scoped `worker_health_summary` by `tenant_id`.
 
+# Sprint 1 contact and measurement
+
+Contact provisioning uses an administrator-supplied consent reference and an enabled tenant channel identity. The opening is queued with a conversation-specific key. Operator replies use the same durable outbound queue when messaging is enabled. Provider acceptance and delivery remain separate from generated openings. The configured local fake remains the default adapter pending BSP integration and handset validation.
+

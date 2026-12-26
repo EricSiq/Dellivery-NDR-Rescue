@@ -746,6 +746,10 @@ async def test_audit_fixes_heartbeat_503_webhook_secret_ops_cas_and_reminders(tm
                 credential=crypto.encrypt_text("k"), state="HUMAN_TAKEOVER", version=1,
                 events=[{"type": "opening", "text": "hi", "language": "en"}],
             ))
+            session.add(store.ChannelBinding(
+                channel="whatsapp", external_id="business", sender_id="synthetic",
+                tenant_id=eval_api.tenant_id("k"), conversation_id="c-ops", enabled=True,
+            ))
         ops.read_transcript("c-ops", "ops", eval_api.tenant_id("k"), "admin")
         with sessions() as session:
             assert session.get(store.Conversation, "c-ops").version == 2

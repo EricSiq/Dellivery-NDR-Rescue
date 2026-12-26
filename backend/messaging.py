@@ -179,6 +179,24 @@ def enqueue_outbound_in_session(
     return {"id": msg_id, "idempotency_key": key, "status": "QUEUED", "deduplicated": False}
 
 
+def enqueue_bound_message(session, conversation, kind, template_name, body, key):
+    """Queue only when a trusted channel binding exists."""
+    if not get_settings().outbound_messaging_enabled:
+        return None
+    binding = session.scalars(select(ChannelBinding).where(
+        ChannelBinding.tenant_id == conversation.tenant_id,
+        ChannelBinding.conversation_id == conversation.id,
+        ChannelBinding.enabled.is_(True),
+    ).order_by(ChannelBinding.channel, ChannelBinding.external_id, ChannelBinding.sender_id)).first()
+    if binding is None:
+        raise HTTPException(409, "Verified channel binding required")
+    return enqueue_outbound_in_session(
+        session, tenant_id=conversation.tenant_id, conversation_id=conversation.id,
+        channel=binding.channel, kind=kind, template_name=template_name,
+        body=body, idempotency_key=key,
+    )
+
+
 def enqueue_outbound(
     sessions,
     *,

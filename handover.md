@@ -185,3 +185,8 @@ Wired all previously unused coordination, messaging, tenant-credential, and rete
 Core architecture, data flow, security, deployment, testing, memory and decision
 documents now link to the production readiness assessment and phased prompt.
 The original five-day plan remains historical. Production gates remain open.
+
+# Sprint 1 implementation checkpoint
+
+Added administrator contact provisioning with consent reference, bound opening enqueue, operator reply enqueue and opening receipt counts. The local suite passed 220 tests with three PostgreSQL tests skipped. Live BSP delivery, handset verification, production identity and full cohort metrics remain open. Use the local fake for synthetic validation until a provider adapter is integrated.
+

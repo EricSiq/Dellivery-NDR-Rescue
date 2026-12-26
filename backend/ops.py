@@ -345,6 +345,56 @@ class OperatorMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
 
+class ContactBindingRequest(BaseModel):
+    channel: Literal["whatsapp", "sms"]
+    external_id: str = Field(min_length=1, max_length=200)
+    sender_id: str = Field(min_length=1, max_length=200)
+    consent_reference: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/conversations/{identifier}/contact")
+async def provision_contact(identifier: str, body: ContactBindingRequest,
+                            principal: Principal = Depends(require_role("admin"))):
+    """Provision a client-verified, consented recipient and queue the opening."""
+    from backend.store import ChannelBinding, ChannelIdentity
+    from backend.messaging import enqueue_bound_message
+
+    tenant = resolve_tenant(principal)
+    with Session.begin() as session:
+        row = session.get(Conversation, identifier)
+        if not row or row.tenant_id != tenant:
+            raise HTTPException(404, "Conversation not found")
+        lock_shipment_xact(session, tenant, row.awb)
+        session.refresh(row)
+        if row.suppressed:
+            raise HTTPException(409, "Conversation opted out")
+        identity = session.get(ChannelIdentity, (body.channel, body.external_id))
+        if not identity or not identity.enabled or identity.tenant_id != tenant:
+            raise HTTPException(403, "Channel identity unavailable")
+        binding = session.get(ChannelBinding, (body.channel, body.external_id, body.sender_id))
+        if binding and (binding.tenant_id != tenant or binding.conversation_id != identifier):
+            raise HTTPException(409, "Recipient binding already assigned")
+        if not binding:
+            session.add(ChannelBinding(channel=body.channel, external_id=body.external_id,
+                                       sender_id=body.sender_id, tenant_id=tenant,
+                                       conversation_id=identifier, enabled=True))
+            session.flush()
+        if binding and not binding.enabled:
+            raise HTTPException(409, "Recipient binding disabled")
+        language = next((e.get("language") for e in reversed(row.events or []) if e.get("language")), "en")
+        opening = eval_api.LOCAL_OPENINGS.get(language, eval_api.OPENINGS).get(
+            row.reason_code, "How can we help with your delivery?")
+        result = enqueue_bound_message(session, row, "opening", "ndr_opening", opening,
+                                       "opening:" + identifier)
+        if result is None:
+            raise HTTPException(409, "Outbound messaging disabled")
+        if not result["deduplicated"]:
+            row.events = [*row.events, {"type": "contact_provisioned", "actor": principal.actor_id,
+                          "consent_reference": body.consent_reference,
+                          "at": datetime.now(timezone.utc).isoformat()}]
+        return result
+
+
 @router.post("/conversations/{identifier}/reply")
 async def operator_reply(identifier: str, body: OperatorMessage, principal: Principal = Depends(require_operator)):
     tenant = resolve_tenant(principal)
@@ -367,6 +417,9 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
                 session, identifier, int(row.version or 0), events=[*row.events, event]
             ):
                 raise HTTPException(409, "Conversation state changed concurrently")
+            from backend.messaging import enqueue_bound_message
+            enqueue_bound_message(session, row, "operator_reply", "operator_reply",
+                                  body.text, "operator:" + uuid.uuid4().hex)
     return {"messages": [{"text": body.text}]}
 
 

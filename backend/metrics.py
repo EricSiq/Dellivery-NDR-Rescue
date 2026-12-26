@@ -5,7 +5,7 @@ from statistics import median
 from sqlalchemy import select
 
 from backend.config import get_settings
-from backend.store import Conversation, Outbox, ShipmentObservation
+from backend.store import Conversation, Outbox, OutboundMessage, ShipmentObservation
 
 
 def aware(value):
@@ -13,6 +13,9 @@ def aware(value):
 
 
 def calculate(session, tenant):
+    openings = list(session.scalars(select(OutboundMessage).where(
+        OutboundMessage.tenant_id == tenant, OutboundMessage.kind == "opening"
+    )))
     rows = list(session.scalars(select(Conversation).where(Conversation.tenant_id == tenant)))
     operations = list(session.scalars(select(Outbox).join(
         Conversation, Outbox.conversation_id == Conversation.id).where(Conversation.tenant_id == tenant)))
@@ -90,6 +93,10 @@ def calculate(session, tenant):
     if not unpriced and settings.chat_message_cost_inr is not None and settings.pilot_fixed_cost_inr is not None:
         total = model_cost + message_count * settings.chat_message_cost_inr + settings.pilot_fixed_cost_inr
     return {
+        "opening_queued": len(openings),
+        "opening_accepted": sum(row.status in {"ACCEPTED", "DELIVERED"} for row in openings),
+        "opening_delivered": sum(row.status == "DELIVERED" for row in openings),
+        "opening_failed": sum(row.status == "FAILED" for row in openings),
         "contacted": len(contacted), "resolved": len(resolved),
         "opted_out": len({r.awb for r in rows if r.suppressed}), "scheduled": len(scheduled),
         "observed_delivered_rescues": len(delivered), "observed_rto_confirmed": len(confirmed_rto),
