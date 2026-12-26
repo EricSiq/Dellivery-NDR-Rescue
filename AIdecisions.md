@@ -204,3 +204,9 @@ Preserve the deterministic language hint before masking, persist successful writ
 
 Contact provisioning uses an administrator-supplied consent reference and an enabled tenant channel identity. The opening is queued with a conversation-specific key. Operator replies use the same durable outbound queue when messaging is enabled. Provider acceptance and delivery remain separate from generated openings. The configured local fake remains the default adapter pending BSP integration and handset validation.
 
+# Sprint 2 recipient and courier controls
+
+Recipient suppression is stored by tenant, channel and sender identity. STOP cancels queued messages for matching bindings and dispatch checks suppression again. Provisioning rejects suppressed recipients. Provider-accepted messages may already be in flight. Recipient identity normalization and renewed consent require client agreement.
+
+Courier observations record an operator, evidence reference and cutoff timestamps against a successful operation. These records require verification against the courier surface. Multilingual validation continues to use deterministic grounding and existing language tests.
+

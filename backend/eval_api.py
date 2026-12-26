@@ -368,6 +368,15 @@ async def stop_conversation(identifier, text, *, inbound_ctx=None):
                                      kind="opt_out_ack", template_name="ndr_opt_out_ack")
             return {"messages": []}
         encrypted_key = row.credential
+        from backend.messaging import suppress_recipient
+        from backend.store import ChannelBinding
+        bindings = list(session.scalars(select(ChannelBinding).where(
+            ChannelBinding.tenant_id == row.tenant_id,
+            ChannelBinding.conversation_id == identifier,
+            ChannelBinding.enabled.is_(True),
+        ).order_by(ChannelBinding.channel, ChannelBinding.sender_id)))
+        for binding in bindings:
+            suppress_recipient(session, row.tenant_id, binding.channel, binding.sender_id)
         language = next((e["language"] for e in reversed(row.events) if "language" in e), "en")
         if script_language(text) != "en":
             language = script_language(text)

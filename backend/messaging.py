@@ -26,8 +26,33 @@ from backend.store import (
     InboundEvent,
     InboundReceipt,
     OutboundMessage,
+    RecipientSuppression,
     Session,
 )
+
+
+def lock_recipient(session, tenant, channel, sender):
+    from backend.coordination import lock_shipment_xact
+    lock_shipment_xact(session, tenant, f"recipient:{channel}:{sender}")
+
+
+def recipient_suppressed(session, tenant, channel, sender):
+    return session.get(RecipientSuppression, (tenant, channel, sender)) is not None
+
+
+def suppress_recipient(session, tenant, channel, sender):
+    lock_recipient(session, tenant, channel, sender)
+    if not recipient_suppressed(session, tenant, channel, sender):
+        session.add(RecipientSuppression(tenant_id=tenant, channel=channel, sender_id=sender))
+    conversations = select(ChannelBinding.conversation_id).where(
+        ChannelBinding.tenant_id == tenant, ChannelBinding.channel == channel,
+        ChannelBinding.sender_id == sender,
+    )
+    session.execute(update(OutboundMessage).where(
+        OutboundMessage.tenant_id == tenant, OutboundMessage.channel == channel,
+        OutboundMessage.conversation_id.in_(conversations),
+        OutboundMessage.status == "QUEUED", OutboundMessage.kind != "opt_out_ack",
+    ).values(status="CANCELLED", error_class="recipient_suppressed"))
 
 
 class StaleInboundLease(Exception):
@@ -162,6 +187,14 @@ def enqueue_outbound_in_session(
         raise LookupError("Conversation not found")
     if conv.suppressed and kind != "opt_out_ack":
         raise PermissionError("Conversation opted out")
+    if kind != "opt_out_ack":
+        bindings = session.scalars(select(ChannelBinding).where(
+            ChannelBinding.tenant_id == tenant_id, ChannelBinding.conversation_id == conversation_id,
+            ChannelBinding.channel == channel, ChannelBinding.enabled.is_(True),
+        ))
+        for binding in bindings:
+            if recipient_suppressed(session, tenant_id, channel, binding.sender_id):
+                raise PermissionError("Recipient opted out")
     msg_id = uuid.uuid4().hex
     session.add(OutboundMessage(
         id=msg_id,
@@ -307,6 +340,16 @@ async def dispatch_outbound_one(
         idem_key = msg.idempotency_key
         attempts = int(msg.attempts or 0)
         sealed_payload = msg.payload
+        if kind != "opt_out_ack":
+            bindings = list(session.scalars(select(ChannelBinding).where(
+                ChannelBinding.tenant_id == msg.tenant_id,
+                ChannelBinding.conversation_id == conversation_id,
+                ChannelBinding.channel == channel,
+                ChannelBinding.enabled.is_(True),
+            )))
+            suppressed = suppressed or any(recipient_suppressed(
+                session, msg.tenant_id, channel, binding.sender_id
+            ) for binding in bindings)
 
     if suppressed and kind != "opt_out_ack":
         return "CANCELLED" if _finish_outbound(

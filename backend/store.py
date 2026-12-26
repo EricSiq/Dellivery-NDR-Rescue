@@ -161,6 +161,14 @@ class ChannelBinding(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
+class RecipientSuppression(Base):
+    __tablename__ = "recipient_suppressions"
+    tenant_id = Column(String, primary_key=True)
+    channel = Column(String, primary_key=True)
+    sender_id = Column(String, primary_key=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class TenantCredential(Base):
     __tablename__ = "tenant_credentials"
     tenant_id = Column(String, primary_key=True)

@@ -345,6 +345,42 @@ class OperatorMessage(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
 
+class CourierObservation(BaseModel):
+    operation_key: str = Field(min_length=1, max_length=128)
+    evidence_reference: str = Field(min_length=1, max_length=200)
+    observed_at: datetime
+    cutoff_at: datetime
+
+
+@router.post("/conversations/{identifier}/courier-observation")
+async def record_courier_observation(identifier: str, body: CourierObservation,
+                                     principal: Principal = Depends(require_operator)):
+    """Record an operator's observation of the courier surface for a successful write."""
+    if body.observed_at.utcoffset() is None or body.cutoff_at.utcoffset() is None:
+        raise HTTPException(422, "Timezone-aware timestamps required")
+    tenant = resolve_tenant(principal)
+    with Session.begin() as session:
+        row = session.get(Conversation, identifier)
+        if not row or row.tenant_id != tenant:
+            raise HTTPException(404, "Conversation not found")
+        lock_shipment_xact(session, tenant, row.awb)
+        session.refresh(row)
+        operation = session.get(Outbox, body.operation_key)
+        if not operation or operation.conversation_id != identifier or not operation.status.startswith("SUCCEEDED"):
+            raise HTTPException(409, "Successful operation required")
+        event = {
+            "type": "courier_observation", "operation": operation.key,
+            "evidence_reference": body.evidence_reference, "actor": principal.actor_id,
+            "observed_at": body.observed_at.isoformat(), "cutoff_at": body.cutoff_at.isoformat(),
+            "before_cutoff": body.observed_at <= body.cutoff_at,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        if not transition_conversation_cas(session, identifier, int(row.version or 0),
+                                           events=[*row.events, event]):
+            raise HTTPException(409, "Conversation state changed concurrently")
+        return event
+
+
 class ContactBindingRequest(BaseModel):
     channel: Literal["whatsapp", "sms"]
     external_id: str = Field(min_length=1, max_length=200)
@@ -357,13 +393,16 @@ async def provision_contact(identifier: str, body: ContactBindingRequest,
                             principal: Principal = Depends(require_role("admin"))):
     """Provision a client-verified, consented recipient and queue the opening."""
     from backend.store import ChannelBinding, ChannelIdentity
-    from backend.messaging import enqueue_bound_message
+    from backend.messaging import enqueue_bound_message, lock_recipient, recipient_suppressed
 
     tenant = resolve_tenant(principal)
     with Session.begin() as session:
         row = session.get(Conversation, identifier)
         if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
+        lock_recipient(session, tenant, body.channel, body.sender_id)
+        if recipient_suppressed(session, tenant, body.channel, body.sender_id):
+            raise HTTPException(409, "Recipient opted out")
         lock_shipment_xact(session, tenant, row.awb)
         session.refresh(row)
         if row.suppressed:

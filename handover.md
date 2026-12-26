@@ -190,3 +190,8 @@ The original five-day plan remains historical. Production gates remain open.
 
 Added administrator contact provisioning with consent reference, bound opening enqueue, operator reply enqueue and opening receipt counts. The local suite passed 220 tests with three PostgreSQL tests skipped. Live BSP delivery, handset verification, production identity and full cohort metrics remain open. Use the local fake for synthetic validation until a provider adapter is integrated.
 
+
+# Sprint 2 checkpoint
+
+Added recipient suppression, queued-send cancellation, provisioning and dispatch checks, and manual courier observation recording. Synthetic opening, takeover, reply, metrics and cross-shipment suppression checks passed. Full local suite recorded 221 passed and three PostgreSQL skips before the final queue cancellation change. Multilingual and reconciliation tests passed. Live provider, courier surface and bilingual client acceptance remain pending.
+

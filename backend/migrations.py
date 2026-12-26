@@ -101,6 +101,12 @@ def _migration_007_inbound_receipts(connection: Connection) -> None:
     Base.metadata.create_all(bind=connection)
 
 
+def _migration_008_recipient_suppression(connection: Connection) -> None:
+    from backend.store import RecipientSuppression
+
+    RecipientSuppression.__table__.create(bind=connection, checkfirst=True)
+
+
 MIGRATIONS: list[Migration] = [
     Migration(
         version="001_baseline_schema",
@@ -136,6 +142,11 @@ MIGRATIONS: list[Migration] = [
         version="007_inbound_receipts",
         description="Add inbound_receipts table for atomic exactly-once inbound event processing",
         apply=_migration_007_inbound_receipts,
+    ),
+    Migration(
+        version="008_recipient_suppression",
+        description="Persist tenant and channel recipient opt-outs",
+        apply=_migration_008_recipient_suppression,
     ),
 ]
 
