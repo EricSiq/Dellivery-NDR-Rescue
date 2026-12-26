@@ -232,6 +232,8 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
         revision = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
     except (OSError, subprocess.SubprocessError):
         revision = "unknown"
+    counts["fixture_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    counts["reference_clock"] = "2026-12-21 IST"
     counts["eval_version"] = "eval-v2"
     counts["revision"] = revision
     counts["policy_version"] = POLICY_VERSION

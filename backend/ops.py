@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import asyncio
 import json
 from pathlib import Path
@@ -109,18 +109,47 @@ def update_brand(brand: str, body: BrandPolicyUpdate, principal: Principal = Dep
 
 @router.get("/conversations")
 def conversations(state: str | None = None, offset: int = Query(default=0, ge=0),
+                  brand: str | None = None, reason: str | None = None,
+                  search: str | None = Query(default=None, max_length=200),
+                  claim_only: bool = False,
                   principal: Principal = Depends(require_viewer)):
     tenant = resolve_tenant(principal)
     with Session() as session:
         query = select(Conversation).where(Conversation.tenant_id == tenant)
         if state:
             query = query.where(Conversation.state == state)
+        if brand:
+            query = query.where(Conversation.brand == brand)
+        if reason:
+            query = query.where(Conversation.reason_code == reason)
+        if claim_only:
+            query = query.where(Conversation.suspected_fake_attempt.is_(True))
+        if search:
+            pattern = "%" + search.replace("/", "//").replace("%", "/%").replace("_", "/_") + "%"
+            from sqlalchemy import or_
+            query = query.where(or_(*(column.ilike(pattern, escape="/") for column in
+                (Conversation.awb, Conversation.brand, Conversation.reason_code, Conversation.state))))
         return [{"id": row.id, "awb": row.awb, "state": row.state, "suppressed": row.suppressed,
                  "brand": row.brand, "reason_code": row.reason_code,
+                 "contact_due_at": (row.ndr_at + timedelta(minutes=30)).isoformat() if row.ndr_at else None,
+                 "owner": next((event.get("username") for event in reversed(row.events or [])
+                                if event.get("type") == "human_takeover"), None)
+                          if row.state == "HUMAN_TAKEOVER" else None,
                  "suspected_fake_attempt": row.suspected_fake_attempt,
                  "events": [{k: v for k, v in event.items() if k not in {"sealed", "transcript_sealed"}}
                             for event in row.events]}
                 for row in session.scalars(query.order_by(Conversation.created_at.desc(), Conversation.id.desc()).offset(offset).limit(200))]
+
+
+@router.get("/queue-filters")
+def queue_filters(principal: Principal = Depends(require_viewer)):
+    tenant = resolve_tenant(principal)
+    with Session() as session:
+        brands = session.scalars(select(Conversation.brand).where(
+            Conversation.tenant_id == tenant).distinct().order_by(Conversation.brand)).all()
+        reasons = session.scalars(select(Conversation.reason_code).where(
+            Conversation.tenant_id == tenant).distinct().order_by(Conversation.reason_code)).all()
+        return {"brands": [value for value in brands if value], "reasons": [value for value in reasons if value]}
 
 
 @router.get("/conversations/{identifier}/transcript")

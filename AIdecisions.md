@@ -210,3 +210,9 @@ Recipient suppression is stored by tenant, channel and sender identity. STOP can
 
 Courier observations record an operator, evidence reference and cutoff timestamps against a successful operation. These records require verification against the courier surface. Multilingual validation continues to use deterministic grounding and existing language tests.
 
+# Sprint 3 queue and release evidence
+
+Queue search, brand, reason and claim filters are applied before pagination within the authorized tenant. Filter options come from the tenant-wide queue. The console displays the contact deadline in IST and the recorded takeover owner where available.
+
+Evaluation summaries include the fixture SHA-256 and reference clock alongside revision, model and policy metadata. Script matching measures template selection. Live model quality and PostgreSQL concurrency require their own evidence.
+

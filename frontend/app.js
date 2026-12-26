@@ -105,6 +105,13 @@ async function refreshWorkspace(append = false) {
   const offset = append ? loadedRows.length : 0;
   const params = new URLSearchParams();
   if (filter) params.set("state", filter);
+  const brand = document.getElementById("queue-brand").value;
+  const reason = document.getElementById("queue-reason").value;
+  const search = document.getElementById("queue-search").value.trim();
+  if (brand) params.set("brand", brand);
+  if (reason) params.set("reason", reason);
+  if (search) params.set("search", search);
+  if (document.getElementById("queue-claim-only").checked) params.set("claim_only", "true");
   if (offset) params.set("offset", String(offset));
   const query = params.toString() ? "?" + params.toString() : "";
   const [rows, ...workspace] = await Promise.all([
@@ -126,7 +133,7 @@ async function refreshWorkspace(append = false) {
     renderEvalSummary(evalSummary, metricsData);
     renderOutbox(outboxRows);
   }
-  populateQueueFilters();
+  await populateQueueFilters();
   renderQueue();
   renderAwbSuggestions();
   return loadedRows;
@@ -611,13 +618,14 @@ function renderInspector(row) {
   detail.append(eventsDetails);
 }
 
-function populateQueueFilters() {
+async function populateQueueFilters() {
+  const facets = await load("/api/ops/queue-filters");
   const brandSel = document.getElementById("queue-brand");
   const reasonSel = document.getElementById("queue-reason");
   const prevBrand = brandSel.value;
   const prevReason = reasonSel.value;
-  const brands = [...new Set(loadedRows.map(r => r.brand).filter(Boolean))].sort();
-  const reasons = [...new Set(loadedRows.map(r => r.reason_code).filter(Boolean))].sort();
+  const brands = facets.brands;
+  const reasons = facets.reasons;
   const allBrandsOpt = el("option", "", "All brands");
   allBrandsOpt.value = "";
   brandSel.replaceChildren(allBrandsOpt, ...brands.map(b => {
@@ -675,6 +683,9 @@ function renderQueue() {
     if (row.suspected_fake_attempt) meta.append(makeBadge("CLAIM", "badge-warn"));
     if (row.suppressed) meta.append(makeBadge("STOP", "badge-bad"));
 
+    if (row.owner) meta.append(el("span", "", "Owner: " + row.owner));
+    if (row.contact_due_at) meta.append(el("span", "", "Contact due " +
+      new Date(row.contact_due_at).toLocaleString("en-IN", {timeZone: "Asia/Kolkata"})));
     button.append(top, meta);
     button.onclick = () => renderInspector(row);
     queue.append(button);
@@ -694,10 +705,19 @@ function renderAwbSuggestions() {
 }
 
 /* --- Login / Load Queue --- */
-document.getElementById("queue-search").addEventListener("input", renderQueue);
-document.getElementById("queue-brand").addEventListener("change", renderQueue);
-document.getElementById("queue-reason").addEventListener("change", renderQueue);
-document.getElementById("queue-claim-only").addEventListener("change", renderQueue);
+let queueSearchTimer;
+async function reloadFilteredQueue() {
+  if (!authorization) return;
+  try { await refreshWorkspace(); }
+  catch (error) { setStatus(error.message, "error"); }
+}
+document.getElementById("queue-search").addEventListener("input", () => {
+  clearTimeout(queueSearchTimer);
+  queueSearchTimer = setTimeout(reloadFilteredQueue, 300);
+});
+for (const id of ["queue-brand", "queue-reason", "queue-claim-only"]) {
+  document.getElementById(id).addEventListener("change", reloadFilteredQueue);
+}
 document.getElementById("load-more").onclick = async () => {
   try {
     const rows = await refreshWorkspace(true);

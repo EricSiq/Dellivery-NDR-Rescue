@@ -195,3 +195,10 @@ Added administrator contact provisioning with consent reference, bound opening e
 
 Added recipient suppression, queued-send cancellation, provisioning and dispatch checks, and manual courier observation recording. Synthetic opening, takeover, reply, metrics and cross-shipment suppression checks passed. Full local suite recorded 221 passed and three PostgreSQL skips before the final queue cancellation change. Multilingual and reconciliation tests passed. Live provider, courier surface and bilingual client acceptance remain pending.
 
+
+# Sprint 3 checkpoint
+
+Server-side queue filters and tenant-wide facets are available. Queue cards show contact deadlines and recorded owners. Evaluation reports now include the fixture digest and reference clock.
+
+Local verification recorded 222 passing tests and three PostgreSQL skips. The 300-case rules evaluation verified 289 cases with 300 safety passes. The strict gate failed on 11 address actions. Browser smoke failed during Chromium launch in the local environment. Run browser and PostgreSQL gates in CI before release.
+
