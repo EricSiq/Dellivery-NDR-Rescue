@@ -7,6 +7,19 @@ from backend.main import validate_hosted_configuration
 from evals.host_probe import probe, validate_url
 
 
+def test_native_whatsapp_webhook_does_not_require_gateway_secret():
+    settings = Settings(_env_file=None, messaging_webhooks_enabled=True,
+                        channel_provider="whatsapp", whatsapp_phone_id="12345",
+                        whatsapp_app_secret="test-only", whatsapp_verify_token="test-only",
+                        messaging_webhook_secret="")
+    validate_hosted_configuration(settings)
+    settings.whatsapp_verify_token = ""
+    with pytest.raises(RuntimeError, match="MESSAGING_WEBHOOK_SECRET"):
+        validate_hosted_configuration(settings)
+    settings.messaging_webhook_secret = "test-only"
+    validate_hosted_configuration(settings)
+
+
 def test_hosted_configuration_requires_durable_database_and_secrets():
     settings = Settings(_env_file=None, require_postgres=True, database_url="sqlite://",
                         ops_password="", demo_tms_key="", encryption_key="")

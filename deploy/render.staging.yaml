@@ -4,7 +4,7 @@ services:
     name: dellivery-ndr-staging-web
     runtime: docker
     plan: free
-    region: oregon
+    region: singapore
     healthCheckPath: /health/ready
     envVars:
       - key: PROCESS_ROLE
@@ -43,7 +43,7 @@ services:
     name: dellivery-ndr-staging-worker
     runtime: docker
     plan: 0.5c-512mb
-    region: oregon
+    region: singapore
     dockerCommand: .venv/bin/python -m backend.worker
     envVars:
       - key: PROCESS_ROLE
@@ -81,5 +81,5 @@ services:
 databases:
   - name: dellivery-ndr-staging-db
     plan: free
-    region: oregon
+    region: singapore
     postgresMajorVersion: "16"

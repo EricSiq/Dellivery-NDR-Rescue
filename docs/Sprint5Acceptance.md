@@ -6,6 +6,8 @@ The implementation is suitable for isolated staging validation. Production traff
 
 ## Messaging setup
 
+Native WhatsApp webhook configuration accepts the Meta app secret and verify token without requiring a separate gateway secret. The normalized gateway endpoint still requires its own signed-request secret. A startup regression test covers both configurations.
+
 1. Use an approved WhatsApp Business phone and obtain the client's consent policy, template approvals and data-processing authorization. Use a dedicated phone ID for this pilot.
 2. Configure `CHANNEL_PROVIDER=whatsapp`, `WHATSAPP_PHONE_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_TENANT_ID` and `PILOT_TENANT_ALLOWLIST` with the same single tenant. Store secrets in the platform secret manager.
 3. Set `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN`. Configure Meta's callback to the HTTPS `/api/webhooks/whatsapp` endpoint with `MESSAGING_WEBHOOKS_ENABLED=true`. Verify the challenge and subscribe to message and status events. Protect query strings in proxy logs. The alternate signed gateway endpoint remains available for existing integrations.
