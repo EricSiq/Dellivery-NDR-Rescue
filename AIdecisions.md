@@ -13,6 +13,12 @@ Chrome workflow passed including shortcut boundary checks. Cost terminology,
 revision-specific test evidence and historical release status are reconciled.
 Live deployment evidence is maintained in handover.md.
 
+The first final-candidate live run exposed stale inspector reselection after
+simulator refreshes. Reselection now checks authentication epoch, refresh
+generation and the current selected conversation before rendering or clearing
+the inspector. Browser regressions defer completion while selection or refresh
+generation changes. This preserves operator control during concurrent updates.
+
 ## Client-facing metrics release validation
 
 Keep provider selection bounded to one HTTP call per customer turn. Provider

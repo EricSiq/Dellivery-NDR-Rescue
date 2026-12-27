@@ -84,6 +84,36 @@ def run():
                           || demoShipment(rows, 'COD_NOT_READY'))
                         throw new Error('Demo guide must use eligible tenant shipments only');
                     }""")
+                    page.evaluate("""async () => {
+                      const original = refreshWorkspace;
+                      const previousSelection = selectedConversationId;
+                      const previousGeneration = workspaceGeneration;
+                      let finish;
+                      try {
+                        refreshWorkspace = () => {
+                          ++workspaceGeneration;
+                          return new Promise(resolve => { finish = resolve; });
+                        };
+                        selectedConversationId = 'old-thread';
+                        const pending = refreshAndReselect('old-thread');
+                        selectedConversationId = 'new-thread';
+                        finish([]);
+                        await pending;
+                        if (selectedConversationId !== 'new-thread')
+                          throw new Error('Stale refresh cleared current inspector');
+                        selectedConversationId = 'old-thread';
+                        const superseded = refreshAndReselect('old-thread');
+                        ++workspaceGeneration;
+                        finish([]);
+                        await superseded;
+                        if (selectedConversationId !== 'old-thread')
+                          throw new Error('Superseded refresh cleared inspector');
+                      } finally {
+                        refreshWorkspace = original;
+                        selectedConversationId = previousSelection;
+                        workspaceGeneration = previousGeneration;
+                      }
+                    }""")
                     page.locator("#auth-method").select_option("bearer")
                     expect(page.locator("#username")).to_be_disabled()
                     page.locator("#password").fill("synthetic-token")

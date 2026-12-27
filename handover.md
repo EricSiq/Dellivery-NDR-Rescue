@@ -13,6 +13,9 @@ The full disposable PostgreSQL 16 suite passed 278 tests with no skips in
 workflow smoke passed. Ruff, JavaScript syntax and history secret scan passed.
 The queue is state-prioritized within loaded rows, not globally deadline-sorted.
 Configured rescue cost excludes untracked costs and is distinct from actuals.
+The first live candidate reached takeover but failed to retain operator controls
+after a concurrent simulator refresh. A selection/authentication/generation guard
+and deterministic browser race regressions were added before the final rerun.
 Deployment and final live acceptance will be recorded after rollout.
 
 ## Historical release acceptance — 27 December 2026

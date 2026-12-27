@@ -279,8 +279,11 @@ async function refreshWorkspace(append = false) {
 }
 
 async function refreshAndReselect(id, reopenExplain = false) {
+  const generation = workspaceGeneration + 1;
+  const epoch = authEpoch;
   const rows = await refreshWorkspace();
-  if (!id) return rows;
+  if (!id || epoch !== authEpoch || generation !== workspaceGeneration
+      || selectedConversationId !== id) return rows;
   const fresh = rows.find(r => r.id === id);
   if (fresh) {
     renderInspector(fresh);
