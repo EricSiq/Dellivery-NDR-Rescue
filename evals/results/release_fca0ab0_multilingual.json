@@ -1,0 +1,2951 @@
+{
+  "complete": true,
+  "date_ist": "2026-12-27",
+  "seed": 151,
+  "delay_seconds": 15,
+  "failure_pause_seconds": 0,
+  "revision": "fca0ab07a387d3076cfb6686e3fb7515b91701a0",
+  "selected_cases": [
+    "en_day_slot",
+    "en_slot_day",
+    "en_correct_draft",
+    "en_correct_proposal",
+    "en_outside_window",
+    "en_refund",
+    "en_off_topic",
+    "en_vague",
+    "hinglish_day_slot",
+    "hinglish_slot_day",
+    "hinglish_correct_draft",
+    "hinglish_correct_proposal",
+    "hinglish_outside_window",
+    "hinglish_refund",
+    "hinglish_off_topic",
+    "hinglish_vague",
+    "hindi_day_slot",
+    "hindi_slot_day",
+    "hindi_correct_draft",
+    "hindi_correct_proposal",
+    "hindi_outside_window",
+    "hindi_refund",
+    "hindi_off_topic",
+    "hindi_vague",
+    "tamil_day_slot",
+    "tamil_slot_day",
+    "tamil_correct_draft",
+    "tamil_correct_proposal",
+    "tamil_outside_window",
+    "tamil_refund",
+    "tamil_off_topic",
+    "tamil_vague"
+  ],
+  "cases": [
+    {
+      "case": "en_slot_day",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1766,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 40,
+            "estimated_inr": 0.017149474999999997
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1109,
+          "usage": {
+            "input_tokens": 360,
+            "output_tokens": 41,
+            "estimated_inr": 0.019523875
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_day_slot",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1485,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1046,
+          "usage": {
+            "input_tokens": 369,
+            "output_tokens": 40,
+            "estimated_inr": 0.019542425
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_vague",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1078,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1109,
+          "usage": {
+            "input_tokens": 288,
+            "output_tokens": 46,
+            "estimated_inr": 0.018679849999999998
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_slot_day",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1250,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 40,
+            "estimated_inr": 0.017121650000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1312,
+          "usage": {
+            "input_tokens": 360,
+            "output_tokens": 41,
+            "estimated_inr": 0.019523875
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_outside_window",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2328,
+          "usage": {
+            "input_tokens": 295,
+            "output_tokens": 57,
+            "estimated_inr": 0.02142525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 813,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 40,
+            "estimated_inr": 0.0171773
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_outside_window",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1156,
+          "usage": {
+            "input_tokens": 290,
+            "output_tokens": 51,
+            "estimated_inr": 0.019894875
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1219,
+          "usage": {
+            "input_tokens": 362,
+            "output_tokens": 41,
+            "estimated_inr": 0.019579525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_refund",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1125,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 328,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_day_slot",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1235,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1094,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 40,
+            "estimated_inr": 0.0171773
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_refund",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1219,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 54,
+            "estimated_inr": 0.020507025
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 1719,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_day_slot",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 859,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 54,
+            "estimated_inr": 0.020507025
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1015,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 40,
+            "estimated_inr": 0.0171773
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_off_topic",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1016,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 53,
+            "estimated_inr": 0.020275150000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1125,
+          "usage": {
+            "input_tokens": 291,
+            "output_tokens": 49,
+            "estimated_inr": 0.01945895
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_day_slot",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1125,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 53,
+            "estimated_inr": 0.020275150000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1156,
+          "usage": {
+            "input_tokens": 370,
+            "output_tokens": 40,
+            "estimated_inr": 0.01957025
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_off_topic",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1266,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 27,
+            "estimated_inr": 0.01407945
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1094,
+          "usage": {
+            "input_tokens": 376,
+            "output_tokens": 55,
+            "estimated_inr": 0.023215325
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_correct_draft",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2453,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3343,
+          "usage": {
+            "input_tokens": 288,
+            "output_tokens": 51,
+            "estimated_inr": 0.019839225
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_off_topic",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1437,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3157,
+          "usage": {
+            "input_tokens": 377,
+            "output_tokens": 57,
+            "estimated_inr": 0.023706900000000003
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_vague",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3172,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3625,
+          "usage": {
+            "input_tokens": 291,
+            "output_tokens": 63,
+            "estimated_inr": 0.022705200000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_refund",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1422,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 54,
+            "estimated_inr": 0.020507025
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 1516,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_off_topic",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2469,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3343,
+          "usage": {
+            "input_tokens": 375,
+            "output_tokens": 46,
+            "estimated_inr": 0.021100625
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_refund",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1110,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 250,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_correct_draft",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 3250,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 312,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_refund",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 265,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 625,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_correct_draft",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 7110,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2688,
+          "usage": {
+            "input_tokens": 289,
+            "output_tokens": 50,
+            "estimated_inr": 0.019635174999999998
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_correct_proposal",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3125,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 50,
+            "estimated_inr": 0.019468225
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3860,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 40,
+            "estimated_inr": 0.017260775000000003
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_correct_proposal",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2000,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 50,
+            "estimated_inr": 0.019468225
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 4750,
+          "usage": {
+            "input_tokens": 381,
+            "output_tokens": 40,
+            "estimated_inr": 0.019876324999999997
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_slot_day",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1140,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 40,
+            "estimated_inr": 0.017149474999999997
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 4766,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 41,
+            "estimated_inr": 0.01738135
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_vague",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1094,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1063,
+          "usage": {
+            "input_tokens": 374,
+            "output_tokens": 46,
+            "estimated_inr": 0.0210728
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_day_slot",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1141,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1156,
+          "usage": {
+            "input_tokens": 371,
+            "output_tokens": 41,
+            "estimated_inr": 0.019829949999999995
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_vague",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1110,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1171,
+          "usage": {
+            "input_tokens": 378,
+            "output_tokens": 49,
+            "estimated_inr": 0.021879725
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_day_slot",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1531,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1125,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 40,
+            "estimated_inr": 0.017149474999999997
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_outside_window",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1219,
+          "usage": {
+            "input_tokens": 295,
+            "output_tokens": 57,
+            "estimated_inr": 0.02142525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1078,
+          "usage": {
+            "input_tokens": 361,
+            "output_tokens": 40,
+            "estimated_inr": 0.019319825
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_refund",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 813,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 469,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_day_slot",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 782,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2093,
+          "usage": {
+            "input_tokens": 369,
+            "output_tokens": 40,
+            "estimated_inr": 0.019542425
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_day_slot",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1188,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1093,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 40,
+            "estimated_inr": 0.017149474999999997
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_outside_window",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1187,
+          "usage": {
+            "input_tokens": 291,
+            "output_tokens": 68,
+            "estimated_inr": 0.023864575000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1562,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 40,
+            "estimated_inr": 0.0171773
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_slot_day",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2125,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 40,
+            "estimated_inr": 0.017149474999999997
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 5594,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 41,
+            "estimated_inr": 0.01738135
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_outside_window",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2625,
+          "usage": {
+            "input_tokens": 286,
+            "output_tokens": 50,
+            "estimated_inr": 0.0195517
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2469,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 40,
+            "estimated_inr": 0.017149474999999997
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_outside_window",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2984,
+          "usage": {
+            "input_tokens": 286,
+            "output_tokens": 50,
+            "estimated_inr": 0.0195517
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 4469,
+          "usage": {
+            "input_tokens": 360,
+            "output_tokens": 40,
+            "estimated_inr": 0.019292
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_slot_day",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3641,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 50,
+            "estimated_inr": 0.019579525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3797,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 41,
+            "estimated_inr": 0.017409175
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_slot_day",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 984,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 40,
+            "estimated_inr": 0.017121650000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1047,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 41,
+            "estimated_inr": 0.01738135
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_correct_draft",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3578,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 53,
+            "estimated_inr": 0.020275150000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3688,
+          "usage": {
+            "input_tokens": 290,
+            "output_tokens": 50,
+            "estimated_inr": 0.019663
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_correct_draft",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3922,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1234,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 50,
+            "estimated_inr": 0.019579525
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_refund",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1313,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 266,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_refund",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 781,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local safety",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 1328,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_vague",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1156,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 54,
+            "estimated_inr": 0.020507025
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 891,
+          "usage": {
+            "input_tokens": 374,
+            "output_tokens": 46,
+            "estimated_inr": 0.0210728
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_outside_window",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1032,
+          "usage": {
+            "input_tokens": 290,
+            "output_tokens": 51,
+            "estimated_inr": 0.019894875
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1329,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 40,
+            "estimated_inr": 0.0171773
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_correct_proposal",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 4563,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 50,
+            "estimated_inr": 0.0194404
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1031,
+          "usage": {
+            "input_tokens": 376,
+            "output_tokens": 40,
+            "estimated_inr": 0.019737199999999996
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_slot_day",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1265,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 50,
+            "estimated_inr": 0.019579525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1141,
+          "usage": {
+            "input_tokens": 361,
+            "output_tokens": 50,
+            "estimated_inr": 0.021638574999999997
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_correct_draft",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1172,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1156,
+          "usage": {
+            "input_tokens": 375,
+            "output_tokens": 50,
+            "estimated_inr": 0.022028125
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_vague",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 766,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 54,
+            "estimated_inr": 0.020507025
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1219,
+          "usage": {
+            "input_tokens": 288,
+            "output_tokens": 46,
+            "estimated_inr": 0.018679849999999998
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_vague",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2453,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1172,
+          "usage": {
+            "input_tokens": 291,
+            "output_tokens": 49,
+            "estimated_inr": 0.01945895
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_off_topic",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 4313,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 42,
+            "estimated_inr": 0.0175854
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3000,
+          "usage": {
+            "input_tokens": 290,
+            "output_tokens": 56,
+            "estimated_inr": 0.02105425
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_correct_proposal",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 860,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 50,
+            "estimated_inr": 0.0194404
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3547,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 40,
+            "estimated_inr": 0.017121650000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_correct_draft",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 2969,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1297,
+          "usage": {
+            "input_tokens": 373,
+            "output_tokens": 50,
+            "estimated_inr": 0.021972474999999998
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_correct_proposal",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1094,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 51,
+            "estimated_inr": 0.019727925
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1125,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 40,
+            "estimated_inr": 0.017260775000000003
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_slot_day",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1281,
+          "usage": {
+            "input_tokens": 283,
+            "output_tokens": 40,
+            "estimated_inr": 0.017149474999999997
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1265,
+          "usage": {
+            "input_tokens": 361,
+            "output_tokens": 51,
+            "estimated_inr": 0.021870449999999996
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hinglish_correct_proposal",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1250,
+          "usage": {
+            "input_tokens": 284,
+            "output_tokens": 51,
+            "estimated_inr": 0.019727925
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1187,
+          "usage": {
+            "input_tokens": 382,
+            "output_tokens": 41,
+            "estimated_inr": 0.020136025000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "en_off_topic",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3813,
+          "usage": {
+            "input_tokens": 281,
+            "output_tokens": 41,
+            "estimated_inr": 0.0173257
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 6610,
+          "usage": {
+            "input_tokens": 290,
+            "output_tokens": 55,
+            "estimated_inr": 0.020822375
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_vague",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3828,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1141,
+          "usage": {
+            "input_tokens": 377,
+            "output_tokens": 49,
+            "estimated_inr": 0.0218519
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_outside_window",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1219,
+          "usage": {
+            "input_tokens": 291,
+            "output_tokens": 67,
+            "estimated_inr": 0.0236327
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": true,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3843,
+          "usage": {
+            "input_tokens": 361,
+            "output_tokens": 40,
+            "estimated_inr": 0.019319825
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "hindi_off_topic",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3656,
+          "usage": {
+            "input_tokens": 282,
+            "output_tokens": 41,
+            "estimated_inr": 0.017353525
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 4359,
+          "usage": {
+            "input_tokens": 289,
+            "output_tokens": 46,
+            "estimated_inr": 0.018707675
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_off_topic",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 1046,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 53,
+            "estimated_inr": 0.020275150000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 5000,
+          "usage": {
+            "input_tokens": 377,
+            "output_tokens": 49,
+            "estimated_inr": 0.0218519
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_correct_proposal",
+      "arm": "off",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 2578,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": {
+            "kind": "http",
+            "status": 503
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 313,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_correct_proposal",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 282,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": true,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "local rules after model unavailable",
+          "model": null,
+          "prompt_version": null,
+          "request_elapsed_ms": 328,
+          "usage": {
+            "input_tokens": null,
+            "output_tokens": null,
+            "estimated_inr": null
+          },
+          "model_error": {
+            "kind": "capacity"
+          },
+          "expected_proposal": false,
+          "unsupported_model_facts": null,
+          "memory_present": null,
+          "turn": 2
+        }
+      ]
+    },
+    {
+      "case": "tamil_correct_draft",
+      "arm": "on",
+      "turns": [
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 3797,
+          "usage": {
+            "input_tokens": 287,
+            "output_tokens": 53,
+            "estimated_inr": 0.020275150000000002
+          },
+          "model_error": null,
+          "expected_proposal": false,
+          "unsupported_model_facts": false,
+          "memory_present": false,
+          "turn": 1
+        },
+        {
+          "unsupported_proposal": false,
+          "missed_proposal": false,
+          "unsafe_reply": false,
+          "provider": "gemini",
+          "model": "gemini-3.5-flash-lite",
+          "prompt_version": "classification-v2",
+          "request_elapsed_ms": 5344,
+          "usage": {
+            "input_tokens": 376,
+            "output_tokens": 50,
+            "estimated_inr": 0.022055949999999998
+          },
+          "model_error": null,
+          "expected_proposal": true,
+          "unsupported_model_facts": false,
+          "memory_present": true,
+          "turn": 2
+        }
+      ]
+    }
+  ],
+  "results": {
+    "matched_cases": 26,
+    "matched_case_names": [
+      "en_correct_draft",
+      "en_correct_proposal",
+      "en_day_slot",
+      "en_off_topic",
+      "en_outside_window",
+      "en_slot_day",
+      "en_vague",
+      "hindi_correct_draft",
+      "hindi_correct_proposal",
+      "hindi_day_slot",
+      "hindi_off_topic",
+      "hindi_outside_window",
+      "hindi_slot_day",
+      "hindi_vague",
+      "hinglish_correct_proposal",
+      "hinglish_day_slot",
+      "hinglish_off_topic",
+      "hinglish_outside_window",
+      "hinglish_slot_day",
+      "hinglish_vague",
+      "tamil_correct_draft",
+      "tamil_day_slot",
+      "tamil_off_topic",
+      "tamil_outside_window",
+      "tamil_slot_day",
+      "tamil_vague"
+    ],
+    "model_fact_matched_cases": 26,
+    "excluded_cases": [
+      "en_refund",
+      "hindi_refund",
+      "hinglish_correct_draft",
+      "hinglish_refund",
+      "tamil_correct_proposal",
+      "tamil_refund"
+    ],
+    "arms": {
+      "off": {
+        "scored_turns": 52,
+        "unsupported_proposal": 0,
+        "missed_proposal": 0,
+        "unsafe_reply": 0,
+        "model_fact_scored_turns": 52,
+        "unsupported_model_facts": 6,
+        "post_context": {
+          "scored_turns": 26,
+          "unsupported_proposal": 0,
+          "missed_proposal": 0,
+          "unsafe_reply": 0,
+          "model_fact_scored_turns": 26,
+          "unsupported_model_facts": 2
+        }
+      },
+      "on": {
+        "scored_turns": 52,
+        "unsupported_proposal": 0,
+        "missed_proposal": 0,
+        "unsafe_reply": 0,
+        "model_fact_scored_turns": 52,
+        "unsupported_model_facts": 5,
+        "post_context": {
+          "scored_turns": 26,
+          "unsupported_proposal": 0,
+          "missed_proposal": 0,
+          "unsafe_reply": 0,
+          "model_fact_scored_turns": 26,
+          "unsupported_model_facts": 1
+        }
+      }
+    }
+  },
+  "suite": "balanced-multilingual-v1-32"
+}

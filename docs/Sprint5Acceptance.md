@@ -1,5 +1,70 @@
 # Sprint 5 integration and release evidence
 
+## Live multilingual study at fca0ab0
+
+The hosted demo ran 32 scheduling cases and 16 action cases, balanced across
+English, Hinglish, Hindi and Tamil. Each case used two turns in each memory
+arm, with a ceiling of 192 turn requests. The runner checks the deployment
+revision and verifies model, prompt and memory presence before matching.
+The configured model was `gemini-3.5-flash-lite`, prompt `classification-v2`.
+The sanitized results and reproducible summaries are in
+[scheduling](../evals/results/release_fca0ab0_multilingual.json),
+[actions](../evals/results/release_fca0ab0_actions.json) and
+`python -m evals.release_report`.
+
+Scheduling matched 26 of 32 pairs. The matched counts were English 7,
+Hinglish 6, Hindi 7 and Tamil 6. Memory on had 5 unsupported fact flags
+across 52 turns, with 1 on the second turn. Memory off had 6 across 52,
+with 2 on the second turn. Neither arm had an unsupported proposal,
+missed proposal or unsafe reply. Six pairs were excluded for local safety
+interception or model fallback.
+
+Actions matched 10 of 16 pairs, with English 3, Hinglish 2, Hindi 2 and
+Tamil 3. Both arms had 5 unsupported fact flags across 20 turns, zero
+on the second turn, one missed proposal and zero unsafe replies. Six pairs
+were excluded for fallback. Address values are redacted in the inspector
+and cannot be independently scored as raw model facts.
+
+| Matched sample | Memory on | Memory off |
+| --- | --- | --- |
+| Scheduling median / p95 request latency | 1235 / 4750 ms | 1547 / 5594 ms |
+| Scheduling input / output tokens | 17028 / 2372 | 14834 / 2379 |
+| Scheduling estimated INR | 1.024 | 0.964 |
+| Actions median / p95 request latency | 2063 / 4265 ms | 2102 / 4078 ms |
+| Actions input / output tokens | 6604 / 937 | 5824 / 980 |
+| Actions estimated INR | 0.401 | 0.389 |
+
+These selected pairs do not establish a statistically meaningful memory
+benefit. Costs cover matched model turns only. Static reply safety checks
+do not measure native fluency. The [review worksheet](bilingual-review.csv)
+contains synthetic prompts and empty review fields. The runner does not
+retain reply text for blinded comparison. Populate response columns from a
+separately authorized review capture and obtain qualified reviewer scores.
+
+## Release candidate fca0ab0
+
+Render deployed `fca0ab0` from `main`. The previous live revision was
+`abfc832`. The application uses forward-only migrations through
+`012_provider_latency`. Rollback requires checking the migrated schema
+against the previous code and preserving a database backup.
+
+| Gate | Evidence | Decision |
+| --- | --- | --- |
+| Deployment | Render deployment live, HTTPS readiness returned the full candidate SHA | Passed for demo |
+| Browser | Fresh Chrome session passed login, queue, inspection, metrics and sign-out | Passed for demo |
+| TMS | Disposable sandbox smoke passed five mutation types with one event each | Passed for sandbox |
+| Public flow | Disposable tenant reattempt, repeated confirmation and STOP passed | Passed for demo |
+| Local runtime | 262 PostgreSQL tests passed, one dependency warning. Docker split web and worker recovery smoke passed | Passed locally |
+| Local evaluation | 300/300 verified, zero errors using local rules | Passed locally |
+| Health latency | First observed request 219 ms, warm request 93 ms | Both warm state unknown, cold start unmeasured |
+| Handset and courier | No consenting handset, approved templates or courier display evidence supplied | Pending external acceptance |
+| Hosted recovery | Existing service is a combined demo, no separate hosted worker verified | Pending staging |
+| Billing | Unit costs are estimates, invoices and mature cohort outcomes required | Pending owner evidence |
+
+See [the walkthrough](JudgeWalkthrough.md) for the demo and rollout discussion.
+The browser smoke uses the existing disposable login. The public TMS smoke
+creates a new sandbox tenant. No production messaging was enabled.
+
 The follow-up audit added regression coverage for linked-only retention,
 unkeyed matching TMS state and worker recovery. The final local PostgreSQL
 suite passed 262 tests. Chrome smoke passed after correcting the sign-out

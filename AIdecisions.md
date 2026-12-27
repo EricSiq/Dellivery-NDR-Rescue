@@ -1,5 +1,11 @@
 # AI decisions
 
+The release study uses matched model and prompt versions and excludes
+fallback or locally intercepted turns from paired model scoring. The
+observed scheduling difference is small and does not establish a memory
+benefit. Keep deterministic policy authoritative and collect human
+language review before claiming fluency.
+
 When an uncertain TMS write has matching state but lacks operation evidence,
 send it for review without retrying. Retention checks linked payloads even
 when transcript fields are already clean. Browser responses are scoped to

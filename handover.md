@@ -1,5 +1,13 @@
 # Handover
 
+Render now serves `fca0ab0` on `main`. The deployed Chrome walkthrough
+passed on an unused demo shipment. The five-action disposable TMS smoke
+passed with one event each. The live paired study matched 26 scheduling
+and 10 action cases after exclusions. See [acceptance evidence](docs/Sprint5Acceptance.md)
+for costs, latency and limitations, and [the judge walkthrough](docs/JudgeWalkthrough.md)
+for the demo script. Real handset delivery, courier display, hosted worker
+recovery and human bilingual review remain pending.
+
 The follow-up audit verified the twelve reported controls against the Sprint 5
 branch. Retention now also finds linked payloads when a conversation has no
 remaining transcript. Uncertain TMS writes with matching state and no matching
