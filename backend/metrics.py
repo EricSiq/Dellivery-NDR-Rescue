@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from statistics import median
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.config import get_settings
 from backend.store import Conversation, Outbox, OutboundMessage, PilotCohortShipment, ShipmentObservation
@@ -26,15 +26,19 @@ def calculate(session, tenant):
     for cohort in cohorts.values():
         cohort["rto_rate"] = cohort["rto"] / cohort["cod_shipments"] if not cohort["pending"] else None
         cohort["observed_rto_fraction"] = cohort["rto"] / cohort["cod_shipments"]
-    openings = list(session.scalars(select(OutboundMessage).where(
+    # Dashboard aggregation never needs encrypted payloads or credentials.
+    openings = session.execute(select(OutboundMessage.conversation_id, OutboundMessage.status,
+                                     OutboundMessage.receipt_at).where(
         OutboundMessage.tenant_id == tenant, OutboundMessage.kind == "opening"
-    )))
-    rows = list(session.scalars(select(Conversation).where(Conversation.tenant_id == tenant)))
-    operations = list(session.scalars(select(Outbox).join(
-        Conversation, Outbox.conversation_id == Conversation.id).where(Conversation.tenant_id == tenant)))
-    observations = {row.awb: row.status for row in session.scalars(select(ShipmentObservation).where(
-        ShipmentObservation.tenant_id == tenant))}
-    contacted = {r.awb for r in rows if any(e.get("type") == "opening" for e in r.events)}
+    )).all()
+    rows = session.execute(select(Conversation.id, Conversation.awb, Conversation.state,
+                                  Conversation.suppressed, Conversation.ndr_at).where(
+                                      Conversation.tenant_id == tenant)).all()
+    operations = session.execute(select(Outbox.conversation_id, Outbox.action, Outbox.status).join(
+        Conversation, Outbox.conversation_id == Conversation.id).where(Conversation.tenant_id == tenant)).all()
+    observations = {row.awb: row.status for row in session.execute(select(
+        ShipmentObservation.awb, ShipmentObservation.status).where(ShipmentObservation.tenant_id == tenant))}
+    contacted = set()
     resolved = {r.awb for r in rows if r.state == "RESOLVED"}
     awbs = {r.id: r.awb for r in rows}
     scheduled = {awbs[r.conversation_id] for r in operations
@@ -62,9 +66,9 @@ def calculate(session, tenant):
     confirmed_rto = {awb for awb in rto_awbs if observations.get(awb) == "RTO_CONFIRMED"}
     elapsed = []
     contact_minutes = {}
-    message_count = len(list(session.scalars(select(OutboundMessage.id).where(
+    message_count = session.scalar(select(func.count()).select_from(OutboundMessage).where(
         OutboundMessage.tenant_id == tenant, OutboundMessage.status.in_(["ACCEPTED", "DELIVERED", "READ"]),
-    ))))
+    )) or 0
     uncertain_messages = bool(session.scalars(select(OutboundMessage.id).where(
         OutboundMessage.tenant_id == tenant, OutboundMessage.status == "UNKNOWN_NEEDS_REVIEW",
     ).limit(1)).first())
@@ -75,9 +79,15 @@ def calculate(session, tenant):
     scored_turns = 0
     guardrail_counts = {}
     discrepancy_count = 0
-    for row in rows:
+    # Process event histories in bounded batches, retaining only aggregate facts.
+    event_rows = session.execute(select(Conversation.awb, Conversation.ndr_at,
+                                       Conversation.created_at, Conversation.events).where(
+                                           Conversation.tenant_id == tenant).execution_options(yield_per=64))
+    for row in event_rows:
         for event in row.events:
             etype = event.get("type")
+            if etype == "opening":
+                contacted.add(row.awb)
             if etype == "opening" and event.get("at") and row.ndr_at:
                 try:
                     contacted_at = aware(datetime.fromisoformat(event["at"]))
@@ -111,7 +121,10 @@ def calculate(session, tenant):
                     model_cost += cost
             if event.get("state") == "RESOLVED" and event.get("at"):
                 try:
-                    elapsed.append((datetime.fromisoformat(event["at"]) - aware(row.created_at)).total_seconds() / 60)
+                    resolved_at = aware(datetime.fromisoformat(event["at"]))
+                    minutes = (resolved_at - aware(row.created_at)).total_seconds() / 60
+                    if minutes >= 0:
+                        elapsed.append(minutes)
                 except (ValueError, TypeError):
                     pass
     settings = get_settings()

@@ -1,0 +1,81 @@
+{
+  "metrics_memory": {
+    "before_peak_bytes": 42480598,
+    "after_peak_bytes": 323739,
+    "fixture": "40 conversations, each with 256 KiB pending, outbox and outbound private payloads; tracemalloc peak Python allocations",
+    "baseline_revision": "d610eab50ca60856db9ec7cc5245e49b3acec040",
+    "reduction_percent": 99.24,
+    "same_counts_and_cost_assertions_passed": true
+  },
+  "local_cache_cleanup": {
+    "removed": [
+      {
+        "path": ".uv-cache",
+        "apparent_bytes": 78104596
+      },
+      {
+        "path": ".pytest_cache",
+        "apparent_bytes": 28220
+      },
+      {
+        "path": ".ruff_cache",
+        "apparent_bytes": 11742
+      },
+      {
+        "path": "backend\\__pycache__",
+        "apparent_bytes": 559782
+      },
+      {
+        "path": "tests\\__pycache__",
+        "apparent_bytes": 1324136
+      },
+      {
+        "path": "evals\\__pycache__",
+        "apparent_bytes": 208845
+      },
+      {
+        "path": "browser_tests\\__pycache__",
+        "apparent_bytes": 96259
+      },
+      {
+        "path": "scripts\\__pycache__",
+        "apparent_bytes": 6678
+      }
+    ],
+    "apparent_bytes_removed": 80340258,
+    "preserved": [
+      ".venv",
+      ".env.ops.local",
+      "rescue.db",
+      "Git history",
+      "conversation ledger and business data"
+    ],
+    "note": "Apparent file bytes; physical disk reclamation can differ because uv uses hard links."
+  },
+  "container": {
+    "tested_local_image_id": "sha256:d4a0f85b01483c6d489e7727c721dc05a111201ddc8ecbc0584074fb6e8a7c82",
+    "image_size_bytes": 69599175,
+    "build_tool_uv_removed": true,
+    "production_dependency_cache_disabled": true,
+    "checks": [
+      "container UI/Ops/confirmed write",
+      "PostgreSQL startup/restart persistence",
+      "split web/worker recovery"
+    ],
+    "all_passed": true,
+    "note": "Local Docker image identity, not a Render registry digest.",
+    "image_size_with_uv_bytes": 87491881,
+    "comparison": "Same cleaned image before vs after removing the uv build tool; sizes are Docker-reported bytes."
+  },
+  "verification": {
+    "postgres_tests_passed": 280,
+    "postgres_tests_skipped": 0,
+    "dependency_warnings": 1,
+    "postgres_elapsed_seconds": 38.11,
+    "local_browser": "passed",
+    "synthetic_ood": "24/24",
+    "ruff": "passed",
+    "javascript_syntax": "passed",
+    "secret_scan": "zero potential issues"
+  }
+}

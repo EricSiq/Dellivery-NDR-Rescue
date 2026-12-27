@@ -1,6 +1,6 @@
 # Security, privacy and data integrity
 
-The [production readiness assessment](ProductionReadiness.md) records the initial threat model and owner decisions. The [implementation prompt](ProductionImplementationPrompt.md) defines identity, retention and independent review gates.
+The [production readiness assessment](ProductionReadiness.md) records owner decisions and identity, retention and independent security-review gates.
 
 Implementation status is recorded in [ARCHITECTURE.md](../ARCHITECTURE.md). The demo uses local tokenization, encrypted credentials and pending payloads, tenant-scoped Ops access, and deterministic action validation. Production data use still requires a privacy review, retention controls and shared coordination.
 

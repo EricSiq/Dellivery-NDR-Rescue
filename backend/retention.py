@@ -412,11 +412,12 @@ async def _retention_loop(interval_seconds: int = 3600):
         await asyncio.sleep(interval_seconds)
         try:
             results = await asyncio.to_thread(run_retention_all_tenants, Session, batch_size=100, dry_run=False)
-            record_heartbeat(Session, worker_id, "retention", "ok", {"tenants": len(results)})
+            await asyncio.to_thread(record_heartbeat, Session, worker_id, "retention", "ok", {"tenants": len(results)})
         except Exception as error:
             logger.warning("Scheduled retention failed (%s)", type(error).__name__)
             try:
-                record_heartbeat(Session, worker_id, "retention", "error", {"error": type(error).__name__})
+                await asyncio.to_thread(record_heartbeat, Session, worker_id, "retention", "error",
+                                        {"error": type(error).__name__})
             except Exception:
                 pass
 

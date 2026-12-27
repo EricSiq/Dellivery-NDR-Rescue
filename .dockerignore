@@ -2,6 +2,15 @@
 .venv
 .uv-cache
 .pytest_cache
+.ruff_cache
+.mypy_cache
+.local-archive
+artifacts
+htmlcov
+.coverage*
+coverage.xml
+.github
+*.md
 __pycache__
 **/__pycache__
 .env

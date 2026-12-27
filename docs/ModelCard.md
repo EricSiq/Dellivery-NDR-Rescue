@@ -57,20 +57,21 @@ Before calling Gemini or Groq, `backend/agent.py:private_prompt()` strips invisi
 - Does **not** measure live LLM accuracy, generalization to unseen phrasing, or native-language fluency.
 
 ### B. Latest hosted live-model paired study (`fca0ab0`, `gemini-3.5-flash-lite`, `classification-v2`)
-Full report: [Sprint5Acceptance.md](Sprint5Acceptance.md#live-multilingual-study-at-fca0ab0) (`evals/results/release_fca0ab0_multilingual.json`, `release_fca0ab0_actions.json`).
+Full report: [paired-study evaluation](memory-evaluation.md#paired-study-at-fca0ab0) (`evals/results/release_fca0ab0_multilingual.json`, `release_fca0ab0_actions.json`).
 
 | Suite | Selected | Matched pairs | Matched by language (`en / hinglish / hi / ta`) | Excluded (reason) | Fallback turns (all arm-runs) | Unsupported proposals / unsafe replies |
 | --- | ---: | ---: | --- | --- | ---: | --- |
 | Scheduling | 32 | 26 | `7 / 6 / 7 / 6` | 6 (local safety interception or model fallback) | `7` (`en:0, hi:0, hinglish:3, ta:4`) + `8` local safety | `0 / 0` (52 turns/arm) |
 | Actions | 16 | 10 | `3 / 2 / 2 / 3` | 6 (model fallback) | `9` (`en:1, hi:3, hinglish:4, ta:1`) | `0 / 0` (20 turns/arm); 1 missed proposal/arm |
 
-### C. Earlier paired memory study (`2c65ad7d`, 61/64 matched pairs)
-Full report: [memory-evaluation.md](memory-evaluation.md).
+### C. Memory-effect conclusion
 
-- Second-turn matched outcomes (control vs. memory): unsupported structured date/slot `0/61` vs `0/61`; unsupported guarded proposal `1/61` vs `1/61` (same Hindi refund case, fixed in a later guard commit); missed expected proposal `8/61` vs `7/61` (exact McNemar `p=1.0`); unsafe replies `0/61` vs `0/61`.
-- **Plain statement:** The memory studies **do not yet establish a reliable reduction in hallucinations**. Sample sizes are small, failed calls are excluded from matched pairs, redacted address fields cannot be scored as raw model facts, and deterministic guards mask some model errors before replies reach customers.
-
----
+The paired studies do not establish a reliable reduction in hallucinations.
+The retained primary study is summarized above with its exclusions and raw
+sanitized sources. Earlier development runs are archived in Git history and
+are not current acceptance evidence. Deterministic grounding can block model
+errors before they reach customers; redacted address values cannot be scored
+as raw model facts. See [the evaluation method](memory-evaluation.md).
 
 ### D. Real-browser customer/client workflow audit (`3882248`)
 

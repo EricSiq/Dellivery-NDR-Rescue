@@ -96,3 +96,25 @@ def test_contact_sla_uses_aware_source_and_observed_delivery_denominator():
         assert result["first_contact_under_2min"] == 1
         assert result["observed_scheduled_delivery_rate"] == 1
     engine.dispose()
+
+
+def test_resolution_time_handles_naive_timestamps_and_skips_negative_intervals():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    created = datetime(2026, 12, 24, 5, 0, tzinfo=timezone.utc)
+    with sessions.begin() as session:
+        session.add(Conversation(
+            id="c1", awb="a1", ndr_id="n1", credential="x", tenant_id="t",
+            created_at=created, state="RESOLVED",
+            events=[{"type": "turn", "state": "RESOLVED", "at": "2026-12-24T05:12:00"}],
+        ))
+        session.add(Conversation(
+            id="c2", awb="a2", ndr_id="n2", credential="x", tenant_id="t",
+            created_at=created, state="RESOLVED",
+            events=[{"type": "turn", "state": "RESOLVED", "at": "2026-12-24T04:55:00+00:00"}],
+        ))
+    with sessions() as session:
+        result = calculate(session, "t")
+        assert result["median_resolution_minutes"] == 12.0
+    engine.dispose()

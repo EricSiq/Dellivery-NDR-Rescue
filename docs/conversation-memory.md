@@ -1,6 +1,6 @@
 # Conversation memory plan
 
-The [production readiness assessment](ProductionReadiness.md) tracks retention and deletion gaps beyond the ledger's current TTL. The [implementation prompt](ProductionImplementationPrompt.md) defines the production gates.
+The [readiness assessment](ProductionReadiness.md) tracks production acceptance and retention/deletion gaps beyond the ledger TTL.
 
 ## Decision and purpose
 

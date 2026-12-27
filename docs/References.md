@@ -1,12 +1,12 @@
 # Implementation research references
 
-The current implementation and its verification status are described in [ARCHITECTURE.md](../ARCHITECTURE.md) and [handover.md](../handover.md). The sandbox observations below are historical evidence.
+The current implementation and its verification status are described in [ARCHITECTURE.md](../ARCHITECTURE.md) and [current validation](CustomerWorkflowValidation.md). The sandbox observations below are historical evidence.
 
 Research snapshot. Check current documentation, pricing, availability, terms and sandbox behavior before deployment. The planned architecture contains proposed components. [Implemented architecture](../ARCHITECTURE.md) records the current code boundaries.
 
 ## Project contract and boundaries
 
-Read [discovery](discovery.md) and [architecture](system_architecture.md) first. With `ENABLE_EVAL_HOOKS=true`, `POST /api/eval/conversations` accepts `awb` and `tms_api_key` and returns `conversation_id` and `messages` containing `text`. `POST /api/eval/conversations/{id}/messages` accepts `text` and returns `messages` after write-back. Both accept the exact grader requests without app authentication.
+Read [discovery](discovery.md) and [architecture](../ARCHITECTURE.md) first. With `ENABLE_EVAL_HOOKS=true`, `POST /api/eval/conversations` accepts `awb` and `tms_api_key` and returns `conversation_id` and `messages` containing `text`. `POST /api/eval/conversations/{id}/messages` accepts `text` and returns `messages` after write-back. Both accept the exact grader requests without app authentication.
 
 ## Mock TMS API
 

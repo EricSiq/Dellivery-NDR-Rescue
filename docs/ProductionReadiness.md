@@ -1,6 +1,6 @@
 # Production readiness & canonical capability matrix
 
-This document holds the **single canonical capability matrix** for the repository. [README.md](../README.md), [TechnicalDecisions.md](TechnicalDecisions.md), and [handover.md](../handover.md) link here instead of maintaining separate status summaries.
+This document holds the **single canonical capability matrix** for the repository. [README.md](../README.md), [TechnicalDecisions.md](TechnicalDecisions.md), and [current validation](CustomerWorkflowValidation.md) link here instead of maintaining separate status summaries.
 
 Statuses separate **code implementation** from **local verification**, **live sandbox verification**, and **external production acceptance**. Nothing is approved for live production traffic until provider, bilingual review, security review, staging DR, and owner sign-offs are closed.
 
@@ -28,7 +28,7 @@ Statuses separate **code implementation** from **local verification**, **live sa
 ## Verification snapshot
 
 - **Test & verification counts:** Source `3882248` passed **279 PostgreSQL 16 tests, zero skips, one dependency warning** in 36.59s, full local Chrome smoke with seven delayed-response checks, Ruff, JavaScript syntax and secret scan. The clean 300-case deterministic replay passed 300/300. Live audit passed seven journeys across 22 customer turns (13 Gemini calls), zero browser errors and zero horizontal page overflow at 1440/390/320px.
-- **Deployment status:** Tested and audited application source is `38822487c093674f37f617a08265d3e06a4d2bc2`. Full deployed Gemini/TMS/operator/STOP workflow and seven controlled interaction checks passed. Client outcome refresh checked 23 shipments with zero errors and showed the verified RTO without inventing delivered rescues. Later documentation-only commits remain distinct from these frozen evidence revisions. See [handover](../handover.md).
+- **Deployment status:** Tested and audited application source is `38822487c093674f37f617a08265d3e06a4d2bc2`. Full deployed Gemini/TMS/operator/STOP workflow and seven controlled interaction checks passed. Client outcome refresh checked 23 shipments with zero errors and showed the verified RTO without inventing delivered rescues. Later documentation-only commits remain distinct from these frozen evidence revisions. See [current validation](CustomerWorkflowValidation.md).
 - **Demo isolation defaults:** `AUTH_MODE=demo` and `ENABLE_EVAL_HOOKS=true` apply only to the isolated sandbox deployment. All external/destructive flags default to `false` (`OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, `RETENTION_ENABLED=false`).
 - **Evaluation provenance:** Check `evals/results/latest_summary.json` for `revision`, `revision_sha`, `working_tree_dirty`, `fixture_sha256`, `serviceability_fixture_sha256`, `configuration`, and `environment`. The 300-case replay uses **local rules + simulated TMS** and must not be cited as live LLM accuracy or native fluency.
 

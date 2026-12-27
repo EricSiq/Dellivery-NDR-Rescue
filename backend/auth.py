@@ -1,5 +1,6 @@
 """Tenant-scoped authentication and RBAC for demo and production modes."""
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
 import json
 import re
@@ -98,6 +99,11 @@ def _parse_bearer_header(header: str) -> str | None:
     return token or None
 
 
+@lru_cache(maxsize=4)
+def _parse_production_principals_cached(raw_json: str) -> tuple[dict, ...]:
+    return tuple(parse_production_principals(raw_json))
+
+
 def authenticate_request(request: Request) -> Principal:
     settings = get_settings()
     mode = (settings.auth_mode or "demo").strip().lower()
@@ -108,7 +114,7 @@ def authenticate_request(request: Request) -> Principal:
         if not token:
             raise HTTPException(401, "Bearer authentication required")
         try:
-            entries = parse_production_principals(settings.production_principals_json)
+            entries = _parse_production_principals_cached(settings.production_principals_json)
         except ValueError:
             raise HTTPException(503, "Production authentication is misconfigured") from None
         candidate = hash_token(token).encode("ascii")

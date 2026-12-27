@@ -6,7 +6,7 @@ For current implementation status, local verification, live sandbox verification
 | --- | --- | --- | --- |
 | 1 | Delivery order | See [capability matrix](ProductionReadiness.md#capability-matrix) | Pincode checks, native HI/TA replies, and inbound browser Web Speech demo shipped. Outbound PSTN calling is not implemented. |
 | 2 | Contract | See [capability matrix](ProductionReadiness.md#capability-matrix) | Exact anonymous eval routes behind `ENABLE_EVAL_HOOKS=true` (forced off in `AUTH_MODE=production`). Demo Basic Auth in demo mode; RBAC bearer auth in production mode. |
-| 3 | Technology | **Historical** | Original note suggested React. Shipped console is zero-build static HTML/CSS/JS mounted at `/ui/` by FastAPI (`docs/UIUXDesign.md`). |
+| 3 | Technology | **Historical** | Original note suggested React. Shipped console is zero-build static HTML/CSS/JS mounted at `/ui/` by FastAPI (see `frontend/` and `ARCHITECTURE.md`). |
 | 4 | Sandbox contract | See [capability matrix](ProductionReadiness.md#capability-matrix) | Disposable sandbox tenant contract documented in `docs/References.md`. |
 | 5 | Ingestion | See [capability matrix](ProductionReadiness.md#capability-matrix) | On-demand **Sync NDRs** (50/page, `next_page`, persisted checkpoints). Optional 60s poller off by default. |
 | 6 | Quota | See [capability matrix](ProductionReadiness.md#capability-matrix) | `RateLimiter` (local) and `DatabaseRateLimiter` (`COORDINATOR_MODE=database`, `pg_advisory_xact_lock`, 25 RPM with 5 reserved interactive slots). |
@@ -23,7 +23,7 @@ For current implementation status, local verification, live sandbox verification
 | 17 | Metrics | See [capability matrix](ProductionReadiness.md#capability-matrix) | Distinct AWB metrics separating generated openings from receipt-confirmed contacts, terminal delivery rate denominators, and explicit missing-input cost reasons (`backend/metrics.py`). |
 | 18 | Observability | See [capability matrix](ProductionReadiness.md#capability-matrix) | Redacted JSON logging + `X-Correlation-ID` (`backend/logging_config.py`), worker and operational health endpoints. External alerting pending. |
 | 19 | Infrastructure | **Historical** | Render free tier is already deployed (`docs/Deployment.md`). Cold start ~28s, warm ~109 ms. Free PostgreSQL expires after 30 days. |
-| 20 | Acceptance | See [capability matrix](ProductionReadiness.md#capability-matrix) | Tracked with clean-checkout evaluation provenance (`evals/results/latest_summary.json`) and separate live-model studies (`docs/Sprint5Acceptance.md`, `docs/memory-evaluation.md`). |
+| 20 | Acceptance | See [capability matrix](ProductionReadiness.md#capability-matrix) | Tracked with clean-checkout evaluation provenance (`evals/results/latest_summary.json`) and separate live-model studies (`docs/CustomerWorkflowValidation.md`, `docs/memory-evaluation.md`). |
 
 ---
 

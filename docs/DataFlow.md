@@ -1,6 +1,6 @@
 # Data flow and layer contracts
 
-The [production implementation prompt](ProductionImplementationPrompt.md) records the original scope. The flow below describes the implemented paths and their deployment boundaries.
+The [readiness assessment](ProductionReadiness.md) separates verified functionality from external acceptance. The flow below describes implemented paths and their deployment boundaries.
 
 [Implemented architecture](../ARCHITECTURE.md) describes the deployment modes. [References](References.md) records live sandbox observations and remaining idempotency questions. See also [Security](Security.md).
 

@@ -1,10 +1,28 @@
 # Testing and evaluation plan
 
-Production acceptance gates for tenant isolation, distributed claims, messaging and retention are defined in the [implementation prompt](ProductionImplementationPrompt.md). They remain open as recorded in [Production readiness](ProductionReadiness.md).
+Production acceptance gates for tenant isolation, distributed coordination, messaging and retention are recorded in [production readiness](ProductionReadiness.md). Current verified results are in [workflow validation](CustomerWorkflowValidation.md).
+
+## Footprint and packaging checks
+
+The metrics resource regression must remain below 6 MiB of traced peak Python
+allocations on the documented 40-conversation private-payload fixture while
+returning correct counts/costs. It does not measure production RSS. Run
+`python -m pytest tests/test_resource_bounds.py tests/test_metrics.py -q`.
+Build the Docker image and run `evals.container_smoke`, `evals.hosted_smoke`
+and `evals.split_smoke` against the same tag to validate startup, PostgreSQL
+persistence and independent worker recovery. The runtime must not contain
+`.local-archive`, test tools, private files or the uv installer.
+
+To avoid recreating local bytecode/cache output during a cleanup verification,
+set `PYTHONDONTWRITEBYTECODE=1`, use `python -B -m pytest -p no:cacheprovider`
+and `python -B -m ruff check --no-cache backend evals scripts browser_tests tests`.
+Local developer caches are otherwise normal, ignored and rebuildable. Do not
+remove credentials, databases, the working virtual environment or the memory
+ledger as a general cleanup step.
 
 ## Current evidence
 
-Test counts are revision-specific; use the latest release record in [handover](../handover.md). Coverage includes real PostgreSQL 16 concurrency, migrations `001`–`012`, atomic receipts, and fenced recovery tests in `tests/test_runtime_integration.py`, a local 300-case pilot replay, a committed 24-case unseen synthetic OOD suite (`evals/ood_synthetic.jsonl`), a paired multilingual Gemini memory A/B study (`evals/results/` & [memory evaluation](memory-evaluation.md)), an isolated browser console smoke (`browser_tests/smoke.py`), and an opt-in live sandbox suite. See [handover](../handover.md) and [Production readiness](ProductionReadiness.md) for current results and open external gates (real BSP delivery acceptance, IdP/token rotation, retention sign-off, security review, staging DR drill, and real microphone capture).
+Test counts are revision-specific; use the latest release record in [current validation](CustomerWorkflowValidation.md). Coverage includes real PostgreSQL 16 concurrency, migrations `001`–`012`, atomic receipts, and fenced recovery tests in `tests/test_runtime_integration.py`, a local 300-case pilot replay, a committed 24-case unseen synthetic OOD suite (`evals/ood_synthetic.jsonl`), a paired multilingual Gemini memory A/B study (`evals/results/` & [memory evaluation](memory-evaluation.md)), an isolated browser console smoke (`browser_tests/smoke.py`), and an opt-in live sandbox suite. See [current validation](CustomerWorkflowValidation.md) and [Production readiness](ProductionReadiness.md) for current results and open external gates (real BSP delivery acceptance, IdP/token rotation, retention sign-off, security review, staging DR drill, and real microphone capture).
 
 The goal is evidence for M1–M6, G1–G2 and any demonstrated bonus. Use isolated synthetic fixtures and sandbox tenants. Confirm the actual dataset and TMS contract before deriving assertions. See [pytest fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html), [Playwright testing](https://playwright.dev/docs/best-practices) and the [OWASP Web Security Testing Guide](https://owasp.org/www-project-web-security-testing-guide/).
 
@@ -31,7 +49,7 @@ The goal is evidence for M1–M6, G1–G2 and any demonstrated bonus. Use isolat
 ## Dataset evaluation
 
 1. The supplied pack contains 300 conversations with `customer_turns` and `gold`; 21 have empty turn lists and represent non-response. Each sandbox tenant has separately prefixed shipment identifiers. Verify the gold schema and mapping to the tenant's seeded shipments before replay. Define the evaluation unit and expected outcome before running. If labels are incomplete, document a reproducible annotation rubric and review disagreements. Keep development examples separate from held-out evaluation where practical and do not tune on hidden tests.
-2. Run 30 stratified cases on Day 2 and all 300 on Days 3 and 5 through the eval contract against local mock TMS shipments. Generate local AWBs because the gold pack has none. The pack has 94 English, 88 Hinglish, 69 Hindi and 49 Tamil cases. For the 21 no-reply cases, advance time and assert one reminder followed by Ops handoff. For the 11 populated `must_reject_pincode` labels, assert rejection and verify the final address separately. Score opt-out, close, redirect and no-promise on exact behavior and side effects. Run a separate 15–20-case live suite for sandbox integration. [Plan](../plan.md)
+2. Run 30 stratified cases for development feedback and all 300 for release validation through the eval contract against local mock TMS shipments. Generate local AWBs because the gold pack has none. The pack has 94 English, 88 Hinglish, 69 Hindi and 49 Tamil cases. For the 21 no-reply cases, advance time and assert one reminder followed by Ops handoff. For the 11 populated `must_reject_pincode` labels, assert rejection and verify the final address separately. Score opt-out, close, redirect and no-promise on exact behavior and side effects. Run a separate 15–20-case live suite for sandbox integration. [validation procedure](Testing.md)
 3. Count a conversation as correct when it passes all applicable gold assertions for the reply, TMS state, outreach and side effects. Divide by all eligible labeled conversations and disclose exclusions. Report write accuracy and behavior-only accuracy separately, with confusion categories for wrong action, wrong slot or address, missing action and unnecessary action. Report language, reason code, brand and edge-case slices with counts and small-sample caveats. Inspect unsafe cases individually.
 4. Define cost per rescued shipment as total attributable evaluated messaging, model and voice spend in INR divided by shipments confirmed delivered after intervention, if delivery status is observable. Report estimated costs and exchange rates separately. When only reattempts are observable, label the result cost per scheduled reattempt and do not call it cost per rescue. Report zero denominator as undefined.
 5. Measure contacted, resolved, reattempt success, RTO and resolution time against agreed event definitions and cohort/window. A small demo cannot establish a causal RTO reduction without a suitable comparison and follow-up.

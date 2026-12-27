@@ -53,7 +53,7 @@ accuracy or qualified native-language fluency assessments.
 Baseline 6/7 and corrected 7/7 results are preserved in [customer workflow validation](docs/CustomerWorkflowValidation.md). The current suite additionally covers double-submit, delayed shipment switches and operator drafts.
 
 Evidence: [evaluation artifact](evals/results/latest_summary.json),
-[handover](handover.md), [release acceptance](docs/Sprint5Acceptance.md),
+[current validation](docs/CustomerWorkflowValidation.md), [release acceptance](docs/CustomerWorkflowValidation.md),
 [model card](docs/ModelCard.md), [capability matrix](docs/ProductionReadiness.md).
 
 ## Concise demo walkthrough — approximately 6 minutes

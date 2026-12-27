@@ -1005,14 +1005,15 @@ async def _outbound_loop(interval_seconds: int = 15):
         try:
             in_res = await process_pending_inbound(Session)
             out_res = await dispatch_outbound_batch(Session, worker_id=worker_id)
-            record_heartbeat(Session, worker_id, "messaging", "ok", {
+            await asyncio.to_thread(record_heartbeat, Session, worker_id, "messaging", "ok", {
                 "inbound_processed": in_res.get("processed", 0),
                 "outbound_dispatched": out_res.get("dispatched", 0),
             })
         except Exception as error:
             logger.warning("Messaging worker iteration failed (%s)", type(error).__name__)
             try:
-                record_heartbeat(Session, worker_id, "messaging", "error", {"error": type(error).__name__})
+                await asyncio.to_thread(record_heartbeat, Session, worker_id, "messaging", "error",
+                                        {"error": type(error).__name__})
             except Exception:
                 pass
         await asyncio.sleep(interval_seconds)

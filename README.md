@@ -8,11 +8,17 @@ The application also keeps a data-minimized conversation ledger in its configure
 
 The [memory evaluation](docs/memory-evaluation.md) records the paired synthetic comparison and its limitations.
 The [customer workflow validation](docs/CustomerWorkflowValidation.md) records edge cases, security checks and verification limits.
-The [production implementation prompt](docs/ProductionImplementationPrompt.md)
-and [readiness assessment](docs/ProductionReadiness.md) define the phased build
-and remaining owner decisions.
+The [readiness assessment](docs/ProductionReadiness.md) defines production acceptance gates and remaining owner decisions.
 
-The [Sprint 5 acceptance guide](docs/Sprint5Acceptance.md) covers native WhatsApp setup, verification and release gates. The [model management card](docs/ModelCard.md) summarizes model versions, masking boundary, evaluation results, limitations, and rollback.
+The [workflow validation guide](docs/CustomerWorkflowValidation.md) records current acceptance evidence; [deployment](docs/Deployment.md) covers native WhatsApp setup. The [model management card](docs/ModelCard.md) summarizes model versions, masking boundary, evaluation results, limitations, and rollback.
+
+## Documentation and repository hygiene
+
+The published documentation is limited to maintained client, operator and model-manager guides. Start with [submission](SUBMISSION.md), [architecture](ARCHITECTURE.md), [deployment](docs/Deployment.md), [model management](docs/ModelCard.md), [security](docs/Security.md), [testing](docs/Testing.md) and [current validation](docs/CustomerWorkflowValidation.md). The discovery, data-flow, technical-decision, contract-reference, explainability and memory guides provide supporting detail.
+
+Internal plans, AI work logs, duplicate design notes and superseded result dumps are excluded by the documentation/evidence allowlists in `.gitignore`. Existing local copies were preserved under ignored `.local-archive/`; they remain available in Git history. Removing them from the current tree does not rewrite history. Code, tests, synthetic fixtures, deployment configuration, current acceptance evidence and the two cited paired-study sources remain tracked.
+
+Generated caches, coverage output, virtual environments, runtime databases and secrets stay out of Git and Docker build context. The working environment and databases are preserved during cleanup. Production installation uses `uv sync --no-cache --frozen --no-dev --no-install-project`; the image removes the uv build tool afterward and starts directly from `.venv/bin/uvicorn`. Never purge the conversation ledger or production data as a disk-cleanup shortcut; follow the approved retention policy.
 
 ## Run locally
 
@@ -75,7 +81,7 @@ For a local image smoke, run `docker build -t dellivery-ndr-rescue:local-check .
 
 Run `uv run python -m evals.hosted_smoke` to verify hosted-mode startup and restart persistence against a disposable PostgreSQL container. Docker may need to pull `postgres:16`.
 
-Open the [public Ops console and walkthrough](https://dellivery-ndr-rescue-6lww.onrender.com/). The public readiness endpoint is [health/ready](https://dellivery-ndr-rescue-6lww.onrender.com/health/ready). See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [decisions](AIdecisions.md) and [handover](handover.md).
+Open the [public Ops console and walkthrough](https://dellivery-ndr-rescue-6lww.onrender.com/). The public readiness endpoint is [health/ready](https://dellivery-ndr-rescue-6lww.onrender.com/health/ready). See [deployment](docs/Deployment.md), [implemented architecture](ARCHITECTURE.md), [technical decisions](docs/TechnicalDecisions.md) and [current validation](docs/CustomerWorkflowValidation.md).
 
 An optional [Render Blueprint](render.yaml) is included for an isolated sandbox deployment. The deployment guide covers required secrets and the cold-start probe.
 
@@ -125,5 +131,5 @@ A **scheduled reattempt** is not an **observed delivered rescue**. Do not compar
 ## AI usage log
 
 - **Codex:** Initial planning, backend implementation, tests, live integration checks, and documentation.
-- **Antigravity / Gemini:** Layer-by-layer audits, PII redaction & explainability API, multilingual edge-case fixes, paper-technical Ops console overhaul (`docs/UIUXDesign.md`), real-user QA, security headers/CORS/Render audit fixes, and per-brand language/reminder/prepaid updates.
-- Engineering choices and verification evidence are recorded in [AIdecisions.md](AIdecisions.md) and [handover.md](handover.md).
+- **Antigravity / Gemini:** Layer-by-layer audits, PII redaction & explainability API, multilingual edge-case fixes, paper-technical Ops console overhaul (see `frontend/` and `ARCHITECTURE.md`), real-user QA, security headers/CORS/Render audit fixes, and per-brand language/reminder/prepaid updates.
+- Engineering choices and verification evidence are recorded in [technical decisions](docs/TechnicalDecisions.md) and [current validation](docs/CustomerWorkflowValidation.md).

@@ -61,6 +61,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v6
         with:
+          version: "0.11.19"
           enable-cache: true
       - run: uv sync --frozen
       - run: uv run pytest -q
@@ -81,6 +82,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v6
         with:
+          version: "0.11.19"
           enable-cache: true
       - run: uv sync --frozen
       - run: docker build -t dellivery-ndr-rescue:ci .

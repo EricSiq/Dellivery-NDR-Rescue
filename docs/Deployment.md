@@ -1,12 +1,12 @@
 # Deployment
 
-See [Sprint 5 integration and release evidence](Sprint5Acceptance.md) for native WhatsApp setup, operational thresholds and outstanding staging gates.
+See [current workflow validation](CustomerWorkflowValidation.md) for release evidence and [production readiness](ProductionReadiness.md) for outstanding acceptance gates. Native WhatsApp configuration is documented below.
 
-The current deployment is a single-worker demo. Follow the [production implementation gates](ProductionImplementationPrompt.md) and [readiness assessment](ProductionReadiness.md) before enabling real messaging or multiple workers.
+The current deployment is a single-worker demo. Follow the [production implementation gates](ProductionReadiness.md) and [readiness assessment](ProductionReadiness.md) before enabling real messaging or multiple workers.
 
 ## Current deployment
 
-The [public Render console](https://dellivery-ndr-rescue-6lww.onrender.com/) serves the static UI and FastAPI in one process. The readiness endpoint is `/health/ready`. Hosted mode uses PostgreSQL and a disposable TMS tenant. See [handover](../handover.md) for live validation results and limitations.
+The [public Render console](https://dellivery-ndr-rescue-6lww.onrender.com/) serves the static UI and FastAPI in one process. The readiness endpoint is `/health/ready`. Hosted mode uses PostgreSQL and a disposable TMS tenant. See [current validation](CustomerWorkflowValidation.md) for live validation results and limitations.
 
 ## Configure Render
 
@@ -17,7 +17,7 @@ The [public Render console](https://dellivery-ndr-rescue-6lww.onrender.com/) ser
 
 ## Validation and limits
 
-The public smoke and authenticated model checks are documented in [handover](../handover.md). A 20-minute idle probe on revision `7ade747` measured 28.375 seconds for the first readiness request and 109 ms warm. Platform spin-down was not independently observed. Check the grader deadline and pre-warm if permitted. Free PostgreSQL expires after 30 days. Export required data before expiry and arrange replacement storage.
+The public smoke and authenticated model checks are documented in [current validation](CustomerWorkflowValidation.md). A 20-minute idle probe on revision `7ade747` measured 28.375 seconds for the first readiness request and 109 ms warm. Platform spin-down was not independently observed. Check the grader deadline and pre-warm if permitted. Free PostgreSQL expires after 30 days. Export required data before expiry and arrange replacement storage.
 
 ## Operate and recover
 
