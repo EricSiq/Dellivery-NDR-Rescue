@@ -35,7 +35,7 @@ status, observed outcomes and cost estimates with explicit denominators.
 
 | Verification | Result and scope |
 | --- | --- |
-| Full PostgreSQL 16 suite | **285 passed, zero skipped**, one Starlette/httpx dependency deprecation warning; 38.20 seconds. Backend and test hashes match the final source; subsequent frontend-only polish passed Chrome and container checks |
+| Full PostgreSQL 16 suite | **292 passed, zero skipped**, one Starlette/httpx dependency deprecation warning; disposable PostgreSQL 16, 28.56 seconds (at `8adb7fe`, including gated outbound voice pipeline & signed webhook adapter) |
 | Full local Chrome workflow | Passed, including inspector refresh races, tenant-aware shortcuts, RTO formatting, sign-out cleanup, discrepancy recovery and injected 503 reconciliation guidance |
 | Clean deterministic pilot replay | **300/300 verified**, zero errors; local rules, simulated TMS, fixed IST reference date, clean source `416b2b1` |
 | Resource and packaging regressions | Metrics allocation bound, auth-cache revocation, off-loop heartbeats and timestamp normalization passed; rebuilt container passed UI/write-back, PostgreSQL restart and split-worker recovery |
