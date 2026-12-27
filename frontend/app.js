@@ -20,9 +20,12 @@ function simulatorIsCurrent(epoch, generation, identifier = conversationId) {
 }
 
 function updateSimulatorControls() {
-  document.querySelector('#start button[type="submit"]').disabled = Boolean(startingChat);
-  document.querySelector('#send button[type="submit"]').disabled = Boolean(startingChat || customerRequests.has(conversationId));
-  document.getElementById('operator-refresh').disabled = Boolean(operatorPoll || startingChat);
+  const signedOut = !authorization;
+  document.getElementById("awb").disabled = signedOut;
+  document.getElementById("message").disabled = signedOut;
+  document.querySelector('#start button[type="submit"]').disabled = signedOut || Boolean(startingChat);
+  document.querySelector('#send button[type="submit"]').disabled = signedOut || Boolean(startingChat || customerRequests.has(conversationId));
+  document.getElementById("operator-refresh").disabled = signedOut || Boolean(operatorPoll || startingChat);
 }
 
 const statusEl = document.getElementById("status");
@@ -967,7 +970,11 @@ function renderAwbSuggestions() {
     const btn = el("button", "chip-btn", row.awb);
     btn.type = "button";
     btn.title = "Fill sandbox AWB " + row.awb;
-    btn.onclick = () => { document.getElementById("awb").value = row.awb; };
+    btn.onclick = () => {
+      document.getElementById("awb").value = row.awb;
+      document.querySelector('#start button[type="submit"]').focus();
+      setStatus("Selected " + row.awb + " — click Start chat.", "info");
+    };
     return btn;
   }));
 }
@@ -1010,6 +1017,15 @@ function setConnectedUi(connected, username = "") {
   loadQueueBtn.className = connected ? "btn btn-secondary btn-sm" : "btn btn-primary";
   const syncBtn = document.getElementById("sync");
   if (syncBtn) syncBtn.className = connected ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm";
+  for (const id of ["sync", "refresh-outcomes", "recover", "reminders", "poller"]) {
+    const node = document.getElementById(id);
+    if (node) node.disabled = !connected;
+  }
+  for (const id of ["metrics-raw-empty", "outbox-raw-empty"]) {
+    const node = document.getElementById(id);
+    if (node) node.hidden = connected;
+  }
+  updateSimulatorControls();
 }
 
 signOutBtn.onclick = () => {
@@ -1036,13 +1052,13 @@ signOutBtn.onclick = () => {
   const chatEl = document.getElementById("chat");
   if (chatEl) {
     chatEl.append(el("div", "chat-empty",
-      "Start a chat with a sandbox AWB to test English, Hinglish, Hindi, Tamil, confirmation gates, or STOP suppression."));
+      "1. Pick a sandbox AWB and click Start chat. 2. Try EN, Hinglish, HI, TA, or STOP."));
   }
-  document.getElementById("sim-session-badge").textContent = "IDLE";
+  document.getElementById("sim-session-badge").textContent = "Idle";
   const evalDetails = document.getElementById("eval-summary-details");
   if (evalDetails) evalDetails.open = false;
-  document.getElementById("metrics-updated").textContent = "AWAITING LOAD";
-  document.getElementById("outbox-count").textContent = "0 OPS";
+  document.getElementById("metrics-updated").textContent = "Awaiting load";
+  document.getElementById("outbox-count").textContent = "0 ops";
   for (const id of ["awb", "message", "queue-search"]) document.getElementById(id).value = "";
   document.getElementById("queue-state").selectedIndex = 0;
   document.getElementById("queue-claim-only").checked = false;
@@ -1064,7 +1080,17 @@ document.getElementById("auth-method").addEventListener("change", (event) => {
   document.getElementById("username-field").hidden = bearer;
   document.getElementById("username").disabled = bearer;
   document.getElementById("credential-label").textContent = bearer ? "Access token" : "Demo password";
-  document.getElementById("password").value = "";
+  const pw = document.getElementById("password");
+  pw.placeholder = bearer ? "Enter bearer token" : "Enter password";
+  pw.value = "";
+  if (!authorization) {
+    setStatus(
+      bearer
+        ? "Enter your production bearer token to load the NDR queue. Tokens stay in browser memory only."
+        : "Enter demo Ops credentials to load the NDR queue. Credentials stay in browser memory only.",
+      "info",
+    );
+  }
 });
 
 document.getElementById("login").addEventListener("submit", async (event) => {
@@ -1142,13 +1168,22 @@ document.getElementById("poller").onchange = async event => {
 };
 
 document.getElementById("recover").onclick = async () => {
-  try { setStatus(JSON.stringify(await post("/api/ops/recover", {})), "info"); }
-  catch (error) { setStatus(error.message, "error"); }
+  try {
+    const res = await post("/api/ops/recover", {});
+    const parts = [
+      (res.recovered ?? 0) + " recovered",
+      (res.failed ?? 0) + " failed",
+    ];
+    if (res.stale_lease) parts.push(res.stale_lease + " stale leases");
+    setStatus("Recovery complete: " + parts.join(", ") + ".", res.failed ? "warn" : "ok");
+  } catch (error) { setStatus(error.message, "error"); }
 };
 
 document.getElementById("reminders").onclick = async () => {
-  try { setStatus(JSON.stringify(await post("/api/ops/check-reminders", {})), "info"); }
-  catch (error) { setStatus(error.message, "error"); }
+  try {
+    const res = await post("/api/ops/check-reminders", {});
+    setStatus("Reminders checked: " + (res.reminded ?? 0) + " reminder events generated, " + (res.handed_off ?? 0) + " handoffs.", "ok");
+  } catch (error) { setStatus(error.message, "error"); }
 };
 
 document.getElementById("refresh-outcomes").onclick = async () => {
@@ -1460,19 +1495,29 @@ function demoShipment(rows, reason) {
 
 document.querySelectorAll(".guide-card[data-demo-reason]").forEach(btn => {
   btn.onclick = () => {
-    const row = authorization && demoShipment(loadedRows, btn.dataset.demoReason);
+    if (!authorization) {
+      document.getElementById("password").focus();
+      setStatus("Sign in and sync NDRs with Load queue first to load scenarios.", "info");
+      return;
+    }
+    const row = demoShipment(loadedRows, btn.dataset.demoReason);
     if (!row) {
-      setStatus("Sign in and sync NDRs, then clear filters or load more to find an untouched shipment for this scenario.", "info");
+      setStatus("Sync NDRs, clear filters, or load more to find an untouched shipment for this scenario.", "info");
       return;
     }
     const input = document.getElementById("awb");
     input.value = row.awb;
-    input.focus();
+    renderInspector(row);
+    document.querySelector('#start button[type="submit"]').focus();
+    setStatus("Selected " + row.awb + " — click Start chat.", "info");
   };
 });
 
 document.querySelectorAll(".mobile-pane-tab[data-target]").forEach(btn => {
   btn.onclick = () => {
+    document.querySelectorAll(".mobile-pane-tab[data-target]").forEach(other => {
+      other.setAttribute("aria-pressed", other === btn ? "true" : "false");
+    });
     document.getElementById(btn.dataset.target)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 });

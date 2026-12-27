@@ -21,6 +21,20 @@ For the walkthrough, replay a wrong-reschedule case. Show the original requested
 First define the event schema and provenance in [Security](Security.md), then build a read-only timeline using already recorded events. Next add rule and handoff explanations from deterministic system state. Finally consider aggregate evaluation displays. Run replay tests to verify explanations match the underlying event, policy version and TMS state. Test missing events, corrections, access control, masking and multilingual labels. Confirm that enabling the display leaves prompts, action selection, confirmation and write behavior unchanged. Do not expose hidden chain-of-thought, raw secrets, sensitive prompts or unverified claims.
 ## Implemented walkthrough
 
+```mermaid
+flowchart LR
+    REQ["1. Requested (Customer Turn)"] --> GRD["Guardrail Check (override logged if vetoed)"]
+    GRD --> CONF["2. Confirmed (Action + Payload)"]
+    CONF --> SUB["3. Submitted (Outbox Idempotency-Key)"]
+    SUB --> VER{"4. Verified (TMS Effect Match?)"}
+    VER -->|Yes| OBS["Await Separate Delivery Observation"]
+    OBS -->|TMS DELIVERED| DEL["5. Delivered (Observed Outcome)"]
+    VER -->|Mismatch| DISC["write_discrepancy (Expected vs Observed)"]
+    DISC --> PAUSE["HUMAN_TAKEOVER (Automation Paused)"]
+    PAUSE --> REP["Operator Repair + Verify Correction"]
+    REP --> VER
+```
+
 1. **Wrong-slot discrepancy:** Enable the wrong-slot fault in the simulator, request a reattempt and confirm it. The conversation enters human takeover with the expected and observed slot in its timeline. Select the conversation, click **Explain decision**, correct the local synthetic booking and verify the TMS state. The original discrepancy remains in the timeline and `outcome_provenance` includes `observed_at`.
 2. **Guardrail overrides & fallback transparency:** Send `"Deliver in eight days morning"` (or an instruction override / refund demand) with a model enabled or in local-rules mode. The explanation shows structured `guardrail_override` events (`rule`, `model_value`, `enforced`), `fallback_reason` (`no_key`, `model_unavailable`, `local_safety`), `policy_outcome` with deterministic `alternatives` (valid non-Sunday IST dates), `policy_snapshot`, and `handoff.uncertainty_notes`.
 3. **Evaluation breakdown:** Open **AI evaluation breakdown & guardrails** under Pilot outcomes to inspect live tenant fallback/guardrail/discrepancy counts alongside the checked-in `evals/results/latest_summary.json` slice (language, reason code, error taxonomy, version, exclusions, and small-sample caveats).

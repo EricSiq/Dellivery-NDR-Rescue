@@ -6,25 +6,62 @@ The [production readiness assessment](docs/ProductionReadiness.md) separates imp
 
 ```mermaid
 flowchart LR
-    TMS["Mock / Sandbox TMS API (30 RPM, paginated, 5xx)"]
-    UI["Ops Console & Chat Simulator (/ui/, static HTML/CSS/JS)"]
-    EVAL["Automated Grader (/api/eval/conversations*)"]
-    API["FastAPI App (backend/main.py, SecurityHeadersMiddleware)"]
-    ORCH["Orchestrator (eval_api.py, ops.py, explain.py, policy.py)"]
-    AGENT["Agent & Safety (agent.py: PRIVATE{n}TOKEN, templates, rules.py)"]
-    LLM["LLM Adapter (llm.py: Gemini -> Groq -> Local Rules)"]
-    BG["Background Workers (recovery.py, reminders.py, sync_ndrs)"]
-    DB[("SQLAlchemy DB (PostgreSQL / SQLite)")]
+    EVAL["Automated Grader (/api/eval/conversations*)"] --> API
+    UI["Ops Console & Chat Simulator (/ui/, HTML/CSS/JS)"] --> API
+    WA["WhatsApp / Gateway Webhooks (Disabled by Default)"] -.-> API
 
-    EVAL --> API
-    UI --> API
-    API --> ORCH
-    ORCH --> AGENT
-    AGENT --> LLM
-    ORCH --> DB
+    subgraph APP["FastAPI Service (combined demo or web + worker)"]
+        API["main.py (Auth, RBAC, Security Headers, CSP)"]
+        ORCH["Orchestrator (eval_api.py, ops.py, policy.py)"]
+        SAFE["Safety & PII Vault (agent.py, rules.py, explain.py)"]
+        LLM["Single-Call Adapter (llm.py: Gemini or Groq)"]
+        BG["Workers (recovery.py, reminders.py, retention.py)"]
+        API --> ORCH
+        ORCH --> SAFE
+        SAFE -->|"Masked prompt"| LLM
+        ORCH --> BG
+    end
+
+    COORD["coordination.py (PG Advisory Locks, SKIP LOCKED, CAS)"]
+    DB[("PostgreSQL 16 / SQLite (Migrations 001-012)")]
+    TMS["Dellivery TMS API (Mock or Sandbox, 25 RPM Cap)"]
+
+    ORCH --> COORD
+    BG --> COORD
+    COORD --> DB
     ORCH --> TMS
-    BG --> DB
     BG --> TMS
+```
+
+## Conversation lifecycle
+
+`STOP` is checked before every state and takeover gate so customer opt-out always wins. Automated writes pause immediately into `HUMAN_TAKEOVER` on operator intervention, silence handoff, or a TMS write discrepancy.
+
+```mermaid
+stateDiagram-v2
+    [*] --> QUEUED: NDR ingested
+    QUEUED --> AWAITING_CUSTOMER: Opening generated
+    AWAITING_CUSTOMER --> COLLECTING_DETAILS: Request missing details
+    COLLECTING_DETAILS --> AWAITING_CONFIRMATION: Valid proposal built
+    AWAITING_CUSTOMER --> AWAITING_CONFIRMATION: Complete valid request
+    AWAITING_CONFIRMATION --> COLLECTING_DETAILS: Customer edits details
+    AWAITING_CONFIRMATION --> CLOSED_POLITELY: Customer declines
+    AWAITING_CONFIRMATION --> WRITING_TO_TMS: Explicit confirm + outbox commit
+    WRITING_TO_TMS --> RESOLVED: SUCCEEDED or SUCCEEDED_RECONCILED
+    WRITING_TO_TMS --> HUMAN_TAKEOVER: NEEDS_REVIEW or write_discrepancy
+    AWAITING_CUSTOMER --> HUMAN_TAKEOVER: Silence handoff or takeover
+    COLLECTING_DETAILS --> HUMAN_TAKEOVER: Silence handoff or takeover
+    AWAITING_CONFIRMATION --> HUMAN_TAKEOVER: Takeover
+    HUMAN_TAKEOVER --> COLLECTING_DETAILS: Operator handback
+    HUMAN_TAKEOVER --> RESOLVED: Discrepancy verified in TMS
+    QUEUED --> OPTED_OUT: STOP
+    AWAITING_CUSTOMER --> OPTED_OUT: STOP
+    COLLECTING_DETAILS --> OPTED_OUT: STOP
+    AWAITING_CONFIRMATION --> OPTED_OUT: STOP
+    WRITING_TO_TMS --> OPTED_OUT: STOP (reconcile accepted writes)
+    HUMAN_TAKEOVER --> OPTED_OUT: STOP
+    RESOLVED --> OPTED_OUT: STOP
+    CLOSED_POLITELY --> OPTED_OUT: STOP
 ```
 
 ## Data model

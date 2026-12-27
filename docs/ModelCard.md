@@ -8,8 +8,8 @@ Concise operational summary for engineering, operations, and governance review. 
 
 | Component | Current value / setting |
 | --- | --- |
-| Primary model (when key configured) | `gemini-3.5-flash-lite` (`GEMINI_API_KEY`, `GEMINI_MODEL`) |
-| Secondary fallback model | `llama-3.3-70b-versatile` (`GROQ_API_KEY`, `GROQ_MODEL`; Enterprise access unverified) |
+| Primary model (when key configured) | `gemini-3.5-flash-lite` (code default and observed live audit model; `GEMINI_MODEL` may override it after validation) |
+| Secondary fallback model | `llama-3.3-70b-versatile` (code default; `GROQ_MODEL` overrides and live access/accuracy require validation) |
 | Prompt version | `classification-v2` (`backend/llm.py`) |
 | Policy version | `policy-v1` (`backend/explain.py`) |
 | Output limit / temperature | `MAX_OUTPUT_TOKENS=1024`, `temperature=0`, strict JSON schema (`extra="forbid"`) |
@@ -24,6 +24,29 @@ Concise operational summary for engineering, operations, and governance review. 
 5. **Single provider selection (`backend/llm.py:choose_provider`)** → selects the first configured provider not in cooldown and within RPM/TPM: `gemini` first, else `groq`. At most **one** provider HTTP call is made per turn.
 6. **Provider failure / schema error (same turn)** → on HTTP 429/5xx or transport error, sets a `60s` cooldown for that provider; **that turn** falls back directly to deterministic `backend/rules.py:classify()` (`fallback_reason="model_unavailable"`). It does **not** retry Groq on the same turn. Schema errors do **not** trigger a provider-wide cooldown.
 7. **Subsequent turns during cooldown** → while `gemini` is cooling down (or over RPM/TPM), `choose_provider()` may select `groq` if configured, not in cooldown, and within limits.
+
+```mermaid
+flowchart TD
+    IN["Customer Turn"] --> STOP{"is_stop()?"}
+    STOP -->|Yes| SUP["Suppress + Cancel Sends + TMS Opt-Out (No LLM)"]
+    STOP -->|No| CONF{"Pending Proposal + Explicit Confirm/Decline?"}
+    CONF -->|Yes| DETC["Deterministic Confirm Flow (No LLM)"]
+    CONF -->|No| ATK{"is_instruction_attack()?"}
+    ATK -->|Yes| SAFE["guardrail_override + local_safety (No LLM)"]
+    ATK -->|No| MASK["private_prompt() -> PRIVATE{n}TOKEN + Local Vault"]
+    MASK --> KEY{"Any API Key Configured?"}
+    KEY -->|No| RULES0["rules.classify() (fallback_reason: no_key)"]
+    KEY -->|Yes| PICK["choose_provider(): One Provider (Gemini, else Groq)"]
+    PICK -->|Capacity available| CALL["Single HTTP Call (temp 0, strict JSON, 8s timeout)"]
+    PICK -->|No capacity| RULES1
+    CALL -->|Valid JSON| VAL["Grounding, Date/Pincode Policy & Language Pin"]
+    CALL -->|"429 / 5xx / timeout"| COOL["60s Cooldown + Same-Turn rules.classify() (model_unavailable)"]
+    CALL -->|"Schema error"| RULES1["Same-Turn rules.classify() (No Provider Cooldown)"]
+    COOL --> VAL
+    RULES0 --> VAL
+    RULES1 --> VAL
+    VAL --> TPL["Static Multilingual Template Reply (Never Raw LLM Text)"]
+```
 
 ---
 
@@ -91,7 +114,8 @@ unchanged. See [customer validation](CustomerWorkflowValidation.md) and
 - **Conservative date handling:** Ambiguous dates, negated timing, out-of-window offsets (`> +3` days), and Sundays are rejected with clarification requests rather than guessed or auto-shifted.
 - **Split addresses & schema errors:** Live model action runs still exhibit occasional missed split-address proposals and JSON schema validation failures (notably in Hindi/Hinglish/Tamil retries).
 - **Redacted fact scoring:** Masked address fields cannot be independently audited as raw model output values once redacted in the inspector.
-- **Groq unverified live:** Groq transport is covered by mocked HTTP tests only; Enterprise model access and live latency/accuracy are unverified.
+- **Historical vs. configured models:** Historical paired studies (`fca0ab0`) and the 25 Dec cost sample ran on `gemini-3.5-flash-lite`. Current configured overrides (`GEMINI_MODEL="gemini-helium"`, `GROQ_MODEL="qwen/qwen3.8-27b"`) have not yet been benchmarked in a checked-in live evaluation artifact.
+- **Groq unverified live:** Groq transport is covered by mocked HTTP tests only; live access, latency, schema compliance, and accuracy for `qwen/qwen3.8-27b` (and fallback default `llama-3.3-70b-versatile`) are unverified.
 - **No fluency or confidence claims:** Static template/script checks do not prove native-language fluency. No uncalibrated LLM "confidence %" scores are displayed.
 
 ---

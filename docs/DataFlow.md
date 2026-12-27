@@ -43,6 +43,39 @@ flowchart LR
 2. The confirmation handler sends the persisted intent through the shared limiter. Recovery handles interrupted or pending operations. Every write attempt carries the persisted `Idempotency-Key`. Distributed mode uses PostgreSQL leases and fencing tokens.
 3. After timeout or 5xx, GET the shipment. If the confirmed effect and matching operation-keyed timeline event are present, mark `SUCCEEDED_RECONCILED`. For reattempts check status, `next_attempt.date` and `next_attempt.slot`. A conflicting booking goes to human review. If absent, retry the exact payload and key with backoff, up to four POST attempts total. Retry failed reads before another POST. Escalate exhausted or unresolved operations.
 4. Record the verified result, source and timestamps in the timeline, update conversation state and notify the customer. Never claim an unverified write succeeded. A reattempt scheduled is not a delivered shipment.
+
+```mermaid
+sequenceDiagram
+    actor C as Customer
+    participant A as Orchestrator (eval_api / recovery)
+    participant D as DB Outbox & Ledger
+    participant T as Dellivery TMS API
+    actor O as Ops Console
+
+    C->>A: Explicit confirmation
+    A->>D: Atomic commit (WRITING_TO_TMS + outbox key + encrypted payload)
+    A->>T: POST mutation with Idempotency-Key
+    alt HTTP 200 confirmed
+        T-->>A: Applied state
+        A->>D: Mark SUCCEEDED + RESOLVED (version CAS)
+        A-->>C: Static confirmation reply
+    else Timeout or HTTP 5xx (lost ACK)
+        T--xA: Response lost
+        A->>T: GET /v1/shipments/{awb} (read before retry)
+        alt Matching state and timeline event
+            T-->>A: Effect landed
+            A->>D: Mark SUCCEEDED_RECONCILED + RESOLVED
+            A-->>C: Static confirmation reply
+        else Absent effect (under 4 total POSTs)
+            T-->>A: Not applied yet
+            A->>T: Retry exact key and payload with backoff
+        else Conflicting booking or exhausted
+            T-->>A: Mismatch or unknown
+            A->>D: Mark NEEDS_REVIEW + write_discrepancy + HUMAN_TAKEOVER
+            A-->>O: Pause automation and show Expected vs Observed diff
+        end
+    end
+```
 5. The message evaluation endpoint returns its `messages` only after the action has finished, including synchronous write-back when applicable. A timeout or ambiguous outcome must not be represented as successful completion.
 
 ## 4. Background and operations

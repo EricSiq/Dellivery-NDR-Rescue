@@ -21,7 +21,7 @@
         <strong class="brand-name">Dellivery</strong>
         <span class="brand-divider" aria-hidden="true"></span>
         <span class="brand-sub">NDR Rescue Console</span>
-        <span class="env-badge">SANDBOX</span>
+        <span class="env-badge">Sandbox</span>
       </div>
 
       <nav class="seg-nav" aria-label="Console sections">
@@ -51,7 +51,7 @@
         <div class="control-top">
           <div class="control-title">
             <h1>Operations</h1>
-            <p class="subtitle">Deterministic NDR rescue with masked audit trails, explicit confirmation gates, and human takeover.</p>
+            <p class="subtitle">Deterministic <abbr title="Non-Delivery Report (failed delivery attempt)">NDR</abbr> rescue with masked audit trails, explicit confirmation gates, and human takeover.</p>
           </div>
           <form id="login" class="login-form">
             <label class="field-compact login-input">
@@ -82,14 +82,14 @@
 
         <div class="action-bar">
           <div class="action-group">
-            <button id="sync" type="button" class="btn btn-secondary btn-sm">Sync NDRs</button>
-            <button id="refresh-outcomes" type="button" class="btn btn-secondary btn-sm">Refresh delivery outcomes</button>
-            <button id="recover" type="button" class="btn btn-secondary btn-sm">Recover pending writes</button>
-            <button id="reminders" type="button" class="btn btn-secondary btn-sm">Check reminders</button>
+            <button id="sync" type="button" class="btn btn-secondary btn-sm" disabled>Sync NDRs</button>
+            <button id="refresh-outcomes" type="button" class="btn btn-secondary btn-sm" disabled>Refresh delivery outcomes</button>
+            <button id="recover" type="button" class="btn btn-secondary btn-sm" disabled>Recover pending writes</button>
+            <button id="reminders" type="button" class="btn btn-secondary btn-sm" disabled>Check reminders</button>
           </div>
           <div class="action-group action-group-end">
             <label class="toggle-chip">
-              <input id="poller" type="checkbox">
+              <input id="poller" type="checkbox" disabled>
               <span>Poll every 60 seconds</span>
             </label>
           </div>
@@ -98,9 +98,9 @@
 
       <!-- Mobile quick pane jump bar (hidden on desktop) -->
       <nav class="mobile-pane-tabs" aria-label="Jump to workspace pane">
-        <button type="button" class="mobile-pane-tab" data-target="queue-pane">Queue</button>
-        <button type="button" class="mobile-pane-tab" data-target="inspector-pane">Inspector</button>
-        <button type="button" class="mobile-pane-tab" data-target="simulator-pane">Chat</button>
+        <button type="button" class="mobile-pane-tab" data-target="queue-pane" aria-pressed="true">Queue</button>
+        <button type="button" class="mobile-pane-tab" data-target="inspector-pane" aria-pressed="false">Inspector</button>
+        <button type="button" class="mobile-pane-tab" data-target="simulator-pane" aria-pressed="false">Chat</button>
       </nav>
 
       <!-- Main 3-Column Technical Split Workspace (promoted above the fold) -->
@@ -132,7 +132,7 @@
                 <option value="">All reasons</option>
               </select>
             </div>
-            <label class="toggle-chip">
+            <label class="toggle-chip" title="Shipments where a customer reported a missed rider visit (unverified)">
               <input id="queue-claim-only" type="checkbox">
               <span>Unverified claims only</span>
             </label>
@@ -140,7 +140,7 @@
           <div id="queue" class="queue-list">
             <div class="empty-state">
               <p class="empty-title">No conversations loaded</p>
-              <p class="empty-copy">Sign in with <strong>Load queue</strong>, or click <strong>Sync NDRs</strong> to pull open sandbox exceptions.</p>
+              <p class="empty-copy">Sign in with <strong>Load queue</strong> first, then click <strong>Sync NDRs</strong> if the queue is empty.</p>
             </div>
           </div>
           <button id="load-more" type="button" class="btn btn-secondary btn-sm btn-full" hidden>Load more conversations</button>
@@ -151,9 +151,9 @@
           <div class="pane-head">
             <div class="pane-head-row">
               <h2>Conversation inspector</h2>
-              <span class="mono-label">POLICY-V1</span>
+              <span class="mono-label" title="Deterministic rule version enforced before every TMS write">Policy v1</span>
             </div>
-            <p class="muted-note">Read-only masked evidence, deterministic policy outcomes, takeover controls, and TMS discrepancy recovery.</p>
+            <p class="muted-note">Read-only masked evidence, deterministic policy outcomes, takeover controls, and <abbr title="Transport Management System (courier booking API)">TMS</abbr> discrepancy recovery.</p>
           </div>
           <div id="detail" class="inspector-body">
             <div class="empty-state ready-guide">
@@ -161,16 +161,16 @@
               <p class="empty-copy">Select an AWB from the queue to inspect its masked decision timeline, policy outcomes, memory ledger, or take over the thread.</p>
               <div class="guide-grid">
                 <button type="button" class="guide-card" data-demo-reason="CUSTOMER_NOT_REACHABLE">
-                  <strong>1 · Reschedule</strong>
-                  <span>Happy-path slot confirmation &amp; outbox write</span>
+                  <strong>1. Reschedule</strong>
+                  <span>Slot confirmation</span>
                 </button>
                 <button type="button" class="guide-card" data-demo-reason="ADDRESS_ISSUE">
-                  <strong>2 · Address &amp; pincode</strong>
-                  <span>Validate pincode and confirm the resolved address</span>
+                  <strong>2. Address &amp; pincode</strong>
+                  <span>Pincode check</span>
                 </button>
                 <button type="button" class="guide-card" data-demo-reason="CUSTOMER_REFUSED">
-                  <strong>3 · Safety guardrail</strong>
-                  <span>Refund/injection refusal with zero writes</span>
+                  <strong>3. Safety guardrail</strong>
+                  <span>Refusal, zero writes</span>
                 </button>
               </div>
             </div>
@@ -182,20 +182,20 @@
           <div class="pane-head">
             <div class="pane-head-row">
               <h2>Chat simulator</h2>
-              <span class="mono-label" id="sim-session-badge">IDLE</span>
+              <span class="mono-label" id="sim-session-badge">Idle</span>
             </div>
             <form id="start" class="inline-form">
               <label class="field-grow">
                 <span class="sr-label">Sandbox AWB</span>
-                <input id="awb" placeholder="Sandbox AWB (e.g. DEMO0001)" required>
+                <input id="awb" placeholder="Sandbox AWB (shipment ID, e.g. DEMO0001)" title="Air Waybill / shipment ID" required disabled>
               </label>
-              <button type="submit" class="btn btn-primary btn-sm">Start chat</button>
+              <button type="submit" class="btn btn-primary btn-sm" disabled>Start chat</button>
             </form>
             <div class="awb-suggestions" id="awb-suggestions" aria-label="Quick AWB suggestions"></div>
           </div>
 
           <div id="chat" class="chat-stream" aria-live="polite">
-            <div class="chat-empty">Start a chat with a sandbox AWB to test English, Hinglish, Hindi, Tamil, confirmation gates, or STOP suppression.</div>
+            <div class="chat-empty">1. Pick a sandbox AWB and click <strong>Start chat</strong>. 2. Try EN, Hinglish, HI, TA, or STOP.</div>
           </div>
 
           <div class="composer-wrap">
@@ -209,11 +209,11 @@
             <form id="send" class="inline-form">
               <label class="field-grow">
                 <span class="sr-label">Customer message</span>
-                <input id="message" placeholder="Customer message…" required>
+                <input id="message" placeholder="Customer message…" required disabled>
               </label>
-              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+              <button type="submit" class="btn btn-primary btn-sm" disabled>Send</button>
             </form>
-            <button id="operator-refresh" type="button" class="btn btn-ghost btn-sm btn-full">Check for operator replies</button>
+            <button id="operator-refresh" type="button" class="btn btn-ghost btn-sm btn-full" disabled>Check for operator replies</button>
           </div>
 
           <div class="pane-accordions">
@@ -275,24 +275,25 @@
             <h2>Pilot outcomes</h2>
             <p class="muted-note">Observed TMS status only. Scheduled reattempts are never counted as delivered. Generated openings are separate from provider delivery receipts.</p>
           </div>
-          <span class="mono-label" id="metrics-updated">AWAITING LOAD</span>
+          <span class="mono-label" id="metrics-updated">Awaiting load</span>
         </div>
         <div class="kpi-grid" id="kpi-grid">
-          <div class="kpi-card"><span class="kpi-label">Opening generated</span><strong class="kpi-value">—</strong><span class="kpi-hint">Distinct AWBs · not receipt</span></div>
-          <div class="kpi-card"><span class="kpi-label">Receipt-confirmed contact</span><strong class="kpi-value">—</strong><span class="kpi-hint">Provider delivery receipts</span></div>
-          <div class="kpi-card"><span class="kpi-label">Resolved</span><strong class="kpi-value">—</strong><span class="kpi-hint">Workflow closed</span></div>
-          <div class="kpi-card"><span class="kpi-label">Scheduled</span><strong class="kpi-value">—</strong><span class="kpi-hint">Reattempt verified</span></div>
-          <div class="kpi-card"><span class="kpi-label">Observed delivered</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS DELIVERED</span></div>
-          <div class="kpi-card"><span class="kpi-label">RTO confirmed</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS RTO_CONFIRMED</span></div>
-          <div class="kpi-card"><span class="kpi-label">Delivery rate</span><strong class="kpi-value">—</strong><span class="kpi-hint">Terminal outcomes</span></div>
-          <div class="kpi-card"><span class="kpi-label">Median opening time</span><strong class="kpi-value">—</strong><span class="kpi-hint">Simulator/queue only</span></div>
-          <div class="kpi-card"><span class="kpi-label">Median resolve time</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes to RESOLVED</span></div>
-          <div class="kpi-card"><span class="kpi-label">Opted out</span><strong class="kpi-value">—</strong><span class="kpi-hint">STOP suppressed</span></div>
-          <div class="kpi-card"><span class="kpi-label">Est. model cost</span><strong class="kpi-value">—</strong><span class="kpi-hint">Model tokens only</span></div>
-          <div class="kpi-card"><span class="kpi-label">Est. ₹ / delivered rescue</span><strong class="kpi-value">—</strong><span class="kpi-hint">Requires outcome &amp; cost inputs</span></div>
+          <div class="kpi-card"><span class="kpi-label">Opening generated</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Distinct AWBs (not receipt)</span></div>
+          <div class="kpi-card"><span class="kpi-label">Receipt-confirmed contact</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Provider delivery receipts</span></div>
+          <div class="kpi-card"><span class="kpi-label">Resolved</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Workflow closed</span></div>
+          <div class="kpi-card"><span class="kpi-label">Scheduled</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Reattempt verified</span></div>
+          <div class="kpi-card"><span class="kpi-label">Observed delivered</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">TMS delivered</span></div>
+          <div class="kpi-card"><span class="kpi-label">RTO confirmed</span><strong class="kpi-value">N/A</strong><span class="kpi-hint" title="Return to Origin confirmed by TMS">TMS RTO confirmed</span></div>
+          <div class="kpi-card"><span class="kpi-label">Delivery rate</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Terminal outcomes</span></div>
+          <div class="kpi-card"><span class="kpi-label">Median opening time</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Simulator/queue only</span></div>
+          <div class="kpi-card"><span class="kpi-label">Median resolve time</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Minutes to resolved</span></div>
+          <div class="kpi-card"><span class="kpi-label">Opted out</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">STOP suppressed</span></div>
+          <div class="kpi-card"><span class="kpi-label">Est. model cost</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Model tokens only</span></div>
+          <div class="kpi-card"><span class="kpi-label">Est. ₹ / delivered rescue</span><strong class="kpi-value">N/A</strong><span class="kpi-hint">Requires outcome &amp; cost inputs</span></div>
         </div>
         <details class="subtle-details">
           <summary>Metric basis &amp; raw JSON</summary>
+          <p class="muted-note" id="metrics-raw-empty">Load the queue to inspect metric definitions and raw JSON.</p>
           <ul class="basis-list" id="metrics-basis"></ul>
           <pre id="metrics" class="code-well"></pre>
         </details>
@@ -311,7 +312,7 @@
             <summary class="section-summary">
               <span class="summary-left">
                 <span>Outbox status</span>
-                <span class="mono-label" id="outbox-count">0 OPS</span>
+                <span class="mono-label" id="outbox-count">0 ops</span>
               </span>
             </summary>
             <div class="section-details-body">
@@ -320,6 +321,7 @@
               </div>
               <details class="subtle-details">
                 <summary>Raw outbox JSON</summary>
+                <p class="muted-note" id="outbox-raw-empty">Load the queue to inspect raw outbox write records.</p>
                 <pre id="outbox" class="code-well"></pre>
               </details>
             </div>
@@ -331,7 +333,7 @@
             <summary class="section-summary">
               <span class="summary-left">
                 <span>Brand policy</span>
-                <span class="mono-label">GUARDRAILS</span>
+                <span class="mono-label">Guardrails</span>
               </span>
             </summary>
             <div class="section-details-body">
@@ -349,8 +351,8 @@
 
     <footer class="footer">
       <div class="footer-inner">
-        <span>Dellivery NDR Rescue · Isolated Synthetic Sandbox</span>
-        <span class="mono-label">Zero PII in browser storage · Zero external font/analytics CDNs</span>
+        <span>Dellivery NDR Rescue (isolated synthetic sandbox)</span>
+        <span class="mono-label">Zero PII in browser storage; zero external font/analytics CDNs</span>
       </div>
     </footer>
   </div>

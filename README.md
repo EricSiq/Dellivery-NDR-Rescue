@@ -2,6 +2,20 @@
 
 A FastAPI application for resolving non-delivery reports, confirming customer requests and recording outcomes in the Dellivery TMS. The Ops console and chat simulator are served at `/ui/`.
 
+```mermaid
+flowchart LR
+    C["Customer Turn (EN / Hinglish / HI / TA)"] --> G["Pre-LLM Gate (STOP, Confirmation, Injection)"]
+    G -->|"Normal turn"| M["PII Masking (PRIVATE{n}TOKEN Vault)"]
+    M --> L["Single-Call LLM Extraction (Gemini / Groq)"]
+    L --> P["Deterministic Policy (Dates, Pincode, City, Brand)"]
+    G -->|"Fallback / safety"| P
+    P -->|"Static template"| R["Confirm Reply (No Free-Text LLM Output)"]
+    R -->|"Explicit confirm"| O["Transactional Outbox (Idempotency-Key + CAS)"]
+    O -->|"GET-before-retry"| T["Dellivery TMS API (30 RPM; App Cap 25)"]
+    T --> U["Ops Console (/ui/, Explainability & Metrics)"]
+    G -->|"STOP"| S["Suppress + Cancel Sends + TMS Opt-Out"]
+```
+
 The [final submission package](SUBMISSION.md) contains the live links, exact tested and audited-deployment revisions, verification results, known limitations and six-minute walkthrough.
 
 The application also keeps a data-minimized conversation ledger in its configured database. Its snapshots contain workflow facts and address-field presence, without customer text or address values. The default retention is seven days. See the [conversation memory design](docs/conversation-memory.md) for access, deletion and privacy limits.
@@ -43,7 +57,7 @@ The local login is an example for a disposable environment. Change it before exp
 
 Set `DEMO_LOCAL_TMS=false` and use a disposable sandbox `DEMO_TMS_KEY` for Ops. Create a tenant through the documented TMS sandbox endpoint and keep its key in the secret store. Configure `DATABASE_URL` with a TLS-enabled PostgreSQL URL for durable hosting. SQLite is the local default. PostgreSQL URLs using `postgres://` or `postgresql://` are normalized to psycopg.
 
-Set `GEMINI_API_KEY` and optionally `GROQ_API_KEY` and `GROQ_MODEL` for model-assisted extraction. The default Groq model is Llama 3.3 70B, which requires account access to the Enterprise offering. Verify the selected models and quotas on the actual accounts. Without credentials the application uses conservative local rules. The model receives a tokenized prompt, and confirmed address values are restored locally. Configure provider RPM, concurrency, timeout and cooldown through the variables in `.env.example`. Optional INR-per-million input/output rates enable estimated model-cost reporting. The eval report also uses configured chat and fixed cost allocations to estimate INR per scheduled reattempt. Confirm provider terms before using any non-synthetic data.
+Set `GEMINI_API_KEY` and optionally `GROQ_API_KEY`, `GEMINI_MODEL`, and `GROQ_MODEL` for model-assisted extraction. Code defaults in `backend/config.py`, `.env.example`, and `render.yaml` are `gemini-3.5-flash-lite` and `llama-3.3-70b-versatile`; current local/deployment overrides are configured as `GEMINI_MODEL="gemini-helium"` and `GROQ_MODEL="qwen/qwen3.8-27b"`. Verify the selected models, structured-JSON support, and quotas on the actual accounts (historical paired studies and the 25 Dec cost sample ran on `gemini-3.5-flash-lite`). Without credentials the application uses conservative local rules. The model receives a tokenized prompt, and confirmed address values are restored locally. Configure provider RPM, concurrency, timeout and cooldown through the variables in `.env.example`. Optional INR-per-million input/output rates enable estimated model-cost reporting. The eval report also uses configured chat and fixed cost allocations to estimate INR per scheduled reattempt. Confirm provider terms before using any non-synthetic data.
 
 Use **Refresh delivery outcomes** to read up to 50 shipments with successful interventions from TMS on demand. Metrics count distinct AWBs and only count observed `DELIVERED` shipments as delivered rescues. The scheduled delivery rate excludes pending outcomes. **Opening generated** and **Median opening time** measure simulator/queue generation time only; **Receipt-confirmed contact** requires provider delivery receipts (`DELIVERED`/`READ`). Configure `CHAT_MESSAGE_COST_INR` and `PILOT_FIXED_COST_INR` for an estimated cost calculation. **Est. ₹ / delivered rescue** displays a configured **estimate** once model prices, priced sends, chat/fixed rates, and observed `DELIVERED` outcomes are all present (otherwise `unavailable` with the missing-input reason); invoice-backed actuals remain separate for finance validation. A pilot-wide RTO rate requires the full COD shipment denominator.
 
