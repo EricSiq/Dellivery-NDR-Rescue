@@ -1,6 +1,8 @@
-# Implemented architecture
+# Implemented Architecture
 
-The [production readiness assessment](docs/ProductionReadiness.md) separates implemented and locally verified coordination, messaging, identity and retention from external acceptance. Real messaging, customer data use and production traffic remain gated.
+System design, conversation state machine, data model, and explicit trade-offs for **Dellivery NDR Rescue**. For live deployment and external acceptance status across subsystems, see the [canonical capability matrix](docs/ProductionReadiness.md#capability-matrix). Real messaging, customer data use, and production traffic remain gated.
+
+---
 
 ## System diagram
 
@@ -66,7 +68,7 @@ stateDiagram-v2
 
 ## Data model
 
-| Table | Primary Key | Purpose | Encrypted / Masked Fields |
+| Table | Primary key | Purpose | Encrypted / masked fields |
 | --- | --- | --- | --- |
 | `conversations` | `id` | Workflow state, tenant/AWB/NDR link, `brand`, `reason_code`, `suppressed`, `suspected_fake_attempt`, `reminder_sent`, `ndr_at`, audit events | `credential` (Fernet), `pending` payloads/drafts (Fernet), event `transcript_sealed` (Fernet), default `events` masked |
 | `tms_outbox` | `key` (SHA-256) | Idempotent TMS write intent, attempt count, reconciliation status (`PENDING`, `IN_FLIGHT`, `SUCCEEDED`, `SUCCEEDED_RECONCILED`, `NEEDS_REVIEW`, `DEAD_LETTER`, `CANCELLED`), `next_attempt_at` | `payload` (Fernet-encrypted JSON) |
@@ -77,35 +79,26 @@ stateDiagram-v2
 
 ## Request path
 
-The FastAPI application in `backend/main.py` serves the static console and the API. The anonymous eval routes are mounted only behind the `ENABLE_EVAL_HOOKS` check. Ops routes require HTTP Basic authentication and are scoped to the configured demo TMS key. The public eval response contains the documented message fields.
+`backend/main.py` serves both the static console and the API. Anonymous eval routes are mounted only when `ENABLE_EVAL_HOOKS=true`; Ops routes use HTTP Basic Auth in demo mode (scoped to the configured demo TMS key) or bearer RBAC in `AUTH_MODE=production`.
 
-1. `eval_api.start` reads the shipment and NDR, checks local suppression and the TMS opt-out flag, then creates or resumes a queued conversation.
-2. `eval_api.message` serializes turns by conversation and shipment within the process using locks retained while in use. STOP is handled first and persists suppression across conversations for the same tenant and AWB.
-3. `agent.py` supplies language hints, tokenization, deterministic validation and safe reply templates. `llm.py` makes at most one structured provider request per turn. Gemini is preferred and Groq is selected when capacity or cooldown requires it. Local rules handle missing or unavailable providers.
-
-The model extracts classification and entities. Customer replies use templates. Provider requests separate system instructions and masked customer input, and record the model and prompt versions when usage is available. Model-proposed delivery days must match the local parser against the customer's original text. Unrecognized date expressions require clarification. The allowlist masks unknown words, but an allowed word can also be a person's name or an address component.
-4. Address updates require a valid, serviceable pincode and a city from the customer or shipment. A confirmed action is checked against the current brand policy. Reattempt dates are validated in IST, excluding Sundays.
-5. The application persists the confirmed payload and a stable operation key in the outbox before calling the TMS. An ambiguous write triggers a shipment read. A matching effect records `SUCCEEDED_RECONCILED`; otherwise the same key and payload can be retried up to four times. Reattempts check for an existing booking before dispatch. A mismatched acknowledged effect goes to human review.
+1. **Ingest (`eval_api.start`):** Reads the shipment and NDR, checks local suppression and the TMS opt-out flag, then creates or resumes a queued conversation.
+2. **Serialize & opt-out (`eval_api.message`):** Serializes turns per conversation and shipment (in-process locks in local mode; DB locks and CAS in database mode). `STOP` runs first and persists suppression across conversations for the same tenant and AWB.
+3. **Mask & extract (`agent.py` + `llm.py`):** Supplies language hints, `PRIVATE{n}TOKEN` tokenization, deterministic validation, and static reply templates. `llm.py` makes at most one structured provider call per turn (Gemini preferred, Groq during cooldown/capacity limits, local rules otherwise). Model-proposed delivery days must match the local parser against the customer's original text; unrecognized expressions require clarification.
+4. **Validate policy:** Address updates require a 6-digit, valid, serviceable pincode and a city from the customer or shipment (with conflict checks). Confirmed actions are checked against active brand policy. Reattempt dates are validated in IST, excluding Sundays.
+5. **Persist & write (`tms_outbox`):** Commits the confirmed payload and stable `Idempotency-Key` before calling the TMS. Ambiguous writes trigger a shipment `GET`: matching state + operation-keyed timeline event records `SUCCEEDED_RECONCILED`; otherwise the same key and payload retry up to four POSTs total. Mismatched effects escalate to `HUMAN_TAKEOVER`.
 
 ## Storage and recovery
 
-The conversation ledger stores minimal, validated workflow snapshots and address-field presence flags. It does not store customer text, address values, pincodes, names, contact details or model responses. A bounded, tenant-scoped latest snapshot may be supplied to the model as untrusted context. The [memory design](docs/conversation-memory.md) documents retention, deletion, pseudonymous metadata and the limits of this approach.
-
-`store.py` defines SQLAlchemy tables for conversations, outbox operations and brand policy. Credentials, pending action payloads and full transcripts are encrypted with the configured Fernet key. The default timeline stores masked customer text, safe replies, proposals, confirmations, write outcomes, state changes and usage metadata. Address summaries contain field names only. An authenticated, tenant-scoped transcript view decrypts messages on request and records access. The initial schema is managed through forward-only versioned migrations `001`–`012` in `backend/migrations.py` on startup.
-
-`recovery.py` checks incomplete outbox operations on startup and after transient failures. It reads the TMS before retrying, rechecks policy and date validity, and preserves the attempt budget. Exhausted or permanently rejected operations require operator review. The Ops console also provides a manual recovery action.
-
-`reminders.py` schedules one reminder after 15 minutes and a handoff after 30 minutes of silence. Timers resume from persisted timestamps on startup. These are local timeline events for the simulator. A production chat channel and delivery receipts are still required for real outreach.
+- **Schema & encryption (`store.py`, `migrations.py`):** Forward-only migrations `001`–`012` run on startup. Credentials, pending payloads, and sealed transcripts use Fernet (`MultiFernet` rotation supported). Default timelines keep masked customer text, safe replies, proposals, confirmations, write outcomes, state changes, and usage metadata; address summaries store field names only.
+- **Conversation memory (`memory.py`):** Stores minimal, validated workflow snapshots and boolean address-field presence flags (no raw text, names, phones, addresses, landmarks, or pincodes). Only the latest unexpired tenant-scoped snapshot is supplied as untrusted context. See [docs/conversation-memory.md](docs/conversation-memory.md).
+- **Recovery (`recovery.py`):** Checks incomplete outbox operations on startup and after transient failures. Reads the TMS before retrying, rechecks policy and date validity, preserves the attempt budget, and escalates exhausted/rejected writes for operator review.
+- **Reminders (`reminders.py`):** Schedules one reminder after 15 minutes and a silence handoff after 30 minutes, resuming from persisted timestamps on startup. Real channel delivery and receipts remain gated behind external provider acceptance.
 
 ## Operations
 
-`ops.py` provides on-demand NDR sync, queue filtering, takeover, operator replies, handback, policy editing, metrics and the simulator. The authenticated simulator can inspect the masked prompt, validated output, pincode flags and outbox status. Refresh outbox status on demand without continuous database polling. An unverified customer claim about a missed rider visit is flagged for review.
-
-Sync checkpoints are committed with each page. The optional 60-second poller is off by default and skips overlapping syncs. Human takeover prevents new automated writes. A correction is verified against TMS state before a discrepancy is marked resolved.
-
-The outcome refresh reads up to 50 resolved shipments per run and stores their latest TMS status. Metrics deduplicate AWBs and distinguish scheduled attempts, confirmed returns and observed deliveries. Estimated costs require configured rates and exclude untracked voice spend.
-
-The UI in `frontend/` uses static HTML, CSS and JavaScript. Browser speech recognition is opt-in and sends a reviewed transcript through the same chat path. Speech availability and language support depend on the browser.
+- **Ops API (`ops.py`):** On-demand NDR sync (with per-page checkpoints and optional 60s poller off by default), queue filtering, takeover, operator replies, handback, brand policy editing, metrics, and the built-in simulator. Unverified claims about missed rider visits are flagged for review.
+- **Outcome refresh:** Reads up to 50 resolved shipments per run, deduplicates AWBs, and separates scheduled attempts, confirmed returns, and observed deliveries. Cost estimates require configured rates and exclude untracked voice spend.
+- **Console (`frontend/`):** Zero-build static HTML, CSS, and JavaScript. Browser Web Speech recognition is opt-in and sends a reviewed transcript through the same chat path.
 
 ## Trade-offs and limits
 
@@ -114,13 +107,15 @@ The UI in `frontend/` uses static HTML, CSS and JavaScript. Browser speech recog
 | Zero-build static HTML/CSS/JS (`/ui/`) | React + bundler | Zero build step, zero external CDNs, fast Render deploys, easy auditability |
 | Structured LLM extraction + static multilingual templates | Free-text LLM replies | Eliminates unauthorized discount/refund promises and prompt-injection drift |
 | Single-call provider selection (Gemini or Groq → local rules) | Parallel/chained multi-LLM retries | Bounded latency/cost (8s timeout, 60s cooldown); predictable fallback behavior |
-| Combined free-tier demo (`COORDINATOR_MODE=local`) with DB-coordinated split mode implemented (`COORDINATOR_MODE=database`) | Always-on multi-service cluster | Keeps sandbox demo free while preserving PG16 advisory locks, `SKIP LOCKED` leases, fencing tokens, and CAS for production |
+| Combined free-tier demo (`COORDINATOR_MODE=local`) with DB-coordinated split mode (`COORDINATOR_MODE=database`) | Always-on multi-service cluster | Keeps sandbox demo free while preserving PG16 advisory locks, `SKIP LOCKED` leases, fencing tokens, and CAS for production |
 | Reject Sundays / ambiguous dates and ask clarification | Auto-shift to next valid day | Avoids silently scheduling a delivery slot the customer did not confirm |
 
-The free-tier demo runs one combined application process (`PROCESS_ROLE=combined`, `COORDINATOR_MODE=local`), where locks, TMS rate limits, provider quotas and scheduled tasks are process-local. For multi-replica deployments, `PROCESS_ROLE=web|worker` with `COORDINATOR_MODE=database` and PostgreSQL enables advisory locks, `SKIP LOCKED` leases, fencing tokens, shared rate limiting and CAS versioning (see `backend/coordination.py` and [production readiness](docs/ProductionReadiness.md)). A suspended host can delay reminders and recovery until wake-up. The synthetic local TMS is in memory and resets on restart.
+> **Runtime caveat:** The free-tier demo runs `PROCESS_ROLE=combined` / `COORDINATOR_MODE=local` (process-local locks, rate limits, and timers). Multi-replica production uses `PROCESS_ROLE=web|worker` with `COORDINATOR_MODE=database` and PostgreSQL (see `backend/coordination.py` and [docs/ProductionReadiness.md](docs/ProductionReadiness.md)). A suspended host can delay reminders and recovery until wake-up, and the in-memory mock TMS resets on restart.
 
-Use PostgreSQL and managed secrets for hosted persistence. Forward-only migrations `001`–`012` are implemented in `backend/migrations.py`. A production rollout still needs approved backup/rollback drills, retention and access controls, live messaging acceptance, and provider/data-owner approval.
+---
 
 ## Verification
 
-The pytest suite covers API contracts, safety, tenant access, policy, reminders and reconciliation. `evals.run_eval` replays the external corpus against a local TMS using a fixed IST date. `evals.live_integration` creates a disposable tenant for opt-in live write verification. The two suites serve different purposes and their results must be reported separately.
+- **Automated tests (`pytest`):** Covers API contracts, safety, tenant isolation, policy, reminders, coordination, and reconciliation.
+- **Pilot replay (`evals.run_eval`):** Replays the external corpus against a local mock TMS with a fixed IST date (deterministic pipeline regression check).
+- **Live sandbox (`evals.live_integration`):** Creates a disposable tenant for opt-in live write verification. Keep the two suites reported separately.

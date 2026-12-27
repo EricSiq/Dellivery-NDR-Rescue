@@ -1,25 +1,22 @@
-# Optional explainability for the ops console
+# Explainability for the Ops Console
 
-These features are optional and must not change the customer-facing decision path or reduce core reliability. They explain recorded evidence and deterministic policy decisions. Start after mandatory features and safety tests work. Avoid presenting model-generated reasoning as an authoritative account of how a model reached a decision.
+Read-only decision explanations grounded in recorded events and deterministic policy outcomes. Explainability never alters the customer-facing decision path and never presents model-generated text as authoritative reasoning.
 
-## Recommended features
+---
 
-1. **Decision timeline.** Show a concise, authorized sequence such as NDR received, customer requested a slot, slot validated, confirmation received, write attempted and TMS state verified. Each item links to its source event, timestamp and status. Distinguish observed facts, model-extracted candidates, deterministic validation and operator action. Mask customer information by default.
-2. **Policy outcome.** Show the applicable rule and result, such as a requested Sunday being outside the allowed schedule. Record policy version and the input value needed to understand the result. Offer valid alternatives only after deterministic validation. Avoid leaking the full prompt or credentials.
-3. **Uncertainty and handoff.** Show why automation paused, such as an ambiguous date, unavailable serviceability check, unsafe model output or unresolved write response. Provide an operator with the next permitted action and relevant evidence, without claiming that the customer's intent is known with certainty.
-4. **Outcome provenance.** Display separate labels for requested, confirmed, submitted, verified and delivered. A TMS response or read should be associated with the relevant operation and timestamp. A scheduled reattempt is not evidence of delivery. Flag suspected fake attempts as unverified claims for investigation, never as a finding of courier misconduct.
-5. **Evaluation breakdown.** Show aggregate outcome accuracy, sample count and errors by language and reason, with the evaluation version and exclusions. Small slices are uncertain. [Google's data analysis guidance](https://developers.google.com/machine-learning/guides/good-data-analysis) explains slicing and changing group composition.
+## Design principles
 
-## Optional confidence display
+1. **Decision timeline:** Concise, actor-coded sequence (`ndr_ingested` → `turn` → `action_proposed` → `policy_outcome` → `customer_confirmation` → `write_result` / `write_discrepancy`). Masked by default; links each step to its source event, timestamp, and status.
+2. **Policy outcome:** Shows the rule, result, active policy version, rejected input value (e.g., Sunday date or unserviceable pincode), and deterministically validated alternatives — never raw prompts or credentials.
+3. **Uncertainty and handoff:** Explains why automation paused (ambiguous date, unavailable serviceability check, model fallback, unsafe output, or write discrepancy) with the next permitted operator action and evidence.
+4. **Outcome provenance:** Separates **Requested**, **Confirmed**, **Submitted**, **Verified**, and **Delivered**, linking each TMS observation timestamp (`observed_at`). A scheduled reattempt is not proof of delivery; suspected fake attempts are flagged as unverified claims for review.
+5. **Evaluation breakdown:** Displays aggregate accuracy, sample count, and errors sliced by language and reason code with evaluation version, exclusions, and small-sample caveats. See [Google's data analysis guidance](https://developers.google.com/machine-learning/guides/good-data-analysis).
 
-Do not label a model's self-reported score as a probability or use it as an automatic authority. If a confidence measure is considered, evaluate calibration on a representative held-out labeled set and report sample size and limitations. [Probability calibration](https://scikit-learn.org/stable/modules/calibration.html) describes the meaning of calibrated scores. Keep thresholds and handoff behavior governed by tested policy, with a safe default when evidence is insufficient.
+> **No fake confidence meters:** Do not display raw LLM self-scores as probabilities. Any confidence metric requires calibration on a held-out labeled set ([probability calibration](https://scikit-learn.org/stable/modules/calibration.html)).
 
-## Implementation sequence and acceptance
+---
 
-For the walkthrough, replay a wrong-reschedule case. Show the original requested and confirmed slot, the rule result and the slot observed in TMS. If the two differ, show the discrepancy and handoff with links to the related events. Record a correction as a new event, preserve the original evidence and require the normal confirmation gate for any new write.
-
-First define the event schema and provenance in [Security](Security.md), then build a read-only timeline using already recorded events. Next add rule and handoff explanations from deterministic system state. Finally consider aggregate evaluation displays. Run replay tests to verify explanations match the underlying event, policy version and TMS state. Test missing events, corrections, access control, masking and multilingual labels. Confirm that enabling the display leaves prompts, action selection, confirmation and write behavior unchanged. Do not expose hidden chain-of-thought, raw secrets, sensitive prompts or unverified claims.
-## Implemented walkthrough
+## Outcome provenance flow
 
 ```mermaid
 flowchart LR
@@ -35,8 +32,10 @@ flowchart LR
     REP --> VER
 ```
 
-1. **Wrong-slot discrepancy:** Enable the wrong-slot fault in the simulator, request a reattempt and confirm it. The conversation enters human takeover with the expected and observed slot in its timeline. Select the conversation, click **Explain decision**, correct the local synthetic booking and verify the TMS state. The original discrepancy remains in the timeline and `outcome_provenance` includes `observed_at`.
-2. **Guardrail overrides & fallback transparency:** Send `"Deliver in eight days morning"` (or an instruction override / refund demand) with a model enabled or in local-rules mode. The explanation shows structured `guardrail_override` events (`rule`, `model_value`, `enforced`), `fallback_reason` (`no_key`, `model_unavailable`, `local_safety`), `policy_outcome` with deterministic `alternatives` (valid non-Sunday IST dates), `policy_snapshot`, and `handoff.uncertainty_notes`.
-3. **Evaluation breakdown:** Open **AI evaluation breakdown & guardrails** under Pilot outcomes to inspect live tenant fallback/guardrail/discrepancy counts alongside the checked-in `evals/results/latest_summary.json` slice (language, reason code, error taxonomy, version, exclusions, and small-sample caveats).
+## Implemented walkthrough
 
-Live corrections require an authorized operator to resolve the booking in the TMS first.
+1. **Wrong-slot discrepancy:** Enable the local wrong-slot fault in the simulator, request a reattempt, and confirm it. Automation enters `HUMAN_TAKEOVER` with expected vs. observed slots recorded. Click **Explain decision**, repair the local synthetic booking, and verify TMS state — the original discrepancy remains intact and `outcome_provenance` includes `observed_at`.
+2. **Guardrail overrides & fallback transparency:** Send `"Deliver in eight days morning"` (or an instruction override / refund demand). The explanation displays structured `guardrail_override` events (`rule`, `model_value`, `enforced`), `fallback_reason` (`no_key`, `model_unavailable`, `local_safety`), `policy_outcome` with valid non-Sunday IST `alternatives`, `policy_snapshot`, and `handoff.uncertainty_notes`.
+3. **Evaluation breakdown:** Expand **AI evaluation breakdown & guardrails** under **Pilot outcomes** to view live tenant fallback/guardrail/discrepancy counts alongside the checked-in `evals/results/latest_summary.json` slice (language, reason code, error taxonomy, version, exclusions, and small-sample caveats).
+
+Live corrections require an authorized operator to resolve the booking in the real TMS before verifying.

@@ -1,8 +1,8 @@
-# Data flow and layer contracts
+# Data Flow and Layer Contracts
 
-The [readiness assessment](ProductionReadiness.md) separates verified functionality from external acceptance. The flow below describes implemented paths and their deployment boundaries.
+End-to-end request lifecycle, idempotent TMS write-back sequence, and failure boundaries. For deployment and acceptance status, see [ProductionReadiness.md](ProductionReadiness.md); for system topology, see [ARCHITECTURE.md](../ARCHITECTURE.md); for live sandbox observations, see [References.md](References.md); for trust boundaries, see [Security.md](Security.md).
 
-[Implemented architecture](../ARCHITECTURE.md) describes the deployment modes. [References](References.md) records live sandbox observations and remaining idempotency questions. See also [Security](Security.md).
+---
 
 ## Overview
 
@@ -24,25 +24,26 @@ flowchart LR
 
 ## 1. Ingest and open
 
-1. Ops **Sync NDRs** requests pages and follows `next_page` through the shared limiter. Eval and demo entry points fetch targeted AWBs. Leave the optional 60-second poller off by default. Persist events and checkpoints together with tenant-scoped deduplication.
-2. Store shipment and NDR context, source timestamps and ingestion time. A changing page feed may cause gaps; use a supported stable cursor or overlapping reconciliation, test and disclose limitations. Protect customer details as described in [Security](Security.md).
-3. Create or resume the conversation under a uniqueness rule. The orchestrator selects an opening from reason code, brand policy and available language. Enqueue the bound recipient snapshot for the messaging worker. Provider acceptance and delivery are recorded separately. Unknown sends require review.
-4. For evaluation, `POST /api/eval/conversations` fetches the specified AWB with the supplied TMS key, creates the conversation and returns `conversation_id` and `messages` containing `text`. Do not return the key or sensitive internal details.
+1. **Paginated sync:** Ops **Sync NDRs** follows `next_page` through the shared limiter and commits pages with checkpoints and tenant-scoped deduplication. Optional 60s poller stays off by default.
+2. **Context storage:** Stores shipment/NDR context, source timestamps, and ingestion time. Changing feeds can cause gaps; disclose cursor limits and protect PII per [Security.md](Security.md).
+3. **Conversation open:** Creates or resumes a conversation under uniqueness rules, picks a reason/brand/language-specific opening, and queues the bound recipient snapshot for the worker. Acceptance and delivery are recorded separately; unknown sends require review.
+4. **Eval entry point:** `POST /api/eval/conversations` fetches the specified AWB with the supplied TMS key, creates the conversation, and returns `conversation_id` and `messages` (never returning the key or internal metadata).
 
 ## 2. Receive and interpret a turn
 
-1. The channel passes the conversation ID, message and any deduplication identifier. Enforce input limits, scope the conversation to its tenant and serialize turns. `ENABLE_EVAL_HOOKS=true` is the sole eval route gate. Apply demo auth to Ops routes only.
-2. Check STOP before terminal-state and takeover gates so it still works in those states. Persist local suppression, cancel pending outreach and make the documented TMS opt-out call through the gateway. Allow one acknowledgment, then suppress all further outreach, including ops and voice. Track an ambiguous TMS result separately while keeping local suppression active. A handover otherwise mutes automated conversation and moves control to ops.
-3. Mask structured and free-text PII before any third-party model call. Language and intent extraction return a schema with candidate intent and entities. The model output is untrusted. Schema failure, low confidence, missing fields or unsafe content lead to clarification or handoff.
-4. Apply brand policy and validate dates in Asia/Kolkata. Recheck today through +3 days and exclude Sunday before dispatch. For addresses, require six digits and both TMS flags. If omitted, use shipment `address.city` because the pincode API has no city. Ask if unavailable or known to conflict. Confirm the complete address. Use the fixed note and reason from [References](References.md).
-5. The customer receives a summary of the precise proposed action. Store the encrypted pending payload. Live inbound messages must return the latest proposal's confirmation code. The eval contract also accepts its documented plain confirmation. A changed request invalidates the pending action before upstream reads and requires a new confirmation.
+1. **Scope & serialize:** Validates input limits, tenant scope, and turn serialization. `ENABLE_EVAL_HOOKS=true` is the sole gate for anonymous eval routes; Ops routes require auth.
+2. **`STOP` precedence:** Checked before terminal-state and takeover gates. Persists suppression, cancels pending sends, sends TMS opt-out via the gateway, emits one acknowledgment, and suppresses all further outreach (including Ops and voice). Ambiguous TMS opt-out keeps local suppression active.
+3. **Mask & extract:** Replaces structured and free-text PII before any external model call. LLM returns strict JSON intent/entities (untrusted). Schema failures, missing fields, or unsafe content trigger clarification or handoff.
+4. **Deterministic policy:** Enforces brand policy, IST `today..+3` excluding Sundays (rechecked at dispatch), 6-digit + `valid` + `serviceable` pincode, and shipment `address.city` fallback (clarifying if missing or conflicting). Uses the fixed note and reason from [References.md](References.md).
+5. **Confirm gate:** Sends a precise summary and stores the encrypted pending payload. Live inbound messages must include the latest proposal's confirmation code; eval accepts its documented plain confirmation. Changed requests invalidate the pending action before upstream reads.
 
-## 3. Confirm, write and reconcile
+## 3. Confirm, write, and reconcile
 
-1. An explicit confirmation applies only to the current pending action. Database coordination and version checks serialize transitions in production mode. The handler checks takeover and suppression, records confirmation and timeline, transitions to writing, and inserts the outbox intent in one commit.
-2. The confirmation handler sends the persisted intent through the shared limiter. Recovery handles interrupted or pending operations. Every write attempt carries the persisted `Idempotency-Key`. Distributed mode uses PostgreSQL leases and fencing tokens.
-3. After timeout or 5xx, GET the shipment. If the confirmed effect and matching operation-keyed timeline event are present, mark `SUCCEEDED_RECONCILED`. For reattempts check status, `next_attempt.date` and `next_attempt.slot`. A conflicting booking goes to human review. If absent, retry the exact payload and key with backoff, up to four POST attempts total. Retry failed reads before another POST. Escalate exhausted or unresolved operations.
-4. Record the verified result, source and timestamps in the timeline, update conversation state and notify the customer. Never claim an unverified write succeeded. A reattempt scheduled is not a delivered shipment.
+1. **Atomic intent commit:** Under version checks / DB coordination, verifies no takeover or suppression, records confirmation, moves to `WRITING_TO_TMS`, and inserts the `tms_outbox` row in one commit.
+2. **Idempotent dispatch:** Sends the persisted intent through the shared limiter with its stable `Idempotency-Key`. Recovery handles pending/interrupted work using PostgreSQL leases and fencing tokens in database mode.
+3. **Lost-ACK reconciliation:** On timeout or 5xx, performs `GET /v1/shipments/{awb}`. Matching state + operation-keyed timeline event marks `SUCCEEDED_RECONCILED`; conflicting bookings go to `HUMAN_TAKEOVER`; absent effects retry the exact key and payload (up to 4 POSTs total).
+4. **Verified update:** Records the verified result, source, and timestamps in the timeline before notifying the customer. A scheduled reattempt is never reported as a delivered shipment.
+5. **Eval response timing:** `POST /api/eval/conversations/{id}/messages` returns `messages` only after synchronous write-back completes; timeouts or ambiguous outcomes are not reported as success.
 
 ```mermaid
 sequenceDiagram
@@ -76,21 +77,18 @@ sequenceDiagram
         end
     end
 ```
-5. The message evaluation endpoint returns its `messages` only after the action has finished, including synchronous write-back when applicable. A timeout or ambiguous outcome must not be represented as successful completion.
 
 ## 4. Background and operations
 
-The worker sweeps persisted reminders and hands off to Ops after the reminder window. Browser Web Speech is available for eligible non-responders with consent. Recheck STOP and takeover before accepting a transcript. Host suspension can delay processing.
-
-The ops console reads an authorized filtered queue, masked chat, timeline and defined metrics. Takeover and handback are audited state changes. Operators can send filtered simulator replies and verify externally corrected TMS state. Metrics derive from distinct events and observed outcomes with documented denominators. Retain provenance without exposing message bodies or secrets in telemetry.
+The worker sweeps persisted reminders and hands off to Ops after the silence window. Browser Web Speech is available as an opt-in inbound demo with consent, `STOP`, and takeover checks. The Ops console renders masked queues, timelines, takeover/handback, operator replies, external correction verification, and distinct-event metrics with explicit denominators.
 
 ## Failure boundaries
 
 | Failure | Expected behavior |
 | --- | --- |
-| TMS 429 or temporary read failure | Respect rate guidance, bounded backoff and queue age; preserve state. |
-| Write response lost | Read the shipment first, retry an absent effect with the same key and payload, and escalate after four total POST attempts or an unresolved read deadline. |
-| Model unavailable or invalid JSON | Clarify with safe templates or hand off; no unconfirmed mutation. |
-| Pincode provider unavailable | Mark serviceability unknown and hand off, not serviceable by assumption. |
-| Process restart | Recover durable jobs and leases, recheck state, and reconcile in-flight writes. |
-| Duplicate input or concurrent takeover | Deduplicate and serialize, reject stale confirmation and suppress AI when taken over. |
+| **TMS 429 or temporary read failure** | Respect `Retry-After`, bounded backoff, and queue age; preserve state |
+| **Write response lost** | `GET` shipment first; retry absent effect with same key/payload; escalate after 4 POSTs or unresolved read deadline |
+| **Model unavailable or invalid JSON** | Clarify with safe templates or hand off; zero unconfirmed mutations |
+| **Pincode provider unavailable** | Mark serviceability unknown and hand off (never assume serviceable) |
+| **Process restart** | Recover durable jobs and leases, recheck state, and reconcile in-flight writes |
+| **Duplicate input or concurrent takeover** | Deduplicate and serialize; reject stale confirmation; suppress AI when taken over |
