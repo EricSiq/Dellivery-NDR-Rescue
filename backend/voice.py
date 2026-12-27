@@ -3,36 +3,58 @@
 Defaults to disabled (OUTBOUND_VOICE_ENABLED=false). Supports:
 - LocalFakeVoiceAdapter (VOICE_PROVIDER=local_fake): in-process simulation only.
 - WebhookVoiceAdapter (VOICE_PROVIDER=webhook): signed HTTPS submission to an
-  approved external PSTN/IVR carrier gateway (requires explicit consent and DND
-  verification plus carrier-side recipient resolution, status callbacks, and
-  voice-originated opt-out propagation).
+  approved external PSTN/IVR carrier gateway (requires persisted recipient-scoped
+  consent and DND evidence plus carrier-side recipient resolution, status
+  callbacks, and voice-originated opt-out propagation).
 
 Durable voice jobs live in `outbound_messages` (channel="voice",
 kind="voice_followup", idempotency_key="voice:<conversation_id>").
-Calls already accepted by an external provider cannot be retracted locally;
-STOP cancels queued/unclaimed jobs and blocks future attempts.
+
+Dispatch/STOP serialization boundary:
+- Step 1 commits `SENDING` with a lease and fencing token so a crash mid-HTTP
+  cannot silently disappear; expired `SENDING` leases transition to
+  `UNKNOWN_NEEDS_REVIEW` and are never blindly redialed.
+- Step 2 holds the shared shipment lock (`lock_shipment_xact` on PostgreSQL,
+  plus an in-process per-(tenant, awb) lock for SQLite/local threads) across
+  the final eligibility/suppression check, the bounded HTTP call, and job
+  finalization. STOP waits if dispatch is already in flight (already-accepted
+  calls cannot be retracted locally); if STOP wins first, dispatch observes
+  `suppressed=True` and makes zero adapter calls.
 """
+import asyncio
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
+import logging
+import threading
 import uuid
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 
 from backend.config import get_settings
-from backend.coordination import is_postgres, lock_shipment_xact
+from backend.coordination import default_worker_id, is_postgres, lock_shipment_xact, record_heartbeat
 from backend.policy import effective_language
 from backend.store import Conversation, OutboundMessage
+
+logger = logging.getLogger(__name__)
 
 IST = ZoneInfo("Asia/Kolkata")
 MIN_INACTIVITY_MINUTES = 30
 ACTIVE_LOCK_SECONDS = 60
+MAX_VOICE_ATTEMPTS = 3
+RETRY_BACKOFF_MINUTES = 5
 ALLOWED_ACCEPT_STATUSES = frozenset({200, 201, 202})
 TERMINAL_ACCEPTED_STATUSES = frozenset({"ACCEPTED", "DELIVERED", "READ"})
+RETRYABLE_FAILURES = frozenset({"http_429"})
+
+_LOCAL_LOCKS_GUARD = threading.Lock()
+_LOCAL_SHIPMENT_LOCKS: dict[tuple[str, str], threading.Lock] = defaultdict(threading.Lock)
+_voice_task = None
 
 VOICE_SCRIPTS = {
     "en": (
@@ -54,6 +76,11 @@ VOICE_SCRIPTS = {
         "அல்லது STOP எனத் தெரிவிக்கவும்."
     ),
 }
+
+
+def _local_shipment_lock(tenant_id: str, awb: str) -> threading.Lock:
+    with _LOCAL_LOCKS_GUARD:
+        return _LOCAL_SHIPMENT_LOCKS[(tenant_id, awb)]
 
 
 @dataclass(frozen=True)
@@ -83,13 +110,14 @@ class WebhookVoiceAdapter:
 
     Carrier contract:
     - Request includes `tenant_id`, `conversation_id`, `recipient_ref`
-      (`conv:<conversation_id>` — resolved server-side by the carrier/backend
-      binding without logging raw phone numbers), `language`, `script`,
-      `idempotency_key`, `consent_verified`, and `dnd_checked`.
+      (`conv:<conversation_id>` — carrier-side recipient resolution, status
+      callbacks, and voice-originated STOP opt-out propagation remain external
+      integration work).
     - Acceptance requires HTTP 200/201/202 with JSON containing a non-empty
       string `call_id`. Redirects are never followed.
-    - Status callbacks (answered/completed/failed) and voice-originated STOP
-      opt-out propagation must be integrated separately per carrier contract.
+    - HTTP 200/201/202 without a valid `call_id` (or with malformed JSON) is
+      classified as `unknown` (`UNKNOWN_NEEDS_REVIEW`) because the gateway may
+      already have created the call.
     """
 
     name = "webhook"
@@ -136,7 +164,8 @@ class WebhookVoiceAdapter:
             return VoiceCallResult(status="unknown", provider=self.name, reason="malformed_response")
         call_id = body.get("call_id") if isinstance(body, dict) else None
         if not isinstance(call_id, str) or not call_id.strip():
-            return VoiceCallResult(status="failed", provider=self.name, reason="missing_call_id")
+            # Ambiguous 2xx without call_id must not be blindly retried.
+            return VoiceCallResult(status="unknown", provider=self.name, reason="missing_call_id")
         return VoiceCallResult(status="accepted", provider=self.name, provider_call_id=call_id.strip())
 
 
@@ -237,7 +266,17 @@ def _conversation_language(session, row: Conversation) -> str:
     return effective_language(session, row.tenant_id, row.brand, language)
 
 
-def enqueue_voice_followup_in_session(session, row: Conversation, *, now: datetime, settings=None) -> OutboundMessage:
+def enqueue_voice_followup_in_session(
+    session,
+    row: Conversation,
+    *,
+    now: datetime,
+    settings=None,
+    consent_verified: bool = False,
+    dnd_checked: bool = False,
+    approved_at: datetime | None = None,
+    approved_by: str | None = None,
+) -> OutboundMessage:
     """Create or return the durable pending voice job inside the caller's transaction."""
     settings = settings or get_settings()
     now = _aware(now)
@@ -247,6 +286,16 @@ def enqueue_voice_followup_in_session(session, row: Conversation, *, now: dateti
         return existing
     due_at = next_calling_window_utc(now, settings.quiet_hours_start_ist, settings.quiet_hours_end_ist)
     language = _conversation_language(session, row)
+    payload = {
+        "language": language,
+        "recipient_ref": f"conv:{row.id}",
+        "consent_verified": bool(consent_verified),
+        "dnd_checked": bool(dnd_checked),
+    }
+    if consent_verified and dnd_checked:
+        payload["approved_at"] = _aware(approved_at or now).isoformat()
+        if approved_by:
+            payload["approved_by"] = approved_by
     job = OutboundMessage(
         id=str(uuid.uuid4()),
         idempotency_key=idempotency_key,
@@ -255,7 +304,7 @@ def enqueue_voice_followup_in_session(session, row: Conversation, *, now: dateti
         channel="voice",
         kind="voice_followup",
         template_name="ndr_voice_followup",
-        payload={"language": language, "recipient_ref": f"conv:{row.id}"},
+        payload=payload,
         status="QUEUED",
         next_attempt_at=due_at,
         created_at=now,
@@ -274,6 +323,55 @@ def _append_event(session, row: Conversation, event: dict) -> None:
     )
 
 
+def _mark_expired_sending_unknown(session, job: OutboundMessage, row: Conversation | None, now: datetime) -> None:
+    job.status = "UNKNOWN_NEEDS_REVIEW"
+    job.error_class = "expired_sending_lease"
+    job.lease_owner = None
+    job.lease_expires_at = None
+    job.updated_at = now
+    if row is not None:
+        _append_event(session, row, {
+            "type": "voice_call_unknown",
+            "at": now.isoformat(),
+            "operation": job.idempotency_key,
+            "status": "unknown",
+            "reason": "expired_sending_lease",
+        })
+
+
+def _resolve_approval(job: OutboundMessage, consent_verified: bool, dnd_checked: bool) -> tuple[bool, bool]:
+    payload = job.payload or {}
+    return (
+        bool(consent_verified or payload.get("consent_verified")),
+        bool(dnd_checked or payload.get("dnd_checked")),
+    )
+
+
+def expire_stale_voice_leases(sessions, *, now: datetime | None = None, tenant_id: str | None = None) -> int:
+    """Move expired SENDING voice jobs to UNKNOWN_NEEDS_REVIEW without retrying."""
+    now = _aware(now or datetime.now(timezone.utc))
+    with sessions.begin() as session:
+        query = select(OutboundMessage).where(
+            OutboundMessage.channel == "voice",
+            OutboundMessage.status == "SENDING",
+            OutboundMessage.lease_expires_at <= now,
+        )
+        if tenant_id is not None:
+            query = query.where(OutboundMessage.tenant_id == tenant_id)
+        stale = list(session.scalars(query))
+        for job in stale:
+            row = session.get(Conversation, job.conversation_id)
+            _mark_expired_sending_unknown(session, job, row, now)
+        return len(stale)
+
+
+def _default_adapter(settings):
+    validate_voice_configuration(settings)
+    if (settings.voice_provider or "").strip().lower() == "webhook":
+        return WebhookVoiceAdapter(settings.voice_webhook_url, settings.voice_webhook_secret)
+    return LocalFakeVoiceAdapter()
+
+
 def trigger_voice_followup(
     sessions,
     conversation_id: str,
@@ -283,120 +381,197 @@ def trigger_voice_followup(
     adapter=None,
     consent_verified: bool = False,
     dnd_checked: bool = False,
+    approved_by: str | None = None,
 ) -> dict:
-    """Claim and dispatch one durable, idempotent, policy-gated voice follow-up."""
+    """Claim and dispatch one durable, idempotent, STOP-serialized voice follow-up."""
     settings = get_settings()
     now = _aware(now or datetime.now(timezone.utc))
     if adapter is None:
-        validate_voice_configuration(settings)
-        if (settings.voice_provider or "").strip().lower() == "webhook":
-            adapter = WebhookVoiceAdapter(settings.voice_webhook_url, settings.voice_webhook_secret)
-        else:
-            adapter = LocalFakeVoiceAdapter()
+        adapter = _default_adapter(settings)
     idempotency_key = f"voice:{conversation_id}"
     lease_owner = f"voice-{uuid.uuid4().hex[:12]}"
 
-    # Step 1: Under shipment lock, reload conversation + claim durable voice job.
-    with sessions.begin() as session:
-        row = session.get(Conversation, conversation_id)
-        if not row or row.tenant_id != tenant_id:
+    # Lookup AWB for the in-process serialization lock.
+    with sessions() as session:
+        initial = session.get(Conversation, conversation_id)
+        if not initial or initial.tenant_id != tenant_id:
             raise LookupError("Conversation not found")
-        lock_shipment_xact(session, tenant_id, row.awb)
-        if is_postgres(session):
-            session.refresh(row)
-        reason = voice_block_reason(row, now, settings)
-        if reason is not None:
-            return {"status": "blocked", "reason": reason, "simulated": adapter.name == "local_fake"}
-        if adapter.name != "local_fake" and not (consent_verified and dnd_checked):
-            return {"status": "blocked", "reason": "consent_or_dnd_unverified", "simulated": False}
-        job = enqueue_voice_followup_in_session(session, row, now=now, settings=settings)
-        session.flush()
-        if job.status in TERMINAL_ACCEPTED_STATUSES:
-            return {
-                "status": "already_placed",
-                "operation": idempotency_key,
-                "provider_call_id": job.provider_message_id,
-                "simulated": bool((job.payload or {}).get("simulated")),
-            }
-        if job.status == "UNKNOWN_NEEDS_REVIEW":
-            return {
-                "status": "needs_review",
-                "operation": idempotency_key,
-                "reason": job.error_class or "uncertain_acceptance",
-                "simulated": adapter.name == "local_fake",
-            }
-        if job.status == "SENDING" and job.lease_expires_at and _aware(job.lease_expires_at) > now:
-            return {"status": "in_flight", "operation": idempotency_key}
-        if job.status == "CANCELLED":
-            return {"status": "blocked", "reason": "cancelled", "simulated": adapter.name == "local_fake"}
-        language = _conversation_language(session, row)
-        script = VOICE_SCRIPTS.get(language, VOICE_SCRIPTS["en"])
-        fencing_token = int(job.fencing_token or 0) + 1
-        job.status = "SENDING"
-        job.lease_owner = lease_owner
-        job.lease_expires_at = now + timedelta(seconds=ACTIVE_LOCK_SECONDS)
-        job.fencing_token = fencing_token
-        job.attempts = int(job.attempts or 0) + 1
-        job.payload = {
-            "language": language,
-            "recipient_ref": f"conv:{row.id}",
-            "simulated": adapter.name == "local_fake",
-        }
-        job.updated_at = now
-        awb = row.awb
+        awb = initial.awb
 
-    # Step 2: Recheck suppression & eligibility under lock immediately before HTTP.
-    with sessions.begin() as session:
-        lock_shipment_xact(session, tenant_id, awb)
-        row = session.get(Conversation, conversation_id)
-        job = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == idempotency_key)).first()
-        if not row or not job or job.fencing_token != fencing_token:
-            return {"status": "conflict", "reason": "stale_claim"}
-        pre_reason = voice_block_reason(row, now, settings)
-        if pre_reason is not None:
-            job.status = "CANCELLED" if pre_reason == "suppressed" else "QUEUED"
+    # Step 1: Claim durable SENDING lease so crashes leave an explicit uncertain state.
+    with _local_shipment_lock(tenant_id, awb):
+        with sessions.begin() as session:
+            row = session.get(Conversation, conversation_id)
+            if not row or row.tenant_id != tenant_id:
+                raise LookupError("Conversation not found")
+            lock_shipment_xact(session, tenant_id, row.awb)
+            if is_postgres(session):
+                session.refresh(row)
+            reason = voice_block_reason(row, now, settings)
+            if reason is not None:
+                return {"status": "blocked", "reason": reason, "simulated": adapter.name == "local_fake"}
+
+            job = enqueue_voice_followup_in_session(
+                session, row, now=now, settings=settings,
+                consent_verified=consent_verified, dnd_checked=dnd_checked,
+                approved_at=now if (consent_verified and dnd_checked) else None,
+                approved_by=approved_by,
+            )
+            session.flush()
+
+            if job.status in TERMINAL_ACCEPTED_STATUSES:
+                return {
+                    "status": "already_placed",
+                    "operation": idempotency_key,
+                    "provider_call_id": job.provider_message_id,
+                    "simulated": bool((job.payload or {}).get("simulated")),
+                }
+            if job.status == "UNKNOWN_NEEDS_REVIEW":
+                return {
+                    "status": "needs_review",
+                    "operation": idempotency_key,
+                    "reason": job.error_class or "uncertain_acceptance",
+                    "simulated": adapter.name == "local_fake",
+                }
+            if job.status == "CANCELLED":
+                return {"status": "blocked", "reason": "cancelled", "simulated": adapter.name == "local_fake"}
+            if job.status == "DEAD_LETTER":
+                return {
+                    "status": "blocked",
+                    "reason": "permanent_failure",
+                    "error_class": job.error_class,
+                    "simulated": adapter.name == "local_fake",
+                }
+            if job.status == "SENDING":
+                expires = _aware(job.lease_expires_at)
+                if expires and expires > now:
+                    return {"status": "in_flight", "operation": idempotency_key}
+                # Expired SENDING lease may have already reached the carrier; never blindly retry.
+                _mark_expired_sending_unknown(session, job, row, now)
+                return {
+                    "status": "needs_review",
+                    "operation": idempotency_key,
+                    "reason": "expired_sending_lease",
+                    "simulated": adapter.name == "local_fake",
+                }
+            if job.status == "FAILED":
+                due = _aware(job.next_attempt_at)
+                if due is None:
+                    return {
+                        "status": "blocked",
+                        "reason": "permanent_failure",
+                        "error_class": job.error_class,
+                        "simulated": adapter.name == "local_fake",
+                    }
+                if int(job.attempts or 0) >= MAX_VOICE_ATTEMPTS:
+                    job.status = "DEAD_LETTER"
+                    job.next_attempt_at = None
+                    job.updated_at = now
+                    return {
+                        "status": "blocked",
+                        "reason": "max_attempts_exceeded",
+                        "error_class": job.error_class,
+                        "simulated": adapter.name == "local_fake",
+                    }
+                if due > now:
+                    return {
+                        "status": "blocked",
+                        "reason": "retry_not_due",
+                        "next_attempt_at": due.isoformat(),
+                        "simulated": adapter.name == "local_fake",
+                    }
+
+            eff_consent, eff_dnd = _resolve_approval(job, consent_verified, dnd_checked)
+            if adapter.name != "local_fake" and not (eff_consent and eff_dnd):
+                return {"status": "blocked", "reason": "consent_or_dnd_unverified", "simulated": False}
+
+            language = _conversation_language(session, row)
+            script = VOICE_SCRIPTS.get(language, VOICE_SCRIPTS["en"])
+            fencing_token = int(job.fencing_token or 0) + 1
+            payload = dict(job.payload or {})
+            payload.update({
+                "language": language,
+                "recipient_ref": f"conv:{row.id}",
+                "simulated": adapter.name == "local_fake",
+                "consent_verified": eff_consent,
+                "dnd_checked": eff_dnd,
+            })
+            if consent_verified and dnd_checked and not payload.get("approved_at"):
+                payload["approved_at"] = now.isoformat()
+                if approved_by:
+                    payload["approved_by"] = approved_by
+            job.status = "SENDING"
+            job.lease_owner = lease_owner
+            job.lease_expires_at = now + timedelta(seconds=ACTIVE_LOCK_SECONDS)
+            job.fencing_token = fencing_token
+            job.attempts = int(job.attempts or 0) + 1
+            job.payload = payload
+            job.updated_at = now
+
+    # Step 2: Hold the shared shipment lock across final suppression check,
+    # bounded adapter call, and finalization so STOP cannot interleave.
+    with _local_shipment_lock(tenant_id, awb):
+        with sessions.begin() as session:
+            lock_shipment_xact(session, tenant_id, awb)
+            row = session.get(Conversation, conversation_id)
+            job = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == idempotency_key)).first()
+            if not row or not job or job.fencing_token != fencing_token:
+                return {"status": "conflict", "reason": "stale_claim"}
+            if is_postgres(session):
+                session.refresh(row)
+            pre_reason = voice_block_reason(row, now, settings)
+            if pre_reason is not None:
+                job.status = "CANCELLED" if pre_reason == "suppressed" else "QUEUED"
+                job.lease_owner = None
+                job.lease_expires_at = None
+                job.error_class = pre_reason
+                job.updated_at = now
+                return {"status": "blocked", "reason": pre_reason, "simulated": adapter.name == "local_fake"}
+
+            eff_consent, eff_dnd = _resolve_approval(job, consent_verified, dnd_checked)
+            if adapter.name != "local_fake" and not (eff_consent and eff_dnd):
+                job.status = "QUEUED"
+                job.lease_owner = None
+                job.lease_expires_at = None
+                job.error_class = "consent_or_dnd_unverified"
+                job.updated_at = now
+                return {"status": "blocked", "reason": "consent_or_dnd_unverified", "simulated": False}
+
+            result = adapter.place_call(
+                tenant_id=tenant_id,
+                conversation_id=conversation_id,
+                language=language,
+                script=script,
+                idempotency_key=idempotency_key,
+                consent_verified=eff_consent,
+                dnd_checked=eff_dnd,
+            )
+
             job.lease_owner = None
             job.lease_expires_at = None
-            job.error_class = pre_reason
             job.updated_at = now
-            return {"status": "blocked", "reason": pre_reason, "simulated": adapter.name == "local_fake"}
+            if result.status in {"simulated", "accepted"}:
+                job.status = "ACCEPTED"
+                job.provider_message_id = result.provider_call_id
+                job.error_class = None
+                job.next_attempt_at = None
+                event_type = "voice_call_simulated" if result.status == "simulated" else "voice_call_accepted"
+            elif result.status == "unknown":
+                job.status = "UNKNOWN_NEEDS_REVIEW"
+                job.error_class = result.reason or "uncertain_acceptance"
+                job.next_attempt_at = None
+                event_type = "voice_call_unknown"
+            else:
+                reason_code = result.reason or "provider_rejected"
+                job.error_class = reason_code
+                if reason_code in RETRYABLE_FAILURES and int(job.attempts or 0) < MAX_VOICE_ATTEMPTS:
+                    job.status = "FAILED"
+                    job.next_attempt_at = now + timedelta(minutes=RETRY_BACKOFF_MINUTES)
+                else:
+                    job.status = "DEAD_LETTER"
+                    job.next_attempt_at = None
+                event_type = "voice_call_failed"
 
-    # Step 3: External call outside DB transaction.
-    result = adapter.place_call(
-        tenant_id=tenant_id,
-        conversation_id=conversation_id,
-        language=language,
-        script=script,
-        idempotency_key=idempotency_key,
-        consent_verified=consent_verified,
-        dnd_checked=dnd_checked,
-    )
-
-    # Step 4: Fenced finalization of durable job and audit timeline.
-    with sessions.begin() as session:
-        lock_shipment_xact(session, tenant_id, awb)
-        row = session.get(Conversation, conversation_id)
-        job = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == idempotency_key)).first()
-        if not job or job.fencing_token != fencing_token:
-            return {"status": "conflict", "reason": "stale_lease"}
-        job.lease_owner = None
-        job.lease_expires_at = None
-        job.updated_at = now
-        if result.status in {"simulated", "accepted"}:
-            job.status = "ACCEPTED"
-            job.provider_message_id = result.provider_call_id
-            job.error_class = None
-            event_type = "voice_call_simulated" if result.status == "simulated" else "voice_call_accepted"
-        elif result.status == "unknown":
-            job.status = "UNKNOWN_NEEDS_REVIEW"
-            job.error_class = result.reason or "uncertain_acceptance"
-            event_type = "voice_call_unknown"
-        else:
-            job.status = "FAILED"
-            job.error_class = result.reason or "provider_rejected"
-            job.next_attempt_at = now + timedelta(minutes=5)
-            event_type = "voice_call_failed"
-        if row is not None:
             _append_event(session, row, {
                 "type": event_type,
                 "at": now.isoformat(),
@@ -406,30 +581,45 @@ def trigger_voice_followup(
                 "status": result.status,
                 "reason": result.reason,
             })
-        return {
-            "status": result.status,
-            "operation": idempotency_key,
-            "provider": result.provider,
-            "provider_call_id": result.provider_call_id,
-            "reason": result.reason,
-            "language": language,
-            "simulated": adapter.name == "local_fake",
-        }
+            return {
+                "status": result.status,
+                "operation": idempotency_key,
+                "provider": result.provider,
+                "provider_call_id": result.provider_call_id,
+                "reason": result.reason,
+                "language": language,
+                "simulated": adapter.name == "local_fake",
+            }
 
 
-def dispatch_due_voice_calls(sessions, *, tenant_id: str | None = None, now: datetime | None = None,
-                             adapter=None, limit: int = 20) -> dict:
-    """Process due QUEUED voice jobs (including ones deferred past quiet hours)."""
+def dispatch_due_voice_calls(
+    sessions,
+    *,
+    tenant_id: str | None = None,
+    now: datetime | None = None,
+    adapter=None,
+    limit: int = 20,
+) -> dict:
+    """Expire stale leases and process due QUEUED / retryable FAILED voice jobs."""
     settings = get_settings()
     if not settings.outbound_voice_enabled:
         return {"disabled": True, "processed": 0}
     now = _aware(now or datetime.now(timezone.utc))
+    expired = expire_stale_voice_leases(sessions, now=now, tenant_id=tenant_id)
     if is_quiet_hours_ist(now, settings.quiet_hours_start_ist, settings.quiet_hours_end_ist):
-        return {"disabled": False, "quiet_hours": True, "processed": 0}
+        return {"disabled": False, "quiet_hours": True, "processed": 0, "expired_to_review": expired}
     with sessions() as session:
+        due_filter = or_(
+            OutboundMessage.status == "QUEUED",
+            and_(
+                OutboundMessage.status == "FAILED",
+                OutboundMessage.next_attempt_at.is_not(None),
+                OutboundMessage.attempts < MAX_VOICE_ATTEMPTS,
+            ),
+        )
         query = select(OutboundMessage.conversation_id, OutboundMessage.tenant_id).where(
             OutboundMessage.channel == "voice",
-            OutboundMessage.status == "QUEUED",
+            due_filter,
             OutboundMessage.next_attempt_at <= now,
         ).order_by(OutboundMessage.next_attempt_at.asc()).limit(max(1, min(limit, 100)))
         if tenant_id is not None:
@@ -440,4 +630,43 @@ def dispatch_due_voice_calls(sessions, *, tenant_id: str | None = None, now: dat
         res = trigger_voice_followup(sessions, cid, tid, now=now, adapter=adapter)
         key = str(res.get("status") or "unknown")
         outcomes[key] = outcomes.get(key, 0) + 1
-    return {"disabled": False, "processed": len(due), "outcomes": outcomes}
+    return {"disabled": False, "processed": len(due), "expired_to_review": expired, "outcomes": outcomes}
+
+
+async def _voice_loop(sessions, interval_seconds: float = 15, adapter=None):
+    worker_id = default_worker_id("voice-loop")
+    while True:
+        try:
+            result = await asyncio.to_thread(dispatch_due_voice_calls, sessions, adapter=adapter)
+            await asyncio.to_thread(record_heartbeat, sessions, worker_id, "voice", "ok", {
+                "processed": result.get("processed", 0),
+                "expired_to_review": result.get("expired_to_review", 0),
+                "disabled": bool(result.get("disabled")),
+            })
+        except Exception as error:
+            logger.warning("Voice worker iteration failed (%s)", type(error).__name__)
+            try:
+                await asyncio.to_thread(record_heartbeat, sessions, worker_id, "voice", "error",
+                                        {"error": type(error).__name__})
+            except Exception:
+                logger.warning("Voice worker heartbeat unavailable")
+        await asyncio.sleep(interval_seconds)
+
+
+def start_voice_worker(sessions=None, *, interval_seconds: float = 15, adapter=None):
+    global _voice_task
+    if not get_settings().outbound_voice_enabled:
+        return
+    if sessions is None:
+        from backend.store import Session
+        sessions = Session
+    if _voice_task is None or _voice_task.done():
+        _voice_task = asyncio.create_task(_voice_loop(sessions, interval_seconds=interval_seconds, adapter=adapter))
+
+
+async def stop_voice_worker():
+    global _voice_task
+    if _voice_task is not None:
+        _voice_task.cancel()
+        await asyncio.gather(_voice_task, return_exceptions=True)
+        _voice_task = None

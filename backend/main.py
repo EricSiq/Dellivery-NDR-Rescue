@@ -84,7 +84,9 @@ async def lifespan(app):
     ops.start_services()
     from backend.messaging import start_outbound_worker, stop_outbound_worker
     from backend.retention import start_retention_scheduler, stop_retention_scheduler
+    from backend.voice import start_voice_worker, stop_voice_worker
     start_outbound_worker()
+    start_voice_worker()
     start_retention_scheduler()
     from backend.worker import start_sweep, stop_sweep
     if settings.process_role == "worker":
@@ -94,6 +96,7 @@ async def lifespan(app):
     finally:
         await stop_sweep()
         await stop_retention_scheduler()
+        await stop_voice_worker()
         await stop_outbound_worker()
         await reminders.stop()
         await recovery.stop()

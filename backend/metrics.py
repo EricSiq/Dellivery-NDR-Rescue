@@ -67,10 +67,29 @@ def calculate(session, tenant):
     elapsed = []
     contact_minutes = {}
     message_count = session.scalar(select(func.count()).select_from(OutboundMessage).where(
-        OutboundMessage.tenant_id == tenant, OutboundMessage.status.in_(["ACCEPTED", "DELIVERED", "READ"]),
+        OutboundMessage.tenant_id == tenant,
+        OutboundMessage.channel != "voice",
+        OutboundMessage.status.in_(["ACCEPTED", "DELIVERED", "READ"]),
+    )) or 0
+    voice_accepted_rows = session.execute(select(OutboundMessage.payload, OutboundMessage.provider_message_id).where(
+        OutboundMessage.tenant_id == tenant,
+        OutboundMessage.channel == "voice",
+        OutboundMessage.status.in_(["ACCEPTED", "DELIVERED", "READ"]),
+    )).all()
+    voice_simulated_calls = sum(
+        1 for row in voice_accepted_rows
+        if (row.payload or {}).get("simulated") or str(row.provider_message_id or "").startswith("sim-call:")
+    )
+    voice_real_calls = len(voice_accepted_rows) - voice_simulated_calls
+    voice_uncertain_calls = session.scalar(select(func.count()).select_from(OutboundMessage).where(
+        OutboundMessage.tenant_id == tenant,
+        OutboundMessage.channel == "voice",
+        OutboundMessage.status == "UNKNOWN_NEEDS_REVIEW",
     )) or 0
     uncertain_messages = bool(session.scalars(select(OutboundMessage.id).where(
-        OutboundMessage.tenant_id == tenant, OutboundMessage.status == "UNKNOWN_NEEDS_REVIEW",
+        OutboundMessage.tenant_id == tenant,
+        OutboundMessage.channel != "voice",
+        OutboundMessage.status == "UNKNOWN_NEEDS_REVIEW",
     ).limit(1)).first())
     model_cost = 0.0
     unpriced = False
@@ -138,7 +157,8 @@ def calculate(session, tenant):
             if minutes >= 0:
                 delivered_contacts[conv.awb] = min(delivered_contacts.get(conv.awb, minutes), minutes)
     total = None
-    if not unpriced and not uncertain_messages and settings.chat_message_cost_inr is not None and settings.pilot_fixed_cost_inr is not None:
+    if (not unpriced and not uncertain_messages and voice_real_calls == 0
+            and settings.chat_message_cost_inr is not None and settings.pilot_fixed_cost_inr is not None):
         total = model_cost + message_count * settings.chat_message_cost_inr + settings.pilot_fixed_cost_inr
     cost_per_rescue = total / len(delivered) if total is not None and delivered else None
     cost_reason = None
@@ -148,6 +168,8 @@ def calculate(session, tenant):
             missing.append("unpriced model turns")
         if uncertain_messages:
             missing.append("unknown send status")
+        if voice_real_calls > 0:
+            missing.append("missing voice pricing")
         if settings.chat_message_cost_inr is None:
             missing.append("missing chat rate")
         if settings.pilot_fixed_cost_inr is None:
@@ -180,6 +202,9 @@ def calculate(session, tenant):
         "estimated_total_inr": total,
         "estimated_inr_per_delivered_rescue": cost_per_rescue,
         "delivered_rescue_cost_reason": cost_reason,
+        "voice_simulated_calls": voice_simulated_calls,
+        "voice_real_calls": voice_real_calls,
+        "voice_uncertain_calls": voice_uncertain_calls,
         "provider_breakdown": provider_counts,
         "fallback_rate": fallback_turns / scored_turns if scored_turns else None,
         "guardrail_overrides": guardrail_counts,

@@ -408,6 +408,12 @@ async def stop_conversation(identifier, text, *, inbound_ctx=None):
         session.refresh(row)
         session.execute(update(Outbox).where(Outbox.conversation_id.in_(peers),
             Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
+        from backend.store import OutboundMessage
+        session.execute(update(OutboundMessage).where(
+            OutboundMessage.conversation_id.in_(peers),
+            OutboundMessage.channel == "voice",
+            OutboundMessage.status.in_(["QUEUED", "FAILED"]),
+        ).values(status="CANCELLED", lease_owner=None, lease_expires_at=None))
         event = {"type": "opt_out_requested", "state": "OPTED_OUT", "language": language,
                  "at": datetime.now(timezone.utc).isoformat()}
         try:

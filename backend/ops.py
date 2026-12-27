@@ -696,6 +696,7 @@ def trigger_conversation_voice_call(
             Session, identifier, tenant,
             consent_verified=body.consent_verified,
             dnd_checked=body.dnd_checked,
+            approved_by=principal.actor_id,
         )
     except LookupError:
         raise HTTPException(404, "Conversation not found") from None

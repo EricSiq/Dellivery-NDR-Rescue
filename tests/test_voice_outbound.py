@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 import os
 import threading
@@ -7,9 +8,10 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from backend import agent, reminders, voice
+from backend import agent, metrics, reminders, voice
 from backend.config import Settings, get_settings
-from backend.store import Base, Conversation, OutboundMessage
+from backend.coordination import lock_shipment_xact
+from backend.store import Base, Conversation, Outbox, OutboundMessage, ShipmentObservation
 
 
 def _make_sessions():
@@ -97,7 +99,7 @@ def test_voice_strict_non_responder_eligibility(monkeypatch):
     engine.dispose()
 
 
-def test_webhook_rejects_empty_200_redirects_and_marks_5xx_unknown(monkeypatch):
+def test_ambiguous_200_without_call_id_is_unknown_and_not_retried(monkeypatch):
     engine, sessions = _make_sessions()
     now = _seed(sessions, cid="e200")
     _seed(sessions, cid="r302")
@@ -110,7 +112,10 @@ def test_webhook_rejects_empty_200_redirects_and_marks_5xx_unknown(monkeypatch):
     )
     res200 = voice.trigger_voice_followup(sessions, "e200", "t1", now=now, adapter=a200,
                                           consent_verified=True, dnd_checked=True)
-    assert res200["status"] == "failed" and res200["reason"] == "missing_call_id"
+    assert res200["status"] == "unknown" and res200["reason"] == "missing_call_id"
+    again200 = voice.trigger_voice_followup(sessions, "e200", "t1", now=now, adapter=a200,
+                                            consent_verified=True, dnd_checked=True)
+    assert again200["status"] == "needs_review"
 
     a302 = voice.WebhookVoiceAdapter(
         "https://carrier.example/voice", "sec",
@@ -127,79 +132,189 @@ def test_webhook_rejects_empty_200_redirects_and_marks_5xx_unknown(monkeypatch):
     res503 = voice.trigger_voice_followup(sessions, "s503", "t1", now=now, adapter=a503,
                                           consent_verified=True, dnd_checked=True)
     assert res503["status"] == "unknown"
-    # Uncertain acceptance must require review, never blind redial.
-    again = voice.trigger_voice_followup(sessions, "s503", "t1", now=now, adapter=a503,
-                                         consent_verified=True, dnd_checked=True)
-    assert again["status"] == "needs_review"
+    again503 = voice.trigger_voice_followup(sessions, "s503", "t1", now=now, adapter=a503,
+                                            consent_verified=True, dnd_checked=True)
+    assert again503["status"] == "needs_review"
     engine.dispose()
 
 
-def test_failed_call_is_retryable_and_accepted_is_idempotent(monkeypatch):
+def test_expired_sending_lease_moves_to_unknown_without_redial(monkeypatch):
+    engine, sessions = _make_sessions()
+    now = _seed(sessions, cid="exp1")
+    with sessions.begin() as session:
+        session.add(OutboundMessage(
+            id="m-exp", idempotency_key="voice:exp1", tenant_id="t1", conversation_id="exp1",
+            channel="voice", kind="voice_followup", template_name="ndr_voice_followup",
+            payload={"language": "en", "recipient_ref": "conv:exp1", "consent_verified": True, "dnd_checked": True},
+            status="SENDING", lease_owner="dead-worker",
+            lease_expires_at=now - timedelta(seconds=10), fencing_token=1, attempts=1,
+            created_at=now - timedelta(minutes=2), updated_at=now - timedelta(minutes=2),
+        ))
+    monkeypatch.setattr(get_settings(), "outbound_voice_enabled", True)
     calls = {"n": 0}
 
-    def handler(req: httpx.Request) -> httpx.Response:
+    class CountingAdapter:
+        name = "webhook"
+
+        def place_call(self, **kwargs):
+            calls["n"] += 1
+            return voice.VoiceCallResult(status="accepted", provider="webhook", provider_call_id="c1")
+
+    res = voice.dispatch_due_voice_calls(sessions, tenant_id="t1", now=now, adapter=CountingAdapter())
+    assert res["expired_to_review"] == 1 and res["processed"] == 0 and calls["n"] == 0
+    manual = voice.trigger_voice_followup(sessions, "exp1", "t1", now=now, adapter=CountingAdapter(),
+                                          consent_verified=True, dnd_checked=True)
+    assert manual["status"] == "needs_review" and manual["reason"] == "expired_sending_lease" and calls["n"] == 0
+    engine.dispose()
+
+
+def test_retry_backoff_permanent_failure_and_attempt_cap(monkeypatch):
+    engine, sessions = _make_sessions()
+    now = _seed(sessions, cid="retry429")
+    _seed(sessions, cid="perm400")
+    monkeypatch.setattr(get_settings(), "outbound_voice_enabled", True)
+    calls = {"n": 0}
+
+    def handler_429(req: httpx.Request) -> httpx.Response:
         calls["n"] += 1
         if calls["n"] == 1:
             return httpx.Response(429)
         return httpx.Response(202, json={"call_id": "carrier-ok-1"})
 
-    engine, sessions = _make_sessions()
-    now = _seed(sessions, cid="retry1")
-    monkeypatch.setattr(get_settings(), "outbound_voice_enabled", True)
     adapter = voice.WebhookVoiceAdapter("https://carrier.example/voice", "sec",
-                                        transport=httpx.MockTransport(handler))
+                                        transport=httpx.MockTransport(handler_429))
 
-    first = voice.trigger_voice_followup(sessions, "retry1", "t1", now=now, adapter=adapter,
+    first = voice.trigger_voice_followup(sessions, "retry429", "t1", now=now, adapter=adapter,
                                          consent_verified=True, dnd_checked=True)
     assert first["status"] == "failed" and first["reason"] == "http_429"
 
-    second = voice.trigger_voice_followup(sessions, "retry1", "t1", now=now, adapter=adapter,
-                                          consent_verified=True, dnd_checked=True)
-    assert second["status"] == "accepted" and second["provider_call_id"] == "carrier-ok-1"
+    # Immediate manual retry must respect the 5-minute backoff delay.
+    too_early = voice.trigger_voice_followup(sessions, "retry429", "t1", now=now + timedelta(minutes=1),
+                                             adapter=adapter, consent_verified=True, dnd_checked=True)
+    assert too_early["status"] == "blocked" and too_early["reason"] == "retry_not_due" and calls["n"] == 1
 
-    third = voice.trigger_voice_followup(sessions, "retry1", "t1", now=now, adapter=adapter,
+    # Dispatcher picks up due FAILED job once backoff expires.
+    due_at = now + timedelta(minutes=voice.RETRY_BACKOFF_MINUTES + 1)
+    dispatched = voice.dispatch_due_voice_calls(sessions, tenant_id="t1", now=due_at, adapter=adapter)
+    assert dispatched["processed"] == 1 and dispatched["outcomes"]["accepted"] == 1 and calls["n"] == 2
+
+    third = voice.trigger_voice_followup(sessions, "retry429", "t1", now=due_at, adapter=adapter,
                                          consent_verified=True, dnd_checked=True)
     assert third["status"] == "already_placed" and calls["n"] == 2
+
+    # Permanent 400 moves directly to DEAD_LETTER and is never retried.
+    perm_adapter = voice.WebhookVoiceAdapter("https://carrier.example/voice", "sec",
+                                             transport=httpx.MockTransport(lambda req: httpx.Response(400)))
+    p1 = voice.trigger_voice_followup(sessions, "perm400", "t1", now=now, adapter=perm_adapter,
+                                      consent_verified=True, dnd_checked=True)
+    assert p1["status"] == "failed" and p1["reason"] == "http_400"
+    p2 = voice.trigger_voice_followup(sessions, "perm400", "t1", now=now + timedelta(hours=1),
+                                      adapter=perm_adapter, consent_verified=True, dnd_checked=True)
+    assert p2["status"] == "blocked" and p2["reason"] == "permanent_failure"
     engine.dispose()
 
 
-def test_reminders_create_durable_queue_and_resume_after_quiet_hours(monkeypatch):
+def test_webhook_auto_dispatch_requires_persisted_approval_evidence(monkeypatch):
     engine, sessions = _make_sessions()
-    daytime = datetime(2026, 12, 24, 6, 0, tzinfo=timezone.utc)  # 11:30 IST
-    night = datetime(2026, 12, 24, 17, 30, tzinfo=timezone.utc)  # 23:00 IST
+    now = _seed(sessions, cid="unapproved")
+    _seed(sessions, cid="approved")
+    with sessions.begin() as session:
+        r1 = session.get(Conversation, "unapproved")
+        r2 = session.get(Conversation, "approved")
+        voice.enqueue_voice_followup_in_session(session, r1, now=now)
+        voice.enqueue_voice_followup_in_session(
+            session, r2, now=now, consent_verified=True, dnd_checked=True, approved_by="ops-admin"
+        )
+    monkeypatch.setattr(get_settings(), "outbound_voice_enabled", True)
+    calls = []
+    adapter = voice.WebhookVoiceAdapter(
+        "https://carrier.example/voice", "sec",
+        transport=httpx.MockTransport(lambda req: (calls.append(req), httpx.Response(202, json={"call_id": "ok-9"}))[1]),
+    )
+
+    res = voice.dispatch_due_voice_calls(sessions, tenant_id="t1", now=now, adapter=adapter)
+    assert res["processed"] == 2
+    assert res["outcomes"].get("blocked") == 1
+    assert res["outcomes"].get("accepted") == 1
+    assert len(calls) == 1
+    engine.dispose()
+
+
+def test_voice_worker_loop_dispatches_queued_reminder_automatically(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'voice.db'}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    now = datetime(2026, 12, 24, 6, 0, tzinfo=timezone.utc)
     with sessions.begin() as session:
         session.add(Conversation(
-            id="r1", awb="A1", ndr_id="N1", credential="enc", tenant_id="t",
+            id="auto1", awb="A-AUTO", ndr_id="N-AUTO", credential="enc", tenant_id="t",
             state="AWAITING_CUSTOMER", reminder_sent=True,
-            created_at=daytime - timedelta(minutes=35), events=[],
-        ))
-        session.add(Conversation(
-            id="r2", awb="A2", ndr_id="N2", credential="enc", tenant_id="t",
-            state="AWAITING_CUSTOMER", reminder_sent=True,
-            created_at=night - timedelta(minutes=35), events=[],
+            created_at=now - timedelta(minutes=35), events=[],
         ))
     monkeypatch.setattr(get_settings(), "outbound_voice_enabled", True)
+    monkeypatch.setattr(get_settings(), "voice_provider", "local_fake")
+    reminders.advance(now=now, tenant="t", identifier="auto1", sessions=sessions)
 
-    reminders.advance(now=daytime, tenant="t", identifier="r1", sessions=sessions)
-    reminders.advance(now=night, tenant="t", identifier="r2", sessions=sessions)
+    seen = []
+
+    class FakeAdapter:
+        name = "local_fake"
+
+        def place_call(self, **kwargs):
+            seen.append(kwargs)
+            return voice.VoiceCallResult(status="simulated", provider="local_fake", provider_call_id="sim:auto1")
+
+    monkeypatch.setattr(voice, "is_quiet_hours_ist", lambda *a, **kw: False)
+
+    async def _run():
+        # Start the real worker loop; do NOT call dispatch_due_voice_calls directly.
+        voice.start_voice_worker(sessions, interval_seconds=0.05, adapter=FakeAdapter())
+        try:
+            for _ in range(40):
+                if seen:
+                    break
+                await asyncio.sleep(0.05)
+        finally:
+            await voice.stop_voice_worker()
+
+    asyncio.run(_run())
+    assert len(seen) == 1 and seen[0]["conversation_id"] == "auto1"
+    engine.dispose()
+
+
+def test_voice_cost_does_not_contaminate_chat_metrics(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "chat_message_cost_inr", 2.0)
+    monkeypatch.setattr(settings, "pilot_fixed_cost_inr", 10.0)
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    with sessions.begin() as session:
+        session.add(Conversation(id="cv", awb="av", ndr_id="nv", credential="enc", tenant_id="tv",
+                                 state="RESOLVED", events=[{"type": "opening"}]))
+        session.add(Outbox(key="kv", conversation_id="cv", action="reattempt", payload={}, status="SUCCEEDED"))
+        session.add(ShipmentObservation(tenant_id="tv", awb="av", status="DELIVERED"))
+        session.add(OutboundMessage(
+            id="vs", idempotency_key="voice:cv-sim", tenant_id="tv", conversation_id="cv",
+            channel="voice", kind="voice_followup", template_name="ndr_voice_followup",
+            payload={"simulated": True}, status="ACCEPTED", provider_message_id="sim-call:1",
+        ))
     with sessions() as session:
-        j1 = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == "voice:r1")).first()
-        j2 = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == "voice:r2")).first()
-        assert j1 is not None and j1.status == "QUEUED" and j1.channel == "voice"
-        assert j2 is not None and j2.status == "QUEUED"
-        # Next open IST calling window after 23:00 IST is 08:00 IST next day (02:30 UTC).
-        next_due = j2.next_attempt_at.replace(tzinfo=timezone.utc) if j2.next_attempt_at.tzinfo is None else j2.next_attempt_at
-        assert next_due == datetime(2026, 12, 25, 2, 30, tzinfo=timezone.utc)
+        res = metrics.calculate(session, "tv")
+        assert res["voice_simulated_calls"] == 1 and res["voice_real_calls"] == 0
+        assert res["estimated_total_inr"] == 10.0  # ₹0 chat cost, ₹10 fixed only.
 
-    # Triggering queued daytime job must ACTUALLY dispatch (never return already_placed).
-    res = voice.trigger_voice_followup(sessions, "r1", "t", now=daytime)
-    assert res["status"] == "simulated"
-
-    # Quiet-hours job is skipped during night, then automatically dispatched at 08:05 IST.
-    assert voice.dispatch_due_voice_calls(sessions, tenant_id="t", now=night)["processed"] == 0
-    morning = datetime(2026, 12, 25, 2, 35, tzinfo=timezone.utc)
-    after = voice.dispatch_due_voice_calls(sessions, tenant_id="t", now=morning)
-    assert after["processed"] == 1 and after["outcomes"]["simulated"] == 1
+    with sessions.begin() as session:
+        session.add(OutboundMessage(
+            id="vr", idempotency_key="voice:cv-real", tenant_id="tv", conversation_id="cv",
+            channel="voice", kind="voice_followup", template_name="ndr_voice_followup",
+            payload={"simulated": False}, status="ACCEPTED", provider_message_id="carrier-1",
+        ))
+    with sessions() as session:
+        res = metrics.calculate(session, "tv")
+        assert res["voice_real_calls"] == 1
+        assert res["estimated_total_inr"] is None
+        assert "missing voice pricing" in res["delivered_rescue_cost_reason"]
     engine.dispose()
 
 
@@ -210,63 +325,123 @@ def test_stop_race_blocks_dispatch_on_postgres(monkeypatch):
     engine = create_engine(pg_url)
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine)
-    cid = "pg-voice-stop-race"
     now = datetime(2026, 12, 24, 6, 0, tzinfo=timezone.utc)
-    with sessions.begin() as session:
-        old = session.get(Conversation, cid)
-        if old:
-            session.delete(old)
-        old_msg = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == f"voice:{cid}")).first()
-        if old_msg:
-            session.delete(old_msg)
-    with sessions.begin() as session:
-        session.add(Conversation(
-            id=cid, awb="PG-VOICE-RACE-AWB", ndr_id="N-RACE", credential="enc",
-            tenant_id="t-race", brand="Test", state="HUMAN_TAKEOVER",
-            suppressed=False, reminder_sent=True,
-            created_at=now - timedelta(minutes=45),
-            events=[{"type": "opening", "language": "en", "at": (now - timedelta(minutes=44)).isoformat()},
-                    {"type": "silence_handoff", "at": (now - timedelta(minutes=1)).isoformat()}],
-        ))
     monkeypatch.setattr(get_settings(), "outbound_voice_enabled", True)
-    dispatched = []
 
-    class CountingAdapter:
+    def _reset_and_seed(cid: str, awb: str):
+        with sessions.begin() as session:
+            old_msg = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == f"voice:{cid}")).first()
+            if old_msg:
+                session.delete(old_msg)
+            old = session.get(Conversation, cid)
+            if old:
+                session.delete(old)
+        with sessions.begin() as session:
+            session.add(Conversation(
+                id=cid, awb=awb, ndr_id=f"N-{cid}", credential="enc",
+                tenant_id="t-race", brand="Test", state="HUMAN_TAKEOVER",
+                suppressed=False, reminder_sent=True,
+                created_at=now - timedelta(minutes=45),
+                events=[{"type": "opening", "language": "en", "at": (now - timedelta(minutes=44)).isoformat()},
+                        {"type": "silence_handoff", "at": (now - timedelta(minutes=1)).isoformat()}],
+            ))
+
+    # Case A: STOP commits first -> voice MUST make zero adapter calls.
+    cid_a = "pg-voice-stop-wins"
+    awb_a = "PG-VOICE-STOP-WINS"
+    _reset_and_seed(cid_a, awb_a)
+    stop_committed = threading.Event()
+    dispatched_a = []
+    errors_a = []
+
+    class AdapterA:
         name = "local_fake"
 
         def place_call(self, **kwargs):
-            dispatched.append(kwargs)
-            return voice.VoiceCallResult(status="simulated", provider="local_fake", provider_call_id="sim:1")
+            dispatched_a.append(kwargs)
+            return voice.VoiceCallResult(status="simulated", provider="local_fake", provider_call_id="sim:a")
 
-    def mark_stop():
-        with sessions.begin() as s:
-            row = s.get(Conversation, cid)
-            row.suppressed = True
-            row.state = "OPTED_OUT"
+    def stop_first():
+        try:
+            with sessions.begin() as s:
+                lock_shipment_xact(s, "t-race", awb_a)
+                row = s.get(Conversation, cid_a)
+                row.suppressed = True
+                row.state = "OPTED_OUT"
+            stop_committed.set()
+        except BaseException as exc:
+            errors_a.append(exc)
+            stop_committed.set()
 
-    def run_voice():
-        voice.trigger_voice_followup(sessions, cid, "t-race", now=now, adapter=CountingAdapter())
+    def voice_after_stop():
+        try:
+            assert stop_committed.wait(timeout=5)
+            voice.trigger_voice_followup(sessions, cid_a, "t-race", now=now, adapter=AdapterA())
+        except BaseException as exc:
+            errors_a.append(exc)
 
-    t1 = threading.Thread(target=mark_stop)
-    t2 = threading.Thread(target=run_voice)
+    t1 = threading.Thread(target=stop_first)
+    t2 = threading.Thread(target=voice_after_stop)
     t1.start()
     t2.start()
-    t1.join()
-    t2.join()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+    assert not errors_a, f"Thread errors: {errors_a}"
+    assert dispatched_a == [], "STOP committed first; voice must not call adapter"
 
-    with sessions() as session:
-        row = session.get(Conversation, cid)
-        assert row.suppressed is True
-        if dispatched:
-            # Only allowed if voice completed before STOP took the lock.
-            assert any(e.get("type") == "voice_call_simulated" for e in row.events)
-        else:
-            assert not any(e.get("type") == "voice_call_simulated" for e in row.events)
+    # Case B: Voice holds dispatch lock during HTTP -> STOP waits until dispatch commits.
+    cid_b = "pg-voice-dispatch-first"
+    awb_b = "PG-VOICE-DISPATCH-FIRST"
+    _reset_and_seed(cid_b, awb_b)
+    in_adapter = threading.Event()
+    order = []
+    errors_b = []
+
+    class AdapterB:
+        name = "local_fake"
+
+        def place_call(self, **kwargs):
+            order.append("adapter_start")
+            in_adapter.set()
+            threading.Event().wait(0.2)
+            order.append("adapter_end")
+            return voice.VoiceCallResult(status="simulated", provider="local_fake", provider_call_id="sim:b")
+
+    def voice_first():
+        try:
+            res = voice.trigger_voice_followup(sessions, cid_b, "t-race", now=now, adapter=AdapterB())
+            assert res["status"] == "simulated"
+        except BaseException as exc:
+            errors_b.append(exc)
+            in_adapter.set()
+
+    def stop_during_adapter():
+        try:
+            assert in_adapter.wait(timeout=5)
+            with sessions.begin() as s:
+                lock_shipment_xact(s, "t-race", awb_b)
+                order.append("stop_acquired_lock")
+                row = s.get(Conversation, cid_b)
+                row.suppressed = True
+                row.state = "OPTED_OUT"
+        except BaseException as exc:
+            errors_b.append(exc)
+
+    t3 = threading.Thread(target=voice_first)
+    t4 = threading.Thread(target=stop_during_adapter)
+    t3.start()
+    t4.start()
+    t3.join(timeout=10)
+    t4.join(timeout=10)
+    assert not errors_b, f"Thread errors: {errors_b}"
+    assert order == ["adapter_start", "adapter_end", "stop_acquired_lock"], order
+
     with sessions.begin() as session:
-        old_msg = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == f"voice:{cid}")).first()
-        if old_msg:
-            session.delete(old_msg)
-        row = session.get(Conversation, cid)
-        if row:
-            session.delete(row)
+        for cid in (cid_a, cid_b):
+            old_msg = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == f"voice:{cid}")).first()
+            if old_msg:
+                session.delete(old_msg)
+            old = session.get(Conversation, cid)
+            if old:
+                session.delete(old)
     engine.dispose()
