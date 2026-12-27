@@ -11,7 +11,7 @@ Concise submission sheet linking the live demo, repository, exact audited revisi
 | **Live console** | [https://dellivery-ndr-rescue-6lww.onrender.com/ui/](https://dellivery-ndr-rescue-6lww.onrender.com/ui/) |
 | **Readiness** | [https://dellivery-ndr-rescue-6lww.onrender.com/health/ready](https://dellivery-ndr-rescue-6lww.onrender.com/health/ready) |
 | **Repository** | [https://github.com/EricSiq/Dellivery-NDR-Rescue](https://github.com/EricSiq/Dellivery-NDR-Rescue) (public, HTTP 200 anonymously) |
-| **Access** | Disposable sandbox Ops login supplied privately in the submission form. Credentials, TMS keys, and encryption keys are absent from Git. |
+| **Access** | Zero-click sandbox demo when `DEMO_AUTO_LOGIN=true` is enabled on Render (`AUTH_MODE=demo` only; strictly forbidden in `AUTH_MODE=production`). Credentials, TMS keys, and encryption keys are absent from Git. |
 
 ## Exact revision and evidence scope
 
@@ -19,7 +19,7 @@ Concise submission sheet linking the live demo, repository, exact audited revisi
 | --- | --- | --- |
 | **Tested application source** | `416b2b1c6321ca2d391200709afe0b5271582f20` | Repository cleanup, bounded metrics aggregation, and integrated frontend polish; clean deterministic replay |
 | **Audited deployed release** | `416b2b1c6321ca2d391200709afe0b5271582f20` | Render source used for the current Gemini/TMS/operator/STOP browser acceptance |
-| **Latest PG16 voice-hardening run** | `2685ea3` | Full disposable PostgreSQL 16 suite (**292 passed**, 0 skipped) after outbound voice queue and `STOP`-race fixes |
+| **Latest PG16 voice-hardening run** | `fece44d` | Full disposable PostgreSQL 16 suite (**295 passed**, 0 skipped) closing all 8 outbound voice audit items |
 
 Documentation-only commits remain distinct from the frozen evidence revisions above. Render auto-deploys from its configured branch, so `/health/ready` may report a newer documentation SHA without changing tested application code.
 
@@ -33,7 +33,7 @@ The sandbox agent supports **English, Hinglish, Devanagari Hindi, and Tamil** th
 
 | Verification | Result and scope |
 | --- | --- |
-| **Full PostgreSQL 16 suite** | **292 passed, 0 skipped**, 1 Starlette/httpx deprecation warning (`27.91s` at `2685ea3`, including hardened outbound voice queue and `STOP`-race test) |
+| **Full PostgreSQL 16 suite** | **295 passed, 0 skipped**, 1 Starlette/httpx deprecation warning (`41.76s` at `fece44d`, including worker loop, serialized `STOP` lock, expired `SENDING` lease recovery, retry backoff, persisted consent/DND, metrics separation, and barrier-controlled `STOP`-race tests) |
 | **Full local Chrome workflow** | Passed: inspector refresh races, tenant-aware shortcuts, RTO formatting, sign-out cleanup, discrepancy recovery, and injected 503 reconciliation guidance |
 | **Clean deterministic pilot replay** | **300/300 verified**, 0 errors (`en` 94/94, `hinglish` 88/88, `hi` 69/69, `ta` 49/49; 21 silence handoffs; 279/279 script match). Local rules + simulated TMS on clean `416b2b1` — **not** live-model accuracy or fluency |
 | **Resource & packaging regressions** | Metrics allocation bound, auth-cache revocation, off-loop heartbeats, and UTC timestamp normalization passed; container passed UI/write-back, PG restart, and split-worker recovery |
@@ -73,7 +73,7 @@ For optional extensions (prepaid link, silence handoff, local wrong-slot discrep
 
 - [x] Repository is public (verified HTTP 200 anonymously) with zero secrets in history.
 - [ ] Paste the live console and repository links into the submission form.
-- [ ] Supply the disposable Ops login through the private submission channel and verify it in an incognito window.
+- [ ] Enable `DEMO_AUTO_LOGIN=true` in Render (so `/api/ops/ui-mode` returns `"auto_login": true`) and verify `/ui/` in an incognito window.
 - [ ] Confirm `/health/ready` reports the intended deployment revision before presenting.
 - [ ] Reserve separate fresh synthetic shipments and choose presentation-day-valid IST dates.
 - [ ] Rehearse the 6-minute flow and keep the local discrepancy fallback available.

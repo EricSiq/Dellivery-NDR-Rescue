@@ -1,6 +1,6 @@
 # Judge Walkthrough
 
-Detailed script for live or local walkthroughs of [Dellivery NDR Rescue](https://dellivery-ndr-rescue-6lww.onrender.com/ui/). Supply the disposable demo login privately via the submission form. For local rehearsal or the wrong-slot fault exercise, run with `DEMO_LOCAL_TMS=true`.
+Detailed script for live or local walkthroughs of [Dellivery NDR Rescue](https://dellivery-ndr-rescue-6lww.onrender.com/ui/). The public sandbox supports zero-click access when `DEMO_AUTO_LOGIN=true` is enabled in Render (`AUTH_MODE=demo` only; rejected in `AUTH_MODE=production`). For local rehearsal or the wrong-slot fault exercise, run with `DEMO_LOCAL_TMS=true` (and optionally `DEMO_AUTO_LOGIN=true`).
 
 > **Fresh shipments rule:** Always use **separate, untouched synthetic AWBs** for each flow so state changes and `STOP` suppression never bleed across scenarios. Local `DEMO...` IDs apply only to the local mock; hosted walkthroughs use actual sandbox AWBs. Scenario shortcuts select eligible loaded rows only and never send messages.
 

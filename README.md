@@ -23,7 +23,7 @@ flowchart LR
 | **Live console (incognito)** | [https://dellivery-ndr-rescue-6lww.onrender.com/ui/](https://dellivery-ndr-rescue-6lww.onrender.com/ui/) · [readiness](https://dellivery-ndr-rescue-6lww.onrender.com/health/ready) |
 | **Public repository** | [https://github.com/EricSiq/Dellivery-NDR-Rescue](https://github.com/EricSiq/Dellivery-NDR-Rescue) (HTTP 200 anonymously; 0 secrets in history) |
 | **Setup & `.env.example`** | [Run locally](#run-locally) · [`.env.example`](.env.example) |
-| **Test logins** | Local: `demo` / `demo-only-change-me` (`DEMO_LOCAL_TMS=true`); hosted disposable Ops login supplied privately in the submission form |
+| **Test logins** | Local: `demo` / `demo-only-change-me` (or set `DEMO_AUTO_LOGIN=true` with `DEMO_LOCAL_TMS=true`); public sandbox demo uses zero-click `DEMO_AUTO_LOGIN=true` (`AUTH_MODE=demo` only; forbidden in production) |
 | **Feature status** | [Feature status](#feature-status) · [Capability matrix](docs/ProductionReadiness.md#capability-matrix) |
 | **AI usage log** | [AI usage log](#ai-usage-log) |
 | **Architecture (diagram, data model, trade-offs)** | [ARCHITECTURE.md](ARCHITECTURE.md) |
@@ -141,7 +141,7 @@ Additional opt-in suites (synthetic/disposable tenants only):
 
 - Build the included `Dockerfile` or run `uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1` (optional [Render Blueprint](render.yaml)).
 - Demo runs `PROCESS_ROLE=combined` / `COORDINATOR_MODE=local`. Multi-replica production uses `PROCESS_ROLE=web|worker` with `REQUIRE_POSTGRES=true` and `COORDINATOR_MODE=database` (advisory locks, `SKIP LOCKED` leases, fencing tokens, CAS).
-- **Render free-tier limits:** Instances sleep when idle (measured ~28.4s cold start vs. ~109 ms warm on revision `7ade747`), and free PostgreSQL expires after 30 days. Provide the disposable sandbox Ops login **only** via the private submission form.
+- **Render free-tier limits:** Instances sleep when idle (measured ~28.4s cold start vs. ~109 ms warm on revision `7ade747`), and free PostgreSQL expires after 30 days. The public sandbox uses `DEMO_AUTO_LOGIN=true` (`AUTH_MODE=demo`, strictly rejected in `AUTH_MODE=production`); no credentials are committed in Git.
 
 ---
 
