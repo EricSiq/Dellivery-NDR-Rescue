@@ -1,5 +1,14 @@
 # Sprint 5 integration and release evidence
 
+## Submission candidate verification
+
+273 PostgreSQL tests and local Chrome smoke passed. The local 300-case replay passed after scheduling-negation guards and redacted
+retry handling. The console summary explicitly identifies the local rules and
+simulated TMS environment. Earlier live model studies retain their recorded
+revision and exclusions. This release does not claim statistical memory
+improvement, handset delivery or native fluency acceptance.
+
+Earlier checkpoints below are historical. Use the newest release record and live health revision for current deployment status.
 ## Live validation of audit fixes
 
 Render serves `308f1207f7816954d2739b1a4ddcb6364f366a33` from main.

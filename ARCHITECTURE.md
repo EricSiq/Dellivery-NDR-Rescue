@@ -1,6 +1,6 @@
 # Implemented architecture
 
-The [production readiness assessment](docs/ProductionReadiness.md) and [implementation prompt](docs/ProductionImplementationPrompt.md) describe planned multi-worker coordination, messaging, identity and retention. These capabilities remain gated.
+The [production readiness assessment](docs/ProductionReadiness.md) and [implementation prompt](docs/ProductionImplementationPrompt.md) describe planned multi-worker coordination, messaging, identity and retention. These capabilities are implemented and locally verified. Real messaging, customer data use and production traffic still require external acceptance.
 
 ## System diagram
 

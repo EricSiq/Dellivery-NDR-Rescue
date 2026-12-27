@@ -18,7 +18,7 @@ from backend.crypto import cipher, seal, unseal
 from backend.store import Conversation, Outbox, Session
 from backend.tms import RateLimiter, TMSClient, WriteDiscrepancy, effect_landed, operation_key, reconcile_write, retry_after_seconds
 from backend.llm import extract
-from backend.rules import classify
+from backend.rules import classify, ambiguous_schedule
 from backend.diagnostics import trace
 from backend.policy import action_allowed, effective_language, get_policy, opening_tone
 from backend.clock import source_timestamp, today_ist
@@ -725,6 +725,9 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                     # Explicit refund/discount demands must never become an actionable
                     # return or delivery proposal through model misclassification.
                     parsed = classify(request.text, draft_action)
+                    if ambiguous_schedule(request.text) and action == "reattempt":
+                        action = "unknown"
+                        result.entities = {}
                     if parsed.intent == "discount_demand":
                         if action != "discount_demand":
                             new_events = [*new_events, audit_event("guardrail_override",

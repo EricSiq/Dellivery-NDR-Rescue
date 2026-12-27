@@ -294,7 +294,8 @@ function renderEvalSummary(summary, liveMetrics) {
     el("span", "eval-stat", "Errors: " + Object.values(summary.error_taxonomy || {}).reduce((a, b) => a + b, 0)),
     el("span", "eval-stat", "Exclusions: " + ((summary.exclusions || []).length)),
   );
-  items.push(el("p", "muted-note", summary.warning || "Checked-in evaluation slice. Small slices carry uncertainty."), snapHead);
+  items.push(el("p", "muted-note", (summary.suite ? summary.suite + ". " : "")
+    + (summary.warning || "Checked-in evaluation slice. Small slices carry uncertainty.")), snapHead);
 
   const metaLine = el("div", "muted-note mono-label",
     [summary.eval_version, "rev " + (summary.revision || "—"), summary.policy_version, summary.prompt_version]

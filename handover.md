@@ -1,5 +1,14 @@
 # Handover
 
+## Current submission candidate
+
+Scheduling negation and redacted operator retry fixes are implemented. The PostgreSQL suite passed 273 tests and local Chrome smoke passed. The
+console summary is the full 300-case local rules replay, which passed 300/300.
+Review-sheet input validation rejects incompatible or incomplete captures.
+Deployment and final live checks are recorded in the newest acceptance entry.
+All older entries below are historical checkpoints.
+
+Earlier checkpoints below are historical. Use the newest release record and live health revision for current deployment status.
 Render deployment `dep-dco6d7p5efls73egr7k0` is live at `308f120`.
 HTTPS readiness returned that full SHA. First observed readiness took 5234 ms,
 and the next request took 78 ms. These measurements do not establish an idle

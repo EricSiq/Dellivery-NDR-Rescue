@@ -59,6 +59,27 @@ def fake_environment(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("text", [
+    "Do not deliver tomorrow morning. Deliver in eight days.",
+    "Deliver tomorrow evening, not morning",
+])
+async def test_negated_schedule_cannot_be_confirmed(fake_environment, text):
+    from backend.store import Conversation
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        started = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})
+        cid = started.json()["conversation_id"]
+        path = f"/api/eval/conversations/{cid}/messages"
+        await client.post(path, json={"text": "Deliver today morning"})
+        await client.post(path, json={"text": text})
+        with eval_api.Session() as session:
+            row = session.get(Conversation, cid)
+            assert row.state == "COLLECTING_DETAILS"
+            assert row.pending is None
+        await client.post(path, json={"text": "Yes"})
+        assert not fake_environment
+
+
+@pytest.mark.asyncio
 async def test_eval_confirmation_and_stop(fake_environment):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post("/api/eval/conversations", json={"awb": "AWB1", "tms_api_key": "sandbox"})

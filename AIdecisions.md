@@ -1,5 +1,19 @@
 # AI decisions
 
+## Submission audit closure
+
+Negated scheduling expressions require clarification and clear pending timing.
+The guard is applied after model extraction so a proposed rejected slot cannot
+pass deterministic grounding. The customer must restate the complete timing.
+Retained operator submission identifiers return a redacted acknowledgment when
+their encrypted payload has been deleted, without decrypting or resending it.
+
+The console now ships the full 300-case local rules summary with an explicit
+suite label and simulation warning. Historical live model studies retain their
+own revisions. Review exports reject incompatible suites, dates and missing
+reply captures. Historical checkpoints are labelled separately from current
+release evidence.
+
 ## Render validation of 308f120
 
 Deployed the audit fixes through the existing tracked main branch. The live

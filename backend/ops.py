@@ -597,6 +597,8 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
             session.refresh(row)
             existing = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == key)).first()
             if existing:
+                if existing.payload == {"redacted": True}:
+                    return {"messages": [], "deduplicated": True, "status": "REDACTED"}
                 if eval_api.unseal(existing.payload).get("body") != body.text:
                     raise HTTPException(409, "Submission identifier reused with different text")
                 return {"messages": [{"text": body.text}], "deduplicated": True}
@@ -605,8 +607,6 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
                     if not prior.get("sealed") or eval_api.unseal(prior["sealed"]).get("text") != body.text:
                         raise HTTPException(409, "Submission identifier reused with different text")
                     return {"messages": [{"text": body.text}], "deduplicated": True}
-            if row.suppressed or row.state != "HUMAN_TAKEOVER":
-                raise HTTPException(422, "Submission not accepted. Human takeover required.")
             if row.suppressed or row.state != "HUMAN_TAKEOVER":
                 raise HTTPException(422, "Submission not accepted. Human takeover required.")
             if not safe_reply(body.text):

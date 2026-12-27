@@ -36,6 +36,13 @@ async def test_multiple_shipments_reply_dedup_and_opt_out(tmp_path, monkeypatch)
             await ops.operator_reply("two", ops.OperatorMessage(text="Different", submission_id="submission-1"), admin)
         assert error.value.status_code == 409
         with sessions.begin() as session:
+            message = session.scalars(select(store.OutboundMessage).where(
+                store.OutboundMessage.kind == "operator_reply")).first()
+            message.payload = {"redacted": True}
+        redacted = await ops.operator_reply("two", reply, admin)
+        assert redacted["status"] == "REDACTED"
+        assert redacted["messages"] == []
+        with sessions.begin() as session:
             assert len(list(session.scalars(select(store.ShipmentChannelAssociation)))) == 2
             messaging.suppress_recipient(session, tenant, "whatsapp", "recipient")
         with sessions() as session:

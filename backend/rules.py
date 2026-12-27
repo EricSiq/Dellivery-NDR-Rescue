@@ -6,6 +6,15 @@ from backend.agent import Extraction, script_language, strip_invisible
 from backend.clock import today_ist
 
 
+def ambiguous_schedule(text: str) -> bool:
+    text = unicodedata.normalize("NFKC", strip_invisible(text)).casefold()
+    timing = r"(?:today|tomorrow|morning|afternoon|evening|aaj|kal|parso|subah|dopahar|shaam|आज|कल|सुबह|दोपहर|शाम|நாளை|இன்று|காலை|மாலை|மதியம்)"
+    return bool(re.search(
+        rf"\b(?:not|never|don't|dont|do not)\s+(?:(?:deliver|delivery|on|in|the)\s+){{0,3}}{timing}"
+        rf"|{timing}\s+(?:nahi|nahin|मत|नहीं|வேண்டாம்)"
+        rf"|(?:नहीं|मत)\s+{timing}", text))
+
+
 def parse_address(text: str) -> dict:
     pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", text)
     if not pin:
@@ -94,6 +103,8 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
         previous_intent == "reattempt" and has(r"\b(morning|afternoon|evening|subah|dopahar|shaam|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|सुबह|दोपहर|शाम|आज|காலை|மதியம்|மாலை")
     ):
         intent = "reattempt"
+        if ambiguous_schedule(text):
+            return Extraction(detected_language=language, intent="unknown")
         offset = None
         lower = re.sub(r"\b(?:do din baad|two days later)\b|दो दिन बाद|இரண்டு நாட்கள் கழித்து", "in two days", lower)
         lower = re.sub(r"\b(?:teen din baad|three days later)\b|तीन दिन बाद|மூன்று நாட்கள் கழித்து", "in three days", lower)

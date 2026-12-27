@@ -18,10 +18,22 @@ def main():
     cases = expanded_scenarios(args.date)
     captured = {}
     if args.results:
-        for case in json.loads(open(args.results, encoding="utf-8").read())["cases"]:
+        with open(args.results, encoding="utf-8") as stream:
+            result = json.load(stream)
+        if result.get("suite") not in {"balanced-multilingual-v1", "balanced-multilingual-v1-32"}:
+            parser.error("A scheduling suite is required")
+        if result.get("date_ist") != args.date.isoformat():
+            parser.error("Reference date must match the result file")
+        for case in result["cases"]:
+            if not case.get("turns") or any(not turn.get("replies") for turn in case["turns"]):
+                parser.error("Captured replies are missing")
             captured.setdefault(case["case"], {})[case["arm"]] = "\n".join(
                 reply for turn in case["turns"] for reply in turn.get("replies", []))
     rng = random.Random(179)
+    selected = {name for lang in ("en", "hinglish", "hindi", "tamil")
+                for name, _, _ in [c for c in cases if c[0].startswith(lang + "_")][:8]}
+    if args.results and any(set(captured.get(name, {})) != {"on", "off"} for name in selected):
+        parser.error("Every worksheet case requires both arms")
     mapping = {}
     with open(args.output, "w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)

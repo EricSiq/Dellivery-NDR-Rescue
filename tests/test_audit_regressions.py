@@ -60,7 +60,8 @@ def test_completed_write_persists_state_and_outbox_together(tmp_path):
 
 def test_public_selection_skips_used_and_duplicate_awbs():
     class FakeTMS:
-        def get(self, url, headers):
+        def request(self, method, url, headers):
+            assert method == "GET"
             awb = url.rsplit("/", 1)[-1]
             return httpx.Response(200, json={"status": "NDR", "opted_out": awb == "used"},
                                   request=httpx.Request("GET", url))
