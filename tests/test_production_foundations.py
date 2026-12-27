@@ -132,6 +132,34 @@ def test_production_principals_cache_reuses_parsed_tuple():
     assert auth._parse_production_principals_cached.cache_info().hits >= 1
 
 
+def test_cached_auth_respects_role_changes_and_revocation(monkeypatch):
+    from starlette.requests import Request
+    from fastapi import HTTPException
+
+    principals_json, tokens = _prod_principals()
+    settings = config.Settings(auth_mode="production", production_principals_json=principals_json)
+    monkeypatch.setattr(auth, "get_settings", lambda: settings)
+    request = Request({"type": "http", "headers": [
+        (b"authorization", ("Bearer " + tokens["viewer_a"]).encode())]})
+    auth._parse_production_principals_cached.cache_clear()
+    try:
+        assert auth.authenticate_request(request).role == "viewer"
+        entries = json.loads(principals_json)
+        viewer_hash = auth.hash_token(tokens["viewer_a"])
+        for entry in entries:
+            if entry["token_sha256"] == viewer_hash:
+                entry["role"] = "operator"
+        settings.production_principals_json = json.dumps(entries)
+        assert auth.authenticate_request(request).role == "operator"
+        settings.production_principals_json = json.dumps([
+            entry for entry in entries if entry["token_sha256"] != viewer_hash])
+        with pytest.raises(HTTPException) as revoked:
+            auth.authenticate_request(request)
+        assert revoked.value.status_code == 403
+    finally:
+        auth._parse_production_principals_cached.cache_clear()
+
+
 def test_production_rbac_and_tenant_isolation(tmp_path, monkeypatch):
     engine, sessions = _isolated_db(tmp_path, monkeypatch)
     key = Fernet.generate_key().decode()

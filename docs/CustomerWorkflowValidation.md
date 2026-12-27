@@ -24,10 +24,12 @@ peak traced Python allocations from 40.51 MiB to 0.31 MiB (99.24% reduction),
 while preserving the checked dashboard counts and cost. This is a controlled
 allocation benchmark, not production RSS or a constant-memory guarantee.
 
-Local verification: 280 PostgreSQL tests passed with zero skips and one existing
+Local verification: 285 PostgreSQL tests passed with zero skips and one existing
 dependency deprecation warning; full Chrome workflow, seven interaction checks,
 24/24 unseen synthetic cases, Ruff, JavaScript syntax, documentation links and
-history secret scan passed. The final Docker image passed UI/Ops/confirmed-write,
+history secret scan passed. The final reviewed snapshot also verifies bounded
+auth-cache role changes/revocation, worker heartbeat threading and UTC-normalized
+resolution times with negative intervals excluded. The final Docker image passed UI/Ops/confirmed-write,
 PostgreSQL restart persistence and split web/worker recovery smokes. Exact
 measurements are in [resource cleanup evidence](../evals/results/resource_cleanup.json).
 Live cleanup-candidate acceptance is recorded after deployment below.

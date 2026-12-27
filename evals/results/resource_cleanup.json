@@ -53,8 +53,8 @@
     "note": "Apparent file bytes; physical disk reclamation can differ because uv uses hard links."
   },
   "container": {
-    "tested_local_image_id": "sha256:d4a0f85b01483c6d489e7727c721dc05a111201ddc8ecbc0584074fb6e8a7c82",
-    "image_size_bytes": 69599175,
+    "tested_local_image_id": "sha256:f3bb7c041187cd75eebd0aa0260e858be3f24fd4493242aee33442886d452a04",
+    "image_size_bytes": 69601102,
     "build_tool_uv_removed": true,
     "production_dependency_cache_disabled": true,
     "checks": [
@@ -65,17 +65,27 @@
     "all_passed": true,
     "note": "Local Docker image identity, not a Render registry digest.",
     "image_size_with_uv_bytes": 87491881,
-    "comparison": "Same cleaned image before vs after removing the uv build tool; sizes are Docker-reported bytes."
+    "comparison": "Cleanup-stage image retaining uv versus final runtime image; Docker-reported bytes, not Render registry sizes.",
+    "runtime_source_hashes": {
+      "backend/metrics.py": "861b400c3d959fe79957beb0b5808c52e892039ae67e74bdf60cdf5b7914a7fa",
+      "backend/auth.py": "0caaecf50432edfa43157e667c38ac3b909ef26e9038529f45215dba462d8e39",
+      "backend/messaging.py": "c1c5b5c1065f2571ca1486e084d8515174e98abdcfba1271a181f5ae35c1b59f",
+      "backend/retention.py": "4a008162e931c42a998f2b84a21a5bca2a1a3a770d2cb6c6a6de7f4732207cc8"
+    }
   },
   "verification": {
-    "postgres_tests_passed": 280,
+    "postgres_tests_passed": 285,
     "postgres_tests_skipped": 0,
     "dependency_warnings": 1,
-    "postgres_elapsed_seconds": 38.11,
+    "postgres_elapsed_seconds": 38.2,
     "local_browser": "passed",
     "synthetic_ood": "24/24",
     "ruff": "passed",
     "javascript_syntax": "passed",
-    "secret_scan": "zero potential issues"
+    "secret_scan": "zero potential issues",
+    "source_snapshot_unchanged": true,
+    "auth_cache_revocation": "passed",
+    "worker_heartbeat_threading": "passed",
+    "naive_and_negative_resolution_times": "passed"
   }
 }
