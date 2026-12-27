@@ -95,8 +95,9 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
                             pass
             elif age >= timedelta(minutes=30) and row.reminder_sent:
                 handoff_events = [*row.events, {"type": "silence_handoff", "at": now.isoformat()}]
-                if get_settings().outbound_voice_enabled:
-                    from backend.voice import is_quiet_hours_ist
+                voice_enabled = get_settings().outbound_voice_enabled
+                if voice_enabled:
+                    from backend.voice import enqueue_voice_followup_in_session, is_quiet_hours_ist
                     settings = get_settings()
                     if is_quiet_hours_ist(now, settings.quiet_hours_start_ist, settings.quiet_hours_end_ist):
                         handoff_events.append({
@@ -130,6 +131,8 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
                 )
                 if (res.rowcount or 0) == 1:
                     handed_off += 1
+                    if voice_enabled:
+                        enqueue_voice_followup_in_session(session, row, now=now)
     return {"reminded": reminded, "handed_off": handed_off}
 
 

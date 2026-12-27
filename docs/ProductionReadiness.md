@@ -35,9 +35,9 @@ Statuses separate **code implementation** from **local verification**, **live sa
 ## Operational runbooks
 
 ### Kill switch & incident response
-1. Set `OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, and `RETENTION_ENABLED=false` immediately to halt external messaging and automated scrubbing without dropping audit data or active suppression records.
+1. Set `OUTBOUND_MESSAGING_ENABLED=false`, `OUTBOUND_VOICE_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, and `RETENTION_ENABLED=false` immediately to halt external messaging, outbound voice calls, and automated scrubbing without dropping audit data or active suppression records.
 2. Inspect `GET /api/ops/health/workers` and `GET /api/ops/health/operations` (tenant-scoped) for `stale_workers`, `outbox_needs_review`, `outbox_dead_letter`, and `outbound_failed_or_unknown`.
-3. Never delete `tms_outbox` rows or replay ambiguous writes under a new `Idempotency-Key`. Always reconcile against TMS state first.
+3. Never delete `tms_outbox` rows or replay ambiguous writes under a new `Idempotency-Key`. Always reconcile against TMS state first. Calls already accepted by an external voice provider cannot be retracted locally; cancel via the carrier gateway if supported.
 
 ### Key rotation (`MultiFernet`)
 1. Generate a new Fernet key. Move the old key to `ENCRYPTION_PREVIOUS_KEYS` and set the new key as `ENCRYPTION_KEY`.
