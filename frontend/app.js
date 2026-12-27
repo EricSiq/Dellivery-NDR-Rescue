@@ -348,7 +348,7 @@ function renderMetrics(data) {
     ["Scheduled", fmtNumber(data.scheduled), "Reattempt verified"],
     ["Observed delivered", fmtNumber(data.observed_delivered_rescues), "TMS DELIVERED"],
     ["RTO confirmed", fmtNumber(data.observed_rto_confirmed), "TMS RTO_CONFIRMED"],
-    ["Delivery rate", rate, `${data.scheduled_with_terminal_outcome ?? 0} terminal outcomes`],
+    ["Delivery rate", rate, `Of ${data.scheduled_with_terminal_outcome ?? 0} terminal scheduled (not all NDRs)`],
     ["Median opening time", data.median_first_contact_minutes === null ? "—" : fmtNumber(data.median_first_contact_minutes, 1) + "m", contactHint],
     ["Median resolve time", data.median_resolution_minutes === null ? "—" : fmtNumber(data.median_resolution_minutes, 1) + "m", "Minutes to RESOLVED"],
     ["Opted out", fmtNumber(data.opted_out), "STOP suppressed"],
