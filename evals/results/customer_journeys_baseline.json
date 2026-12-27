@@ -1,0 +1,58 @@
+{
+  "scope": "synthetic live browser journeys; no handset or native-fluency acceptance",
+  "started_at": "2026-12-27T11:33:43.570547+00:00",
+  "cases": [
+    {
+      "case": "english_confirmation_and_duplicate",
+      "passed": true,
+      "duplicate_write": false
+    },
+    {
+      "case": "hinglish_split_slot",
+      "passed": true
+    },
+    {
+      "case": "hindi_prepaid",
+      "passed": true
+    },
+    {
+      "case": "tamil_return",
+      "passed": false,
+      "error_type": "AssertionError",
+      "check": ""
+    },
+    {
+      "case": "address_pin_recovery_and_city_fallback",
+      "passed": true
+    },
+    {
+      "case": "hindi_stop",
+      "passed": true
+    },
+    {
+      "case": "claim_refund_injection_privacy_xss",
+      "passed": true
+    }
+  ],
+  "revision": "0971fd3c6f3c0ba5bda6cc0baa61f92a3babf4b1",
+  "layouts": [
+    {
+      "width": 1440,
+      "horizontal_overflow_px": 0
+    },
+    {
+      "width": 390,
+      "horizontal_overflow_px": 0
+    },
+    {
+      "width": 320,
+      "horizontal_overflow_px": 0
+    }
+  ],
+  "providers": {
+    "gemini": 13,
+    "local safety": 1
+  },
+  "finished_at": "2026-12-27T11:36:27.782095+00:00",
+  "passed": false
+}

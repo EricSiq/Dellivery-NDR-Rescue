@@ -356,10 +356,6 @@ def take_over_locked(identifier: str, tenant: str | None = None, actor_id: str |
             OutboundMessage.conversation_id == identifier, OutboundMessage.status == "QUEUED",
             OutboundMessage.kind.not_in(["operator_reply", "opt_out_ack"]),
         ).values(status="CANCELLED", error_class="operator_takeover"))
-        session.execute(update(OutboundMessage).where(
-            OutboundMessage.conversation_id == identifier, OutboundMessage.status == "QUEUED",
-            OutboundMessage.kind.not_in(["operator_reply", "opt_out_ack"]),
-        ).values(status="CANCELLED", error_class="operator_takeover"))
         return {"state": "HUMAN_TAKEOVER"}
 
 

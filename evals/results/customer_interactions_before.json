@@ -1,0 +1,30 @@
+{
+  "application_revision": "0971fd3c6f3c0ba5bda6cc0baa61f92a3babf4b1",
+  "method": "Actual console event handlers with deterministic delayed/stubbed API responses; no live writes. Six failures reproduced before application edits.",
+  "cases": [
+    {
+      "case": "duplicate_customer_submit",
+      "passed": false
+    },
+    {
+      "case": "old_turn_cannot_enter_new_chat_or_clear_draft",
+      "passed": false
+    },
+    {
+      "case": "opening_uses_requested_awb",
+      "passed": false
+    },
+    {
+      "case": "duplicate_start",
+      "passed": false
+    },
+    {
+      "case": "old_operator_poll_cannot_enter_new_chat",
+      "passed": false
+    },
+    {
+      "case": "inspector_refresh_preserves_unsent_operator_draft",
+      "passed": false
+    }
+  ]
+}

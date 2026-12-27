@@ -1,5 +1,29 @@
 # AI decisions
 
+## In-depth customer and client audit
+
+Reproduced six console failures on the prior source using controlled delayed
+responses: duplicate customer sends and starts, stale chat and operator-poll
+responses crossing shipment boundaries, AWB label drift and lost operator
+drafts. Simulator requests now use conversation/authentication/generation
+snapshots with in-flight guards. Operator drafts remain in memory per thread,
+preserve focus/caret on refresh, survive late acknowledgments of earlier text,
+and are cleared on sign-out. Server write idempotency remains independent.
+
+Seven deterministic browser checks cover these boundaries and acknowledgment
+handling. They run locally and against deployed application assets with stubbed
+responses, without extra model/TMS writes. A separate opt-in real-browser
+journey suite exercises four languages, address recovery, prepaid, return,
+confirmation, STOP, privacy, injection and responsive layouts on synthetic data.
+
+The baseline live suite passed six of seven journeys. Tamil cancellation was
+masked into private placeholders, so Gemini requested clarification instead of
+proposing return. Added only common native delivery/cancellation words to the
+allowlist; a regression proves private native names and phone digits remain
+masked. No new model chains or deterministic authorization shortcuts were added.
+Removed a duplicate takeover cancellation SQL statement. See the customer
+workflow validation note and sanitized results for rollout evidence.
+
 ## Submission package and revision labels
 
 Added SUBMISSION.md with public links, exact tested source and audited deployed

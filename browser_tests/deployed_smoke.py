@@ -10,6 +10,7 @@ from backend.config import get_settings
 from evals.host_probe import validate_url
 from evals.public_helpers import delivery_day
 from evals.memory_ab import request_with_retries
+from browser_tests.interaction_checks import check_interactions
 
 
 def exercise_demo(page, origin):
@@ -139,9 +140,11 @@ def main():
             page.locator("#sign-out").click()
             expect(page.locator("#detail")).to_be_empty()
             expect(page.locator("#metrics")).to_be_empty()
+            assert len(check_interactions(page)) == 7
             if errors:
                 raise RuntimeError("Browser reported JavaScript errors")
             print("Deployed login, queue, inspection, metrics and sign-out passed.")
+            print("Seven delayed-response and operator-draft interaction checks passed on deployed assets.")
         finally:
             browser.close()
 

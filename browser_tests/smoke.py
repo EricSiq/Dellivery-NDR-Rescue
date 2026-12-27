@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet
 from playwright.sync_api import expect, sync_playwright
+from browser_tests.interaction_checks import check_interactions
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -271,6 +272,7 @@ def run():
                     expect(page.locator("#metrics")).to_be_empty()
                     expect(page.locator("#kpi-grid")).to_be_empty()
                     expect(page.locator("#queue button")).to_have_count(0)
+                    check_interactions(page)
                     if errors:
                         raise AssertionError("Browser JavaScript errors: " + repr(errors))
                 except Exception:

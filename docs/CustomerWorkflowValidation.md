@@ -1,5 +1,42 @@
 # Customer workflow validation
 
+## In-depth console audit — 27 December 2026
+
+This review covers the public synthetic demo and its current application assets,
+not handset delivery or real customer data. The previous sections below are
+historical checkpoints. The latest source/deployment evidence is in handover.md.
+
+| Boundary | Reproduction and correction |
+| --- | --- |
+| Repeated submit | Two rapid starts/sends generated two HTTP requests. In-flight UI guards now allow one request per active action/conversation. TMS idempotency remains a separate server safeguard. |
+| Shipment switch during latency | A late reply could appear in the next chat and erase its draft; a late operator poll could cross threads. Responses now check captured authentication, view generation and conversation identity before rendering. |
+| Opening identity | Editing the AWB during a pending start relabelled its result. The request's AWB is captured before sending and used for its badge. |
+| Operator continuity | Refresh destroyed unfinished reply text. In-memory per-thread drafts now preserve text, focus and caret. Acknowledging a submitted reply cannot erase a newer draft. Sign-out clears all drafts. |
+| Native Tamil cancellation | Baseline live Gemini saw an all-placeholder request and did not propose return. Narrow non-PII cancellation vocabulary survives masking; native private values remain vaulted and are regression-tested. |
+| Duplicate backend work | Removed duplicate queued-outbound cancellation during takeover without changing suppression behavior. |
+
+`browser_tests/interaction_checks.py` reproduces delayed-response boundaries
+without external writes. `browser_tests/smoke.py` and the deployed smoke run
+those checks on actual application assets. The live journey runner uses fresh
+synthetic shipments, paced model calls and no blind POST retries. Its reports
+contain outcomes and provider/state metadata, not credentials or transcripts.
+
+Repeat the broader live check with:
+
+```sh
+python -m browser_tests.live_customer_audit https://dellivery-ndr-rescue-6lww.onrender.com --execute-live --output evals/results/customer_journeys_latest.json
+```
+
+An optional `--screenshots` directory captures private local presentation
+artifacts. Visual review covered desktop 1440px and mobile 390px/320px widths.
+The baseline had zero horizontal page overflow. Seven live journeys cover
+English confirmation/duplicate prevention, Hinglish split slots, Hindi prepaid,
+Tamil return, address/pincode/city recovery, Hindi STOP and malicious/refund/
+PII/XSS input. These are workflow/script checks, not human fluency assessment.
+Latest acceptance results are recorded after deployment; baseline failures
+remain preserved in `evals/results/customer_journeys_baseline.json` and
+`customer_interactions_before.json` rather than being overwritten.
+
 ## Scope
 
 The 25 December 2026 review used an isolated local database and synthetic

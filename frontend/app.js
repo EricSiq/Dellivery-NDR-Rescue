@@ -9,6 +9,21 @@ let simAwb = "";
 let seenOperatorReplies = 0;
 let lastInspector = {};
 const pendingOperatorSubmissions = new Map();
+const operatorDrafts = new Map();
+const customerRequests = new Map();
+let simulatorGeneration = 0;
+let startingChat = null;
+let operatorPoll = null;
+
+function simulatorIsCurrent(epoch, generation, identifier = conversationId) {
+  return epoch === authEpoch && generation === simulatorGeneration && identifier === conversationId;
+}
+
+function updateSimulatorControls() {
+  document.querySelector('#start button[type="submit"]').disabled = Boolean(startingChat);
+  document.querySelector('#send button[type="submit"]').disabled = Boolean(startingChat || customerRequests.has(conversationId));
+  document.getElementById('operator-refresh').disabled = Boolean(operatorPoll || startingChat);
+}
 
 const statusEl = document.getElementById("status");
 const statusStrip = document.getElementById("status-strip");
@@ -617,6 +632,9 @@ function renderExplainPanel(data, target) {
 }
 
 function renderInspector(row) {
+  const activeReply = document.querySelector('#detail input[placeholder="Operator reply"]');
+  const restoreReplyFocus = selectedConversationId === row.id && document.activeElement === activeReply;
+  const replySelection = restoreReplyFocus ? [activeReply.selectionStart, activeReply.selectionEnd] : null;
   selectedConversationId = row.id;
   document.querySelectorAll("#queue button").forEach(btn => {
     btn.setAttribute("aria-pressed", btn.dataset.id === row.id ? "true" : "false");
@@ -735,7 +753,8 @@ function renderInspector(row) {
   takeoverCard.append(el("h3", "", "Human takeover & handback"));
   const reply = el("input");
   reply.placeholder = "Operator reply";
-  reply.value = pendingOperatorSubmissions.get(row.id)?.text || "";
+  reply.value = operatorDrafts.get(row.id) ?? pendingOperatorSubmissions.get(row.id)?.text ?? "";
+  reply.oninput = () => operatorDrafts.set(row.id, reply.value);
   reply.setAttribute("aria-label", "Operator reply");
   const takeoverRow = el("div", "insp-btn-row");
   const takeover = el("button", "btn btn-secondary btn-sm", "Take over");
@@ -801,7 +820,10 @@ function renderInspector(row) {
       await post("/api/ops/conversations/" + row.id + "/reply", pendingSubmission);
       setStatus("Operator reply recorded or queued. Check delivery status.", "info");
       await loadDeliveryStatus();
-      reply.value = "";
+      if (reply.value === pendingSubmission.text) reply.value = "";
+      if (operatorDrafts.get(row.id) === pendingSubmission.text) operatorDrafts.delete(row.id);
+      const liveReply = document.querySelector('#detail input[placeholder="Operator reply"]');
+      if (selectedConversationId === row.id && liveReply?.value === pendingSubmission.text) liveReply.value = "";
       pendingOperatorSubmissions.delete(row.id);
     } catch (error) {
       if ([400, 401, 403, 404, 422].includes(error.status)) pendingOperatorSubmissions.delete(row.id);
@@ -844,6 +866,10 @@ function renderInspector(row) {
   eventsDetails.append(el("summary", "", "Masked events JSON (" + (row.events?.length || 0) + ")"),
     el("pre", "code-well", JSON.stringify(row.events, null, 2)));
   detail.append(eventsDetails);
+  if (restoreReplyFocus) {
+    reply.focus({preventScroll: true});
+    reply.setSelectionRange(...replySelection);
+  }
 }
 
 async function populateQueueFilters(generation = workspaceGeneration) {
@@ -989,9 +1015,14 @@ function setConnectedUi(connected, username = "") {
 signOutBtn.onclick = () => {
   ++authEpoch;
   ++workspaceGeneration;
+  ++simulatorGeneration;
+  startingChat = null;
+  operatorPoll = null;
+  customerRequests.clear();
   clearTimeout(queueSearchTimer);
   authorization = "";
   pendingOperatorSubmissions.clear();
+  operatorDrafts.clear();
   loadedRows = [];
   selectedConversationId = "";
   conversationId = "";
@@ -1023,6 +1054,7 @@ signOutBtn.onclick = () => {
   document.getElementById("load-more").hidden = true;
   document.getElementById("password").value = "";
   setConnectedUi(false);
+  updateSimulatorControls();
   renderQueue();
   setStatus("Signed out. Credentials cleared from browser memory.", "info");
 };
@@ -1261,21 +1293,38 @@ document.getElementById("operator-refresh").onclick = async () => {
     setStatus("Start a chat with a sandbox AWB first.", "warn");
     return;
   }
+  if (operatorPoll || startingChat) return;
+  const token = {epoch: authEpoch, generation: simulatorGeneration, identifier: conversationId};
+  operatorPoll = token;
+  updateSimulatorControls();
   try {
-    const result = await load("/api/ops/simulator/" + conversationId + "/operator-messages");
+    const result = await load("/api/ops/simulator/" + token.identifier + "/operator-messages");
+    if (!simulatorIsCurrent(token.epoch, token.generation, token.identifier)) return;
     const fresh = result.messages.slice(seenOperatorReplies);
     fresh.forEach(message => bubble(message.text, "agent"));
     seenOperatorReplies = result.messages.length;
     setStatus(fresh.length ? fresh.length + " operator reply received" : "No new operator replies", "info");
-  } catch (error) { setStatus(error.message, "error"); }
+  } catch (error) {
+    if (simulatorIsCurrent(token.epoch, token.generation, token.identifier)) setStatus(error.message, "error");
+  } finally {
+    if (operatorPoll === token) operatorPoll = null;
+    updateSimulatorControls();
+  }
 };
 
 document.getElementById("start").onsubmit = async (event) => {
   event.preventDefault();
+  if (startingChat) return;
+  const requestedAwb = document.getElementById("awb").value.trim();
+  const token = {epoch: authEpoch, generation: ++simulatorGeneration};
+  startingChat = token;
+  operatorPoll = null;
+  updateSimulatorControls();
   try {
-    const result = await post("/api/ops/simulator/start", { awb: document.getElementById("awb").value });
+    const result = await post("/api/ops/simulator/start", { awb: requestedAwb });
+    if (token.epoch !== authEpoch || token.generation !== simulatorGeneration) return;
     conversationId = result.conversation_id;
-    simAwb = document.getElementById("awb").value.trim();
+    simAwb = requestedAwb;
     seenOperatorReplies = 0;
     lastInspector = {};
     document.getElementById("chat").replaceChildren();
@@ -1287,7 +1336,12 @@ document.getElementById("start").onsubmit = async (event) => {
       const wasExplained = Boolean(document.querySelector("#detail .explain-wrap")?.childNodes.length);
       refreshAndReselect(selectedConversationId, wasExplained).catch(() => {});
     }
-  } catch (error) { setStatus(error.message, "error"); }
+  } catch (error) {
+    if (token.epoch === authEpoch && token.generation === simulatorGeneration) setStatus(error.message, "error");
+  } finally {
+    if (startingChat === token) startingChat = null;
+    updateSimulatorControls();
+  }
 };
 
 document.getElementById("send").onsubmit = async (event) => {
@@ -1298,11 +1352,20 @@ document.getElementById("send").onsubmit = async (event) => {
   }
   const input = document.getElementById("message");
   const text = input.value;
+  if (startingChat || customerRequests.has(conversationId)) return;
+  if (!text.trim()) {
+    setStatus("Enter a customer message first.", "warn");
+    return;
+  }
+  const token = {epoch: authEpoch, generation: simulatorGeneration, identifier: conversationId};
+  customerRequests.set(token.identifier, token);
+  updateSimulatorControls();
   try {
-    const result = await post("/api/ops/simulator/" + conversationId + "/messages", { text });
+    const result = await post("/api/ops/simulator/" + token.identifier + "/messages", { text });
+    if (!simulatorIsCurrent(token.epoch, token.generation, token.identifier)) return;
     bubble(text, "customer");
     result.messages.forEach(message => bubble(message.text, "agent"));
-    input.value = "";
+    if (input.value === text) input.value = "";
     lastInspector = result.inspector || {};
     renderInspectorTrace(lastInspector);
     if (authorization) {
@@ -1310,6 +1373,7 @@ document.getElementById("send").onsubmit = async (event) => {
       refreshAndReselect(selectedConversationId, wasExplained).catch(() => {});
     }
   } catch (error) {
+    if (!simulatorIsCurrent(token.epoch, token.generation, token.identifier)) return;
     if (error.status === 503 && String(error.message).includes("reconciliation")) {
       setStatus(error.message + " Click Recover pending writes to reconcile.", "warn");
       if (authorization) {
@@ -1319,6 +1383,9 @@ document.getElementById("send").onsubmit = async (event) => {
       return;
     }
     setStatus(error.message, "error");
+  } finally {
+    if (customerRequests.get(token.identifier) === token) customerRequests.delete(token.identifier);
+    updateSimulatorControls();
   }
 };
 
