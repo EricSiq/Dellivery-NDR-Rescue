@@ -1,5 +1,13 @@
 # AI decisions
 
+## Render validation of 308f120
+
+Deployed the audit fixes through the existing tracked main branch. The live
+browser smoke now requires Gemini provenance, verifies takeover silence,
+checks operator reply visibility and reads TMS state after STOP. Sandbox read
+500s exposed missing retries in the test harness. Reused bounded read retries
+in the browser and shared shipment selector. Write requests remain unchanged.
+
 ## Follow-up audit implementation
 
 Takeover cancels queued automated messages and dispatch rechecks takeover at

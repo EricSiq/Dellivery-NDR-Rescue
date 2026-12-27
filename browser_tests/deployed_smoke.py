@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 from backend.config import get_settings
 from evals.host_probe import validate_url
 from evals.public_helpers import delivery_day
+from evals.memory_ab import request_with_retries
 
 
 def exercise_demo(page, origin):
@@ -28,7 +29,7 @@ def exercise_demo(page, origin):
             candidate = row["awb"]
             if candidate in known:
                 continue
-            response = client.get(base + "/v1/shipments/" + candidate, headers=headers)
+            response = request_with_retries(client, "GET", base + "/v1/shipments/" + candidate, headers=headers)
             response.raise_for_status()
             shipment = response.json()
             if shipment.get("status") == "NDR" and not shipment.get("opted_out"):
@@ -42,11 +43,23 @@ def exercise_demo(page, origin):
 
     def say(text, count):
         page.locator("#message").fill(text)
-        page.get_by_role("button", name="Send", exact=True).click()
+        with page.expect_response(lambda response: "/api/ops/simulator/" in response.url
+                                  and response.url.endswith("/messages")
+                                  and response.request.method == "POST", timeout=120000) as pending:
+            page.get_by_role("button", name="Send", exact=True).click()
+        response = pending.value
+        if not response.ok:
+            raise RuntimeError("Simulator message failed")
         expect(page.locator("#chat p")).to_have_count(count, timeout=120000)
+        return response.json()
 
     _, _, day = delivery_day()
-    say("Deliver " + day + " morning", 3)
+    proposal = say("Deliver " + day + " morning", 3)
+    if proposal.get("inspector", {}).get("provider") != "gemini":
+        raise RuntimeError("Live model was not used for the proposal")
+    usage = proposal["inspector"].get("structured_output", {}).get("usage", {})
+    if not usage.get("model") or not usage.get("prompt_version"):
+        raise RuntimeError("Model provenance missing")
     say("Yes, correct", 5)
     expect(page.locator("#inspector")).to_contain_text("SUCCEEDED", timeout=120000)
     page.get_by_role("button", name="Load queue").click()
@@ -54,6 +67,9 @@ def exercise_demo(page, origin):
     page.locator("#queue button").filter(has_text=awb).first.click(timeout=120000)
     page.get_by_role("button", name="Take over").click()
     expect(page.locator("#status")).to_contain_text("Takeover active")
+    during = say("Please deliver in the evening", page.locator("#chat p").count() + 1)
+    if during.get("messages") or during.get("inspector", {}).get("provider"):
+        raise RuntimeError("Automation responded during takeover")
     page.get_by_placeholder("Operator reply").fill("Please contact the delivery desk.")
     page.get_by_role("button", name="Send as operator").click()
     expect(page.locator("#status")).to_contain_text("Operator reply recorded or queued")
@@ -63,6 +79,18 @@ def exercise_demo(page, origin):
     expect(page.locator("#status")).to_contain_text("Handback complete")
     say("STOP", page.locator("#chat p").count() + 2)
     expect(page.locator("#inspector")).to_contain_text("opt_out", timeout=120000)
+    silent = say("Deliver tomorrow morning", page.locator("#chat p").count() + 1)
+    if silent.get("messages"):
+        raise RuntimeError("STOP suppression failed")
+    with httpx.Client(timeout=60) as client:
+        response = request_with_retries(client, "GET", base + "/v1/shipments/" + awb, headers=headers)
+        response.raise_for_status()
+        shipment = response.json()
+        if not shipment.get("opted_out"):
+            raise RuntimeError("TMS opt-out missing")
+        if shipment.get("next_attempt", {}).get("slot") != "morning":
+            raise RuntimeError("Confirmed TMS slot changed")
+    print("Live Gemini proposal, TMS write, takeover silence, operator reply and STOP passed.")
 
 
 def main():

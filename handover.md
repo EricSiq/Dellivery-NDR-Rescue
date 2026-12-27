@@ -1,5 +1,23 @@
 # Handover
 
+Render deployment `dep-dco6d7p5efls73egr7k0` is live at `308f120`.
+HTTPS readiness returned that full SHA. First observed readiness took 5234 ms,
+and the next request took 78 ms. These measurements do not establish an idle
+cold-start bound.
+
+The fresh Chrome workflow passed Gemini proposal provenance, confirmed TMS
+reattempt, takeover silence, operator reply, handback, TMS opt-out and silence
+after STOP. Login, queue, metrics and sign-out passed. Four language probes
+used Gemini and matched English, Hinglish, Hindi and Tamil. The address
+roundtrip used Gemini on three turns and reached confirmation. The eight-day
+request remained collecting details. Injection used local safety.
+
+Two initial probes failed on transient sandbox shipment-read 500s. The harness
+now uses bounded read retries, and both checks passed on repeat. These are
+simulator and sandbox observations. No real WhatsApp handset delivery or
+courier display was established. Test and evidence changes are committed
+separately from the application revision.
+
 The follow-up audit fixes are implemented on the Sprint 5 branch. PostgreSQL
 verification passed 268 tests with one dependency deprecation warning. Chrome
 workflow smoke passed and the local replay verified 300/300 with zero errors.

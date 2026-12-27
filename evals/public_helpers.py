@@ -1,6 +1,7 @@
 """Helpers for explicit disposable-tenant public checks."""
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from evals.memory_ab import request_with_retries
 
 
 def delivery_day():
@@ -17,7 +18,7 @@ def unused_ndr_awbs(tms, base, headers, rows, count):
         if not isinstance(awb, str) or not awb or awb in seen:
             continue
         seen.add(awb)
-        response = tms.get(base + "/v1/shipments/" + awb, headers=headers)
+        response = request_with_retries(tms, "GET", base + "/v1/shipments/" + awb, headers=headers)
         response.raise_for_status()
         shipment = response.json()
         if shipment.get("status") == "NDR" and not shipment.get("opted_out"):

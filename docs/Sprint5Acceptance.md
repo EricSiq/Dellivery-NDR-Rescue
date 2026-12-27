@@ -1,5 +1,24 @@
 # Sprint 5 integration and release evidence
 
+## Live validation of audit fixes
+
+Render serves `308f1207f7816954d2739b1a4ddcb6364f366a33` from main.
+The strengthened deployed browser smoke passed actual Gemini provenance,
+TMS reattempt write-back, silence during takeover, operator reply visibility,
+handback, TMS opt-out and silence after STOP. It also checks authenticated
+queue access, metrics and sign-out.
+
+The four-language model spot check passed with Gemini for all languages.
+The three-turn address check reached confirmation with live Gemini extraction.
+Out-of-window handling and injection safety passed. Initial TMS read 500s
+required a test-harness correction to bounded retries before successful reruns.
+
+Commands used the existing disposable demo credentials without printing them.
+Run `python -m browser_tests.deployed_smoke ORIGIN --execute-live --exercise-demo`
+to repeat on an unused demo shipment. This consumes sandbox quota.
+These checks verify the simulator and sandbox. Handset delivery, courier
+visibility and independent hosted worker recovery remain external gates.
+
 ## Live multilingual study at fca0ab0
 
 The hosted demo ran 32 scheduling cases and 16 action cases, balanced across
