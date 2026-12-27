@@ -37,9 +37,10 @@ and cannot be independently scored as raw model facts.
 These selected pairs do not establish a statistically meaningful memory
 benefit. Costs cover matched model turns only. Static reply safety checks
 do not measure native fluency. The [review worksheet](bilingual-review.csv)
-contains synthetic prompts and empty review fields. The runner does not
-retain reply text for blinded comparison. Populate response columns from a
-separately authorized review capture and obtain qualified reviewer scores.
+contains synthetic prompts and empty review fields. Historical runs did not
+retain reply text. Future synthetic runs capture replies for the worksheet
+generator, which randomizes A/B order and can export a separate arm mapping.
+Obtain qualified reviewer scores before claiming linguistic acceptance.
 
 ## Release candidate fca0ab0
 

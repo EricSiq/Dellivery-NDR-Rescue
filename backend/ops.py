@@ -352,6 +352,14 @@ def take_over_locked(identifier: str, tenant: str | None = None, actor_id: str |
             raise HTTPException(409, "Conversation state changed concurrently")
         session.execute(update(Outbox).where(Outbox.conversation_id == identifier,
             Outbox.action != "opt_out", Outbox.status == "PENDING", Outbox.attempts == 0).values(status="CANCELLED"))
+        session.execute(update(OutboundMessage).where(
+            OutboundMessage.conversation_id == identifier, OutboundMessage.status == "QUEUED",
+            OutboundMessage.kind.not_in(["operator_reply", "opt_out_ack"]),
+        ).values(status="CANCELLED", error_class="operator_takeover"))
+        session.execute(update(OutboundMessage).where(
+            OutboundMessage.conversation_id == identifier, OutboundMessage.status == "QUEUED",
+            OutboundMessage.kind.not_in(["operator_reply", "opt_out_ack"]),
+        ).values(status="CANCELLED", error_class="operator_takeover"))
         return {"state": "HUMAN_TAKEOVER"}
 
 
@@ -561,7 +569,10 @@ def message_status(identifier: str, principal: Principal = Depends(require_viewe
         row = session.get(Conversation, identifier)
         if not row or row.tenant_id != tenant:
             raise HTTPException(404, "Conversation not found")
-        return [{"kind": msg.kind, "status": msg.status, "created_at": msg.created_at.isoformat()}
+        return [{"kind": msg.kind, "status": msg.status, "created_at": msg.created_at.isoformat(),
+                 "updated_at": msg.updated_at.isoformat(), "error_class": msg.error_class,
+                 "attempts": msg.attempts,
+                 "next_attempt_at": msg.next_attempt_at.isoformat() if msg.next_attempt_at else None}
                 for msg in session.scalars(select(OutboundMessage).where(
                     OutboundMessage.tenant_id == tenant, OutboundMessage.conversation_id == identifier,
                 ).order_by(OutboundMessage.created_at.desc(), OutboundMessage.id.desc()).limit(20))]
@@ -582,12 +593,8 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
             row = session.get(Conversation, identifier)
             if not row or row.tenant_id != tenant:
                 raise HTTPException(404, "Conversation not found")
-            if row.suppressed or row.state != "HUMAN_TAKEOVER":
-                raise HTTPException(409, "Human takeover required")
             lock_shipment_xact(session, row.tenant_id, row.awb)
             session.refresh(row)
-            if row.suppressed or row.state != "HUMAN_TAKEOVER":
-                raise HTTPException(409, "Human takeover required")
             existing = session.scalars(select(OutboundMessage).where(OutboundMessage.idempotency_key == key)).first()
             if existing:
                 if eval_api.unseal(existing.payload).get("body") != body.text:
@@ -598,6 +605,10 @@ async def operator_reply(identifier: str, body: OperatorMessage, principal: Prin
                     if not prior.get("sealed") or eval_api.unseal(prior["sealed"]).get("text") != body.text:
                         raise HTTPException(409, "Submission identifier reused with different text")
                     return {"messages": [{"text": body.text}], "deduplicated": True}
+            if row.suppressed or row.state != "HUMAN_TAKEOVER":
+                raise HTTPException(422, "Submission not accepted. Human takeover required.")
+            if row.suppressed or row.state != "HUMAN_TAKEOVER":
+                raise HTTPException(422, "Submission not accepted. Human takeover required.")
             if not safe_reply(body.text):
                 raise HTTPException(422, "Unsupported promise")
             masked, _ = private_prompt(body.text)

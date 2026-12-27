@@ -668,7 +668,8 @@ function renderInspector(row) {
     try {
       const messages = await load("/api/ops/conversations/" + row.id + "/message-status");
       deliveryStatus.textContent = messages.length
-        ? messages.map(m => m.kind + ": " + m.status).join(" · ") : "No provider messages queued.";
+        ? messages.map(m => m.kind + ": " + m.status + (m.error_class ? " (" + m.error_class + ")" : "")
+          + (m.next_attempt_at ? " · retry " + fmtTime(m.next_attempt_at) : "")).join(" · ") : "No provider messages queued.";
     } catch { deliveryStatus.textContent = "Delivery status unavailable."; }
   }
   refreshDelivery.onclick = loadDeliveryStatus;

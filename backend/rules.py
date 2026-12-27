@@ -95,6 +95,8 @@ def classify(text: str, previous_intent: str | None = None) -> Extraction:
     ):
         intent = "reattempt"
         offset = None
+        lower = re.sub(r"\b(?:do din baad|two days later)\b|दो दिन बाद|இரண்டு நாட்கள் கழித்து", "in two days", lower)
+        lower = re.sub(r"\b(?:teen din baad|three days later)\b|तीन दिन बाद|மூன்று நாட்கள் கழித்து", "in three days", lower)
         if has(r"day after tomorrow|after tomorrow|\bin\s+(?:2|two)\s+days\b|\bparso\b|परसों|நாளை\s*மறுநாள்"):
             offset = 2
         elif has(r"\bin\s+(?:3|three)\s+days\b"):

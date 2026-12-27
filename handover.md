@@ -1,5 +1,22 @@
 # Handover
 
+The follow-up audit fixes are implemented on the Sprint 5 branch. PostgreSQL
+verification passed 268 tests with one dependency deprecation warning. Chrome
+workflow smoke passed and the local replay verified 300/300 with zero errors.
+The additional operator retry-after-handback check passed.
+
+Queued automation is cancelled on takeover and checked again at dispatch.
+Accepted operator submissions remain deduplicated after handback. Model schema
+failures retain known token usage, provider output is stricter, and relative
+date vocabulary has expanded. Message language is captured at enqueue and
+provider failures expose sanitized diagnostics.
+
+Evaluation reports now include all-case outcomes, and future synthetic runs
+capture replies for blinded review. Historical files cannot supply missing
+response text. Live provider and model evaluations were not repeated for these
+changes. The Render demo still needs the new branch revision deployed before
+its behavior can be claimed as externally verified.
+
 Render now serves `fca0ab0` on `main`. The deployed Chrome walkthrough
 passed on an unused demo shipment. The five-action disposable TMS smoke
 passed with one event each. The live paired study matched 26 scheduling

@@ -115,7 +115,7 @@ class WhatsAppChannel:
     def __init__(self, transport=None):
         self.transport = transport
 
-    async def send(self, *, channel, conversation_id, template_name, body, idempotency_key, recipient=None):
+    async def send(self, *, channel, conversation_id, template_name, body, idempotency_key, recipient=None, language=None):
         from backend.messaging import SendResult
 
         settings = get_settings()
@@ -136,8 +136,11 @@ class WhatsAppChannel:
                     model.channel == channel, model.external_id == settings.whatsapp_phone_id,
                     model.enabled.is_(True),
                 )))
-            language = next((event["language"] for event in reversed(conv.events or [])
-                             if event.get("language")), "en")
+            from backend.policy import effective_language
+            language = language or next((event["language"] for event in reversed(conv.events or [])
+                                        if event.get("language")), "en")
+            if effective_language(session, conv.tenant_id, conv.brand, language) != language:
+                return SendResult("failed", error_class="LanguagePolicyChanged")
         if recipients != {recipient.get("sender_id")}:
             return SendResult("failed", error_class="RecipientBindingChanged")
         template = json.loads(settings.whatsapp_templates_json).get(template_name, {}).get(language)
@@ -162,7 +165,13 @@ class WhatsAppChannel:
             if response.status_code >= 500:
                 return SendResult("unknown", error_class="ProviderServerError")
             if response.is_error:
-                return SendResult("failed", error_class="ProviderRejected")
+                try:
+                    error = response.json().get("error", {})
+                    code = error.get("code")
+                except (ValueError, AttributeError):
+                    code = None
+                error_class = f"ProviderRejected_{code}" if type(code) is int else "ProviderRejected"
+                return SendResult("failed", error_class=error_class)
             message_id = response.json()["messages"][0]["id"]
             if not isinstance(message_id, str) or not message_id:
                 raise ValueError

@@ -210,6 +210,8 @@ def run(origin, delay_seconds=10, seed=147, output=None, selected_cases=None, fa
                                     "unsupported_model_facts": fact_scorer(name, index, today, inspector),
                                     "memory_present": bool(context) if context is not None else None,
                                     "turn": index + 1})
+                    # Synthetic suite inputs only. Preserve replies for blinded review.
+                    outcome["replies"] = [message["text"] for message in data.get("messages", [])]
                     run_result["turns"].append(outcome)
                     if outcome["provider"] != "gemini" and failure_pause_seconds:
                         fallback = True

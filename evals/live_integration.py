@@ -134,4 +134,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.execute_live:
         parser.error("--execute-live is required")
-    print(json.dumps(asyncio.run(run(args.smoke)), indent=2))
+    result = asyncio.run(run(args.smoke))
+    print(json.dumps(result, indent=2))
+    if result["passed"] != len(result["cases"]):
+        raise SystemExit(1)

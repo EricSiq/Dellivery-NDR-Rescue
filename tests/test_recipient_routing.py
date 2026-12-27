@@ -29,6 +29,9 @@ async def test_multiple_shipments_reply_dedup_and_opt_out(tmp_path, monkeypatch)
         reply = ops.OperatorMessage(text="We will check.", submission_id="submission-1")
         await ops.operator_reply("two", reply, admin)
         assert (await ops.operator_reply("two", reply, admin))["deduplicated"]
+        await ops.handback("two", admin)
+        assert (await ops.operator_reply("two", reply, admin))["deduplicated"]
+        await ops.takeover("two", admin)
         with pytest.raises(HTTPException) as error:
             await ops.operator_reply("two", ops.OperatorMessage(text="Different", submission_id="submission-1"), admin)
         assert error.value.status_code == 409

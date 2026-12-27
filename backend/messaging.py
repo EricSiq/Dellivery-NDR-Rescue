@@ -252,7 +252,8 @@ def enqueue_outbound_in_session(
         channel=channel,
         kind=kind,
         template_name=template_name,
-        payload=seal({"body": body, "recipient": recipient}),
+        payload=seal({"body": body, "recipient": recipient, "language": next(
+            (event["language"] for event in reversed(conv.events or []) if event.get("language")), "en")}),
         status="QUEUED",
         created_at=now,
         updated_at=now,
@@ -383,6 +384,8 @@ def authorize_dispatch(sessions, message_id, worker_id, token):
         session.refresh(message)
         conv = session.get(Conversation, message.conversation_id)
         blocked = not conv or not tenant_in_pilot(message.tenant_id)
+        if conv and conv.state == "HUMAN_TAKEOVER" and message.kind not in {"operator_reply", "opt_out_ack"}:
+            blocked = True
         if message.kind != "opt_out_ack":
             blocked = blocked or conv.suppressed or bound_recipient_suppressed(
                 session, message.tenant_id, message.channel, message.conversation_id)
@@ -455,7 +458,7 @@ async def dispatch_outbound_one(
         return "cancelled_or_stale"
     started = time.monotonic()
     from backend.whatsapp import WhatsAppChannel
-    recipient_arg = {"recipient": decoded.get("recipient")} if isinstance(adapter, WhatsAppChannel) else {}
+    recipient_arg = {"recipient": decoded.get("recipient"), "language": decoded.get("language")} if isinstance(adapter, WhatsAppChannel) else {}
     result = await adapter.send(
         channel=channel,
         conversation_id=conversation_id,

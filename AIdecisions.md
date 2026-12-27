@@ -1,5 +1,29 @@
 # AI decisions
 
+## Follow-up audit implementation
+
+Takeover cancels queued automated messages and dispatch rechecks takeover at
+reservation. Sends already reserved retain the documented in-flight boundary.
+Operator retries resolve existing submissions before requiring a fresh takeover.
+New submissions rejected for missing takeover return a definitive validation
+error so the console can release the pending identifier.
+
+Model responses reject extra fields and provider-supplied usage. Trusted usage
+is captured before schema validation and retained on local fallback. Relative
+date parsing now recognizes two- and three-day phrases in Hinglish, Hindi and
+Tamil while preserving deterministic grounding.
+
+Outbound payloads snapshot language. WhatsApp revalidates current language
+policy and exposes safe provider error codes. The console shows failure and
+retry details. Integration runs exit unsuccessfully when any case fails.
+
+Evaluation summaries include every arm by language alongside matched pairs.
+New synthetic runs capture replies for bilingual review. Generate a worksheet
+with `python -m evals.review_sheet --date YYYY-MM-DD --output REVIEW.csv
+--results RESULTS.json --mapping-output MAPPING.json`. Keep the mapping separate
+from reviewers. Historical result files lack captured replies and remain
+unchanged. These changes do not establish a memory benefit or linguistic quality.
+
 The release study uses matched model and prompt versions and excludes
 fallback or locally intercepted turns from paired model scoring. The
 observed scheduling difference is small and does not establish a memory

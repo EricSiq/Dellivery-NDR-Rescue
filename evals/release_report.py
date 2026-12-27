@@ -22,6 +22,20 @@ def summarize(path):
               "matched_by_language": dict(by_language), "excluded": data["results"]["excluded_cases"],
               "providers": dict(providers), "model_prompt_versions": versions,
               "scores": data["results"]["arms"], "matched_usage": {}}
+    result["all_cases_by_language"] = {}
+    for case in data["cases"]:
+        language = case["case"].split("_", 1)[0]
+        bucket = result["all_cases_by_language"].setdefault(language, {
+            "arm_runs": 0, "turns": 0, "fallback_turns": 0,
+            "unsupported_proposals": 0, "missed_proposals": 0, "unsafe_replies": 0})
+        bucket["arm_runs"] += 1
+        for turn in case["turns"]:
+            bucket["turns"] += 1
+            bucket["fallback_turns"] += turn.get("provider") not in {"gemini", "local safety"}
+            for field in ("unsupported_proposal", "missed_proposal", "unsafe_reply"):
+                target = {"unsupported_proposal": "unsupported_proposals",
+                          "missed_proposal": "missed_proposals", "unsafe_reply": "unsafe_replies"}[field]
+                bucket[target] += bool(turn.get(field))
     for arm, rows in arms.items():
         latency = sorted(t["request_elapsed_ms"] for t in rows)
         costs = [t["usage"]["estimated_inr"] for t in rows]

@@ -28,7 +28,7 @@ async def test_one_call_per_turn_and_next_turn_fallback(monkeypatch):
         if "googleapis" in str(request.url):
             return httpx.Response(429, json={"error": "quota"})
         body = {"detected_language": "en", "intent": "reattempt",
-                "entities": {"day_offset": 1, "slot": "morning"}, "reply_text": ""}
+                "entities": {"day_offset": 1, "slot": "morning"}}
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(body)}}],
                                          "usage": {"prompt_tokens": 100, "completion_tokens": 50}})
 
@@ -97,7 +97,7 @@ async def test_model_language_respects_romanized_hindi(monkeypatch):
     llm.windows.clear()
     llm.token_windows.clear()
     llm.cooldown_until.clear()
-    body = {"detected_language": "hi", "intent": "reattempt", "entities": {}, "reply_text": ""}
+    body = {"detected_language": "hi", "intent": "reattempt", "entities": {}}
     real_client = httpx.AsyncClient
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={
         "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}))
@@ -176,8 +176,7 @@ async def test_inspector_masks_model_generated_private_fields(monkeypatch):
     llm.token_windows.clear()
     llm.cooldown_until.clear()
     body = {"detected_language": "en", "intent": "address_update",
-            "entities": {"line1": "42 Lakshmi Road", "city": "Pune", "pincode": "411021"},
-            "reply_text": "Contact person@example.com"}
+            "entities": {"line1": "42 Lakshmi Road", "city": "Pune", "pincode": "411021"}}
     real_client = httpx.AsyncClient
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={
         "candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}))

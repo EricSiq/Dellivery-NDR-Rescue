@@ -696,11 +696,11 @@ async def process_message(identifier: str, request: MessageRequest, *, internal:
                             result = await extract(safe, {"state": conversation.state, "draft_action": draft_action,
                                                           "deterministic_language": script_language(request.text),
                                                           "conversation_memory": memory.model_context(session, conversation)})
-                        except ValueError:
+                        except ValueError as error:
                             result = classify(request.text, draft_action)
                             fallback_reason = "model_unavailable"
                             # Provider failures and quota rejections have unknown billing.
-                            result.usage = {"provider": "unavailable", "estimated_inr": None}
+                            result.usage = getattr(error, "usage", None) or {"provider": "unavailable", "estimated_inr": None}
                             trace("provider", "local rules after model unavailable")
                             trace("structured_output", masked_extraction(result))
                     session.refresh(conversation, attribute_names=["suppressed", "state", "version"])

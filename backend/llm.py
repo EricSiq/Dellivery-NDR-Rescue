@@ -18,6 +18,23 @@ in_flight = 0
 MAX_OUTPUT_TOKENS = 1024
 PROMPT_VERSION = "classification-v2"
 
+
+class ModelResponseError(ValueError):
+    def __init__(self, usage):
+        super().__init__("Model provider response invalid")
+        self.usage = usage
+
+
+class ModelExtraction(Extraction):
+    model_config = {"extra": "forbid"}
+
+    @classmethod
+    def model_validate_json(cls, data, **kwargs):
+        body = json.loads(data)
+        if "usage" in body:
+            raise ValueError("Provider cannot supply usage")
+        return super().model_validate_json(data, **kwargs)
+
 SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -101,6 +118,7 @@ async def extract(masked_text: str, context: dict) -> Extraction:
     trace("provider", provider)
     trace("masked_prompt", instructions + "\n" + prompt)
     in_flight += 1
+    recorded_usage = None
     try:
         async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as client:
             if provider == "gemini":
@@ -130,12 +148,6 @@ async def extract(masked_text: str, context: dict) -> Extraction:
                 body = response.json()
                 content = body["choices"][0]["message"]["content"]
                 usage = body.get("usage", {})
-        result = Extraction.model_validate_json(content)
-        # Native scripts and recognized Romanized Hindi markers are deterministic.
-        # Models sometimes classify Romanized Hindi as English or native Hindi.
-        raw_detected_language = result.detected_language
-        if language != "en":
-            result.detected_language = language
         input_tokens, output_tokens = usage_counts(provider, usage)
         if isinstance(input_tokens, int) and isinstance(output_tokens, int):
             reservation["tokens"] = max(input_tokens + output_tokens, usage.get("totalTokenCount", 0)
@@ -145,11 +157,15 @@ async def extract(masked_text: str, context: dict) -> Extraction:
         cost = None
         if all(isinstance(n, (int, float)) for n in (input_tokens, output_tokens, input_rate, output_rate)):
             cost = (input_tokens * input_rate + output_tokens * output_rate) / 1_000_000
-        result.usage = {"provider": provider, "model": getattr(settings, f"{provider}_model"),
+        recorded_usage = {"provider": provider, "model": getattr(settings, f"{provider}_model"),
                         "prompt_version": PROMPT_VERSION,
-                        "model_detected_language": raw_detected_language,
                         "input_tokens": input_tokens,
                         "output_tokens": output_tokens, "estimated_inr": cost}
+        result = ModelExtraction.model_validate_json(content)
+        raw_detected_language = result.detected_language
+        if language != "en":
+            result.detected_language = language
+        result.usage = {**recorded_usage, "model_detected_language": raw_detected_language}
         trace("structured_output", masked_extraction(result))
         trace("usage", {key: value for key, value in usage.items() if isinstance(value, int)})
         return result
@@ -166,9 +182,9 @@ async def extract(masked_text: str, context: dict) -> Extraction:
         trace("model_error", {"kind": "schema", "fields": [
             {"location": list(item["loc"]), "type": item["type"]}
             for item in error.errors(include_input=False, include_context=False, include_url=False)]})
-        raise ValueError("Model provider response invalid") from None
+        raise ModelResponseError(recorded_usage) from None
     except (KeyError, IndexError, ValueError, TypeError) as error:
         trace("model_error", {"kind": "invalid_response", "error_type": type(error).__name__})
-        raise ValueError("Model provider response invalid") from None
+        raise ModelResponseError(recorded_usage) from None
     finally:
         in_flight -= 1
