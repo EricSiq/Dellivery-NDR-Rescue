@@ -40,7 +40,7 @@ from backend.recovery import recover_pending
 from backend.diagnostics import trace_context
 from backend.agent import safe_reply, private_prompt
 from backend.policy import ALL_ACTIONS, ALL_LANGUAGES, PILOT_BRANDS, get_policy
-from backend.metrics import calculate
+from backend.metrics import aware, calculate
 from backend.tms import effect_landed
 from backend.clock import source_timestamp
 
@@ -209,7 +209,7 @@ def conversations(state: str | None = None, offset: int = Query(default=0, ge=0)
                 (Conversation.awb, Conversation.brand, Conversation.reason_code, Conversation.state))))
         return [{"id": row.id, "awb": row.awb, "state": row.state, "suppressed": row.suppressed,
                  "brand": row.brand, "reason_code": row.reason_code,
-                 "contact_due_at": (row.ndr_at + timedelta(minutes=30)).isoformat() if row.ndr_at else None,
+                 "contact_due_at": (aware(row.ndr_at) + timedelta(minutes=30)).isoformat() if row.ndr_at else None,
                  "owner": next((event.get("username") for event in reversed(row.events or [])
                                 if event.get("type") == "human_takeover"), None)
                           if row.state == "HUMAN_TAKEOVER" else None,

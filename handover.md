@@ -29,6 +29,10 @@ Older deployment and test entries below are historical checkpoints.
 
 For current implementation, local verification, live sandbox verification, and remaining external acceptance status across all subsystems, use the **single canonical capability matrix** in [docs/ProductionReadiness.md](docs/ProductionReadiness.md#capability-matrix). For model governance, masking, evaluation limits, and rollback, see [docs/ModelCard.md](docs/ModelCard.md).
 
+## Frontend UI/UX audit fixes & v2.2 polish — 27 December 2026
+
+Implemented all recommendations from the headless Chromium `/ponytail-audit` (documented in [docs/UIUXDesign.md](docs/UIUXDesign.md)): UTC-aware `contact_due_at` (`backend/ops.py` + regression test), global `[hidden]` rule, live Queue/Inspector/KPI refresh after simulator turns, full sign-out reset, unclipped KPI labels/hints with 2-tier accenting, clean confirmation chat bubbles (no raw JSON in UI), single pre-auth primary CTA, accurate scroll-spy, humanized Explainability tokens + Guardrail Override diff rows + vertical trace rail, urgency-sorted Queue with relative SLA pills and reason tags, clickable **Ready to triage** empty guide, and sticky mobile pane tabs.
+
 ## Client-facing presentation tightening — 27 December 2026
 
 - **Dashboard metrics & economics (`backend/metrics.py`, `frontend/`):** Renamed `Contacted` → `Opening generated`, `Median 1st contact` → `Median opening time` (`Simulator/queue only`), and `EVENT_LABELS.opening` → `Opening generated`; added dedicated `Receipt-confirmed contact` card (requiring provider `DELIVERED`/`READ` receipts) and `Est. ₹ / delivered rescue` card (displaying `unavailable` with explicit `delivered_rescue_cost_reason` when rates, sends, or observed `DELIVERED` outcomes are missing).

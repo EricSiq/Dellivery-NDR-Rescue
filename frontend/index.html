@@ -82,7 +82,7 @@
 
         <div class="action-bar">
           <div class="action-group">
-            <button id="sync" type="button" class="btn btn-primary btn-sm">Sync NDRs</button>
+            <button id="sync" type="button" class="btn btn-secondary btn-sm">Sync NDRs</button>
             <button id="refresh-outcomes" type="button" class="btn btn-secondary btn-sm">Refresh delivery outcomes</button>
             <button id="recover" type="button" class="btn btn-secondary btn-sm">Recover pending writes</button>
             <button id="reminders" type="button" class="btn btn-secondary btn-sm">Check reminders</button>
@@ -96,11 +96,18 @@
         </div>
       </section>
 
+      <!-- Mobile quick pane jump bar (hidden on desktop) -->
+      <nav class="mobile-pane-tabs" aria-label="Jump to workspace pane">
+        <button type="button" class="mobile-pane-tab" data-target="queue-pane">Queue</button>
+        <button type="button" class="mobile-pane-tab" data-target="inspector-pane">Inspector</button>
+        <button type="button" class="mobile-pane-tab" data-target="simulator-pane">Chat</button>
+      </nav>
+
       <!-- Main 3-Column Technical Split Workspace (promoted above the fold) -->
-      <div class="workspace-grid">
+      <div class="workspace-grid" id="workspace-grid">
 
         <!-- Left Pane: Queue -->
-        <section class="panel pane queue-pane" aria-label="NDR conversation queue">
+        <section class="panel pane queue-pane" id="queue-pane" aria-label="NDR conversation queue">
           <div class="pane-head">
             <div class="pane-head-row">
               <h2>Queue</h2>
@@ -140,7 +147,7 @@
         </section>
 
         <!-- Center Pane: Conversation Inspector & Explainability -->
-        <section class="panel pane inspector-pane" aria-label="Conversation inspector">
+        <section class="panel pane inspector-pane" id="inspector-pane" aria-label="Conversation inspector">
           <div class="pane-head">
             <div class="pane-head-row">
               <h2>Conversation inspector</h2>
@@ -149,15 +156,29 @@
             <p class="muted-note">Read-only masked evidence, deterministic policy outcomes, takeover controls, and TMS discrepancy recovery.</p>
           </div>
           <div id="detail" class="inspector-body">
-            <div class="empty-state">
-              <p class="empty-title">Select a conversation</p>
-              <p class="empty-copy">Choose an AWB from the queue to inspect its decision timeline, provenance, policy checks, memory ledger, or take over the thread.</p>
+            <div class="empty-state ready-guide">
+              <p class="empty-title">Ready to triage</p>
+              <p class="empty-copy">Select an AWB from the queue to inspect its masked decision timeline, policy outcomes, memory ledger, or take over the thread.</p>
+              <div class="guide-grid">
+                <button type="button" class="guide-card" data-demo-awb="DEMO0001">
+                  <strong>1 · Reschedule</strong>
+                  <span>Happy-path slot confirmation &amp; outbox write</span>
+                </button>
+                <button type="button" class="guide-card" data-demo-awb="DEMO0002">
+                  <strong>2 · Address &amp; pincode</strong>
+                  <span>Reject 999999 → accept 411021 + Pune fallback</span>
+                </button>
+                <button type="button" class="guide-card" data-demo-awb="DEMO0009">
+                  <strong>3 · Safety guardrail</strong>
+                  <span>Refund/injection refusal with zero writes</span>
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
         <!-- Right Pane: Live Customer Chat Simulator -->
-        <section class="panel pane simulator-pane" aria-label="Customer chat simulator">
+        <section class="panel pane simulator-pane" id="simulator-pane" aria-label="Customer chat simulator">
           <div class="pane-head">
             <div class="pane-head-row">
               <h2>Chat simulator</h2>

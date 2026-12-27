@@ -42,6 +42,88 @@ const EVENT_LABELS = {
   transcript_viewed: "Transcript viewed",
 };
 
+const TOKEN_LABELS = {
+  tms_write_discrepancy: "Slot mismatch in TMS",
+  operator_takeover: "Operator takeover",
+  no_customer_reply_after_reminder: "No reply after reminder",
+  customer_opted_out: "Customer opted out (STOP)",
+  write_requires_review: "Manual TMS review",
+  correct_tms_booking: "Correct booking",
+  verify_correction: "Verify correction",
+  manual_tms_review: "Review in TMS",
+  operator_reply: "Send operator reply",
+  handback: "Hand back to automation",
+  deterministic_guardrail_applied: "Guardrail applied",
+  model_fallback: "Model fallback",
+  date_window_constrained: "Date window rule",
+  serviceability_rejected: "Pincode rejected",
+  instruction_attack: "Instruction attack",
+  discount_demand_override: "Discount/refund blocked",
+  discount_demand: "Discount/refund blocked",
+  language_pin: "Language pinned",
+  ungrounded_slot: "Ungrounded slot",
+  ungrounded_day_offset: "Ungrounded date",
+};
+
+const REASON_LABELS = {
+  CUSTOMER_NOT_REACHABLE: "Unreachable",
+  ADDRESS_ISSUE: "Address",
+  COD_NOT_READY: "COD",
+  CUSTOMER_REFUSED: "Refused",
+  FUTURE_DELIVERY_REQUESTED: "Reschedule",
+};
+
+const STATE_PRIORITY = {
+  HUMAN_TAKEOVER: 0,
+  AWAITING_CONFIRMATION: 1,
+  COLLECTING_DETAILS: 2,
+  AWAITING_CUSTOMER: 3,
+  QUEUED: 4,
+  RESOLVED: 5,
+  OPTED_OUT: 6,
+};
+
+function humanToken(raw) {
+  const s = String(raw || "");
+  return TOKEN_LABELS[s] || s.replace(/_/g, " ");
+}
+
+function fmtDue(iso) {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const diffMin = Math.round((parsed.getTime() - Date.now()) / 60000);
+  const abs = Math.abs(diffMin);
+  const span = abs >= 120 ? Math.round(abs / 60) + "h" : abs + "m";
+  return {
+    text: diffMin < 0 ? "Overdue " + span : "Due " + span,
+    overdue: diffMin < 0,
+    urgent: diffMin >= 0 && diffMin <= 10,
+    title: "Contact due " + parsed.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST",
+  };
+}
+
+function formatChatMessage(text) {
+  const s = String(text ?? "");
+  const split = s.indexOf(": {");
+  if (split === -1 || !s.trimEnd().endsWith("}")) return s;
+  const prefix = s.slice(0, split);
+  try {
+    const obj = JSON.parse(s.slice(split + 2));
+    if (obj && typeof obj === "object") {
+      if (obj.date && obj.slot) {
+        return prefix + ": " + obj.date + " · " + obj.slot.charAt(0).toUpperCase() + obj.slot.slice(1);
+      }
+      if (obj.line1 && obj.pincode) {
+        return prefix + ": " + [obj.line1, obj.landmark, obj.city, obj.pincode].filter(Boolean).join(", ");
+      }
+      if (obj.mode === "prepaid") return prefix + ": Switch COD to Prepaid";
+      if (obj.action === "rto" || obj.reason === "Customer requested return") return prefix + ": Return to origin (RTO)";
+    }
+  } catch { /* Keep raw text if suffix is not valid JSON */ }
+  return s;
+}
+
 let statusSeq = 0;
 
 function setStatus(message, tone = "info") {
@@ -198,6 +280,7 @@ async function refreshWorkspace(append = false) {
 
 async function refreshAndReselect(id, reopenExplain = false) {
   const rows = await refreshWorkspace();
+  if (!id) return rows;
   const fresh = rows.find(r => r.id === id);
   if (fresh) {
     renderInspector(fresh);
@@ -403,7 +486,7 @@ function renderExplainPanel(data, target) {
     const isOptOut = handoff.reason === "customer_opted_out";
     const card = el("div", "insp-card " + (isOptOut ? "insp-card-bad" : "insp-card-warn"));
     const head = el("div", "pane-head-row");
-    head.append(el("h3", "", "Automation paused"), makeBadge(handoff.reason || "paused", isOptOut ? "badge-bad" : "badge-warn"));
+    head.append(el("h3", "", "Automation paused"), makeBadge(humanToken(handoff.reason || "paused"), isOptOut ? "badge-bad" : "badge-warn"));
     card.append(head);
     if (handoff.evidence && (handoff.evidence.expected || handoff.evidence.observed)) {
       const cmp = el("div", "compare-grid");
@@ -417,7 +500,7 @@ function renderExplainPanel(data, target) {
     if (Array.isArray(handoff.next_permitted_actions) && handoff.next_permitted_actions.length) {
       const acts = el("div", "tl-meta");
       acts.append(el("span", "mono-label", "NEXT ACTIONS:"));
-      handoff.next_permitted_actions.forEach(a => acts.append(el("span", "tl-chip", a)));
+      handoff.next_permitted_actions.forEach(a => acts.append(el("span", "tl-chip", humanToken(a))));
       card.append(acts);
     }
     target.append(card);
@@ -457,15 +540,15 @@ function renderExplainPanel(data, target) {
   const snap = data.policy_snapshot;
   if (snap) {
     const pMeta = el("div", "tl-meta");
-    if (snap.tone) pMeta.append(el("span", "tl-chip", "tone=" + snap.tone));
-    if (Array.isArray(snap.allowed_actions)) pMeta.append(el("span", "tl-chip", "actions=" + snap.allowed_actions.join(",")));
-    if (Array.isArray(snap.allowed_languages)) pMeta.append(el("span", "tl-chip", "langs=" + snap.allowed_languages.join(",")));
+    if (snap.tone) pMeta.append(el("span", "tl-chip", "Tone: " + snap.tone));
+    if (Array.isArray(snap.allowed_actions)) pMeta.append(el("span", "tl-chip", "Actions: " + snap.allowed_actions.length + " allowed"));
+    if (Array.isArray(snap.allowed_languages)) pMeta.append(el("span", "tl-chip", "Languages: " + snap.allowed_languages.join(", ")));
     provCard.append(pMeta);
   }
   if (Array.isArray(handoff.uncertainty_notes) && handoff.uncertainty_notes.length) {
     const uMeta = el("div", "tl-meta");
     uMeta.append(el("span", "mono-label", "UNCERTAINTY:"));
-    handoff.uncertainty_notes.forEach(note => uMeta.append(el("span", "tl-chip", note)));
+    handoff.uncertainty_notes.forEach(note => uMeta.append(el("span", "tl-chip", humanToken(note))));
     provCard.append(uMeta);
   }
   target.append(provCard);
@@ -473,11 +556,18 @@ function renderExplainPanel(data, target) {
   if (Array.isArray(data.guardrail_overrides) && data.guardrail_overrides.length) {
     const grCard = el("div", "insp-card");
     grCard.append(el("h3", "", "Guardrail overrides (" + data.guardrail_overrides.length + ")"));
-    const grMeta = el("div", "tl-meta");
+    const list = el("div", "override-list");
     for (const ov of data.guardrail_overrides) {
-      grMeta.append(el("span", "tl-chip", ov.rule + ": " + (ov.model_value ?? "—") + " → " + (ov.enforced ?? "—")));
+      const row = el("div", "override-row");
+      row.append(
+        makeBadge(humanToken(ov.rule || "override"), "badge-warn"),
+        el("span", "tl-chip", String(ov.model_value ?? "—")),
+        el("span", "override-arrow", "→"),
+        makeBadge(humanToken(ov.enforced ?? "—"), "badge-ok"),
+      );
+      list.append(row);
     }
-    grCard.append(grMeta);
+    grCard.append(list);
     target.append(grCard);
   }
 
@@ -789,6 +879,10 @@ function renderQueue() {
     if (claimOnly && !row.suspected_fake_attempt) return false;
     if (query && !(row.awb + " " + (row.brand || "") + " " + (row.reason_code || "") + " " + row.state).toLowerCase().includes(query)) return false;
     return true;
+  }).sort((a, b) => {
+    const pa = STATE_PRIORITY[a.state] ?? 4;
+    const pb = STATE_PRIORITY[b.state] ?? 4;
+    return pa !== pb ? pa - pb : 0;
   });
 
   document.getElementById("queue-count").textContent = String(visible.length);
@@ -816,14 +910,21 @@ function renderQueue() {
 
     const eventCount = row.events?.length || 0;
     const meta = el("div", "queue-item-meta");
+    if (row.reason_code) meta.append(el("span", "tl-chip", REASON_LABELS[row.reason_code] || row.reason_code));
     if (row.brand) meta.append(el("span", "", row.brand), el("span", "", "·"));
     meta.append(el("span", "", eventCount === 1 ? "1 event" : eventCount + " events"));
     if (row.suspected_fake_attempt) meta.append(makeBadge("CLAIM", "badge-warn"));
     if (row.suppressed) meta.append(makeBadge("STOP", "badge-bad"));
 
     if (row.owner) meta.append(el("span", "", "Owner: " + row.owner));
-    if (row.contact_due_at) meta.append(el("span", "", "Contact due " +
-      new Date(row.contact_due_at).toLocaleString("en-IN", {timeZone: "Asia/Kolkata"})));
+    const due = row.state === "RESOLVED" || row.suppressed ? null : fmtDue(row.contact_due_at);
+    if (due) {
+      const pill = el("span", "sla-pill", due.text);
+      pill.dataset.overdue = due.overdue ? "true" : "false";
+      pill.dataset.urgent = due.urgent ? "true" : "false";
+      pill.title = due.title;
+      meta.append(pill);
+    }
     button.append(top, meta);
     button.onclick = () => renderInspector(row);
     queue.append(button);
@@ -878,6 +979,8 @@ function setConnectedUi(connected, username = "") {
   sessionChip.textContent = connected ? "Signed in as " + username : "";
   signOutBtn.hidden = !connected;
   loadQueueBtn.className = connected ? "btn btn-secondary btn-sm" : "btn btn-primary";
+  const syncBtn = document.getElementById("sync");
+  if (syncBtn) syncBtn.className = connected ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm";
 }
 
 signOutBtn.onclick = () => {
@@ -889,11 +992,20 @@ signOutBtn.onclick = () => {
   selectedConversationId = "";
   conversationId = "";
   simAwb = "";
+  seenOperatorReplies = 0;
   lastInspector = {};
   for (const id of ["detail", "metrics", "metrics-basis", "kpi-grid", "eval-summary-wrap",
     "outbox", "outbox-table-wrap", "chat", "inspector", "inspector-cards", "awb-suggestions", "brands"]) {
     document.getElementById(id)?.replaceChildren();
   }
+  const chatEl = document.getElementById("chat");
+  if (chatEl) {
+    chatEl.append(el("div", "chat-empty",
+      "Start a chat with a sandbox AWB to test English, Hinglish, Hindi, Tamil, confirmation gates, or STOP suppression."));
+  }
+  document.getElementById("sim-session-badge").textContent = "IDLE";
+  const evalDetails = document.getElementById("eval-summary-details");
+  if (evalDetails) evalDetails.open = false;
   document.getElementById("metrics-updated").textContent = "AWAITING LOAD";
   document.getElementById("outbox-count").textContent = "0 OPS";
   for (const id of ["awb", "message"]) document.getElementById(id).value = "";
@@ -1118,7 +1230,8 @@ document.getElementById("load-brands").onclick = async () => {
 /* --- Chat Simulator --- */
 function bubble(text, sender) {
   const chat = document.getElementById("chat");
-  const line = el("p", sender, text);
+  const display = sender === "agent" ? formatChatMessage(text) : text;
+  const line = el("p", sender, display);
   chat.append(line);
   chat.scrollTop = chat.scrollHeight;
   if (sender === "agent" && document.getElementById("read-aloud").checked && "speechSynthesis" in window) {
@@ -1164,6 +1277,10 @@ document.getElementById("start").onsubmit = async (event) => {
     document.getElementById("sim-session-badge").textContent = "ACTIVE · " + simAwb;
     document.getElementById("inspector-cards").replaceChildren();
     document.getElementById("inspector").textContent = "Conversation " + conversationId;
+    if (authorization) {
+      const wasExplained = Boolean(document.querySelector("#detail .explain-wrap")?.childNodes.length);
+      refreshAndReselect(selectedConversationId, wasExplained).catch(() => {});
+    }
   } catch (error) { setStatus(error.message, "error"); }
 };
 
@@ -1182,6 +1299,10 @@ document.getElementById("send").onsubmit = async (event) => {
     input.value = "";
     lastInspector = result.inspector || {};
     renderInspectorTrace(lastInspector);
+    if (authorization) {
+      const wasExplained = Boolean(document.querySelector("#detail .explain-wrap")?.childNodes.length);
+      refreshAndReselect(selectedConversationId, wasExplained).catch(() => {});
+    }
   } catch (error) { setStatus(error.message, "error"); }
 };
 
@@ -1249,11 +1370,26 @@ document.getElementById("listen").onclick = async () => {
   }
 };
 
+document.querySelectorAll(".guide-card[data-demo-awb]").forEach(btn => {
+  btn.onclick = () => {
+    const input = document.getElementById("awb");
+    input.value = btn.dataset.demoAwb;
+    input.focus();
+  };
+});
+
+document.querySelectorAll(".mobile-pane-tab[data-target]").forEach(btn => {
+  btn.onclick = () => {
+    document.getElementById(btn.dataset.target)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+});
+
 /* --- Segmented Navigation Active State + Scroll Spy + Auto-Open Details --- */
 const segLinks = Array.from(document.querySelectorAll(".seg-link"));
 function setActiveNav(targetId) {
+  const mapped = targetId === "workspace-grid" ? "workspace" : targetId;
   segLinks.forEach(other => {
-    if ((other.getAttribute("href") || "") === "#" + targetId) other.setAttribute("aria-current", "location");
+    if ((other.getAttribute("href") || "") === "#" + mapped) other.setAttribute("aria-current", "location");
     else other.removeAttribute("aria-current");
   });
 }
@@ -1270,8 +1406,8 @@ if ("IntersectionObserver" in window) {
   const observer = new IntersectionObserver(entries => {
     const visible = entries.filter(e => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
     if (visible.length) setActiveNav(visible[0].target.id);
-  }, { rootMargin: "-20% 0px -60% 0px", threshold: [0.1, 0.4] });
-  ["workspace", "metrics-section", "outbox-section", "policies-section"].forEach(id => {
+  }, { rootMargin: "-15% 0px -55% 0px", threshold: [0.05, 0.25, 0.5] });
+  ["workspace", "workspace-grid", "metrics-section", "outbox-section", "policies-section"].forEach(id => {
     const node = document.getElementById(id);
     if (node) observer.observe(node);
   });
