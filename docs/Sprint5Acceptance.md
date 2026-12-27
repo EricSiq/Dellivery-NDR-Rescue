@@ -1,6 +1,12 @@
 # Sprint 5 integration and release evidence
 
-## Final integrated runtime candidate 047a352
+## Final integrated source and audited deployment
+
+Tested source is `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a`. The audited
+deployment is `a79448c72da3c97c8c30aea60db461fc974082b2`, whose application
+code is identical and whose full live workflow was rechecked successfully.
+Later documentation-only deployments do not replace the recorded evidence
+revisions. See [the submission package](../SUBMISSION.md).
 
 Render `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a` passed exact-revision
 readiness and the full live Chrome workflow: twelve KPI cards, tenant-aware

@@ -2,6 +2,8 @@
 
 A FastAPI application for resolving non-delivery reports, confirming customer requests and recording outcomes in the Dellivery TMS. The Ops console and chat simulator are served at `/ui/`.
 
+The [final submission package](SUBMISSION.md) contains the live links, exact tested and audited-deployment revisions, verification results, known limitations and six-minute walkthrough.
+
 The application also keeps a data-minimized conversation ledger in its configured database. Its snapshots contain workflow facts and address-field presence, without customer text or address values. The default retention is seven days. See the [conversation memory design](docs/conversation-memory.md) for access, deletion and privacy limits.
 
 The [memory evaluation](docs/memory-evaluation.md) records the paired synthetic comparison and its limitations.

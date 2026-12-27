@@ -2,11 +2,17 @@
 
 ## Final integrated release acceptance — 27 December 2026
 
-Runtime candidate `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a` is deployed on
-Render as `dep-dcoej2bbc2fs7389quhg`. HTTPS readiness confirmed the exact SHA.
+Tested application source: `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a`
+(initial successful deployment `dep-dcoej2bbc2fs7389quhg`). Audited deployed
+release: `a79448c72da3c97c8c30aea60db461fc974082b2`
+(Render `dep-dcoejugm7kps739b9kng`). The latter adds documentation and evaluation
+evidence with identical application code. Exact-revision readiness and the full
+live workflow passed again on a79448c. See [SUBMISSION.md](SUBMISSION.md) for
+package revision semantics and the submission checklist.
 Both GitHub main and sprint-5-production-readiness contain the integrated
 frontend, including concurrent commit `643ad9f` and inspector guard `f3d2652`.
-This evidence update changes documentation and the evaluation artifact only.
+The submission-package update changes documentation only; any subsequent
+auto-deployment SHA is distinct from these frozen audit evidence revisions.
 
 The full live Chrome workflow passed login, tenant queue and inspection,
 twelve KPI cards, tenant-aware no-send scenario shortcuts, negated timing

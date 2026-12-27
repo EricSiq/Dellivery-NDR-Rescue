@@ -1,5 +1,15 @@
 # AI decisions
 
+## Submission package and revision labels
+
+Added SUBMISSION.md with public links, exact tested source and audited deployed
+revision, scoped test results, limitations and a short walkthrough. The tested
+application source is 047a352; a79448c adds only documentation/evaluation evidence
+and passed a repeat live workflow. The submission package commit is separate.
+Documentation-only auto-deployments may advance readiness SHA without changing
+the application. Preserve the original test provenance rather than relabel it.
+Credentials remain outside Git and belong in the private submission channel.
+
 ## Concurrent frontend integration review
 
 Reviewed commit `643ad9f` with the inspector race guard from `f3d2652`.
