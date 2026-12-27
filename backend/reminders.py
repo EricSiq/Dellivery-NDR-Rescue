@@ -94,6 +94,24 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
                         except (LookupError, PermissionError, ValueError):
                             pass
             elif age >= timedelta(minutes=30) and row.reminder_sent:
+                handoff_events = [*row.events, {"type": "silence_handoff", "at": now.isoformat()}]
+                if get_settings().outbound_voice_enabled:
+                    from backend.voice import is_quiet_hours_ist
+                    settings = get_settings()
+                    if is_quiet_hours_ist(now, settings.quiet_hours_start_ist, settings.quiet_hours_end_ist):
+                        handoff_events.append({
+                            "type": "voice_deferred_quiet_hours",
+                            "at": now.isoformat(),
+                            "rule": "quiet_hours_ist",
+                        })
+                    else:
+                        handoff_events.append({
+                            "type": "voice_call_queued",
+                            "at": now.isoformat(),
+                            "operation": f"voice:{row.id}",
+                            "provider": settings.voice_provider,
+                            "status": "queued",
+                        })
                 res = session.execute(
                     update(Conversation)
                     .where(
@@ -106,7 +124,7 @@ def advance(now=None, tenant=None, identifier=None, sessions=Session):
                     .values(
                         state="HUMAN_TAKEOVER",
                         version=version + 1,
-                        events=[*row.events, {"type": "silence_handoff", "at": now.isoformat()}],
+                        events=handoff_events,
                     ),
                     execution_options={"synchronize_session": False},
                 )

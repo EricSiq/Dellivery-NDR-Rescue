@@ -678,6 +678,18 @@ def voice_eligibility(identifier: str, principal: Principal = Depends(require_vi
         return {"eligible": not row.suppressed and row.state == "AWAITING_CUSTOMER"}
 
 
+@router.post("/conversations/{identifier}/voice-call")
+def trigger_conversation_voice_call(identifier: str, principal: Principal = Depends(require_operator)):
+    from backend.voice import trigger_voice_followup
+    tenant = resolve_tenant(principal)
+    try:
+        return trigger_voice_followup(Session, identifier, tenant)
+    except LookupError:
+        raise HTTPException(404, "Conversation not found") from None
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from None
+
+
 class CohortShipmentInput(BaseModel):
     awb: str = Field(min_length=1, max_length=100)
     status: Literal["PENDING", "DELIVERED", "RTO_CONFIRMED"]

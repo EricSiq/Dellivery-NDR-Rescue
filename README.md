@@ -114,7 +114,7 @@ An optional [Render Blueprint](render.yaml) is included for an isolated sandbox 
 
 ## Feature status
 
-See the **single canonical capability matrix** in [docs/ProductionReadiness.md](docs/ProductionReadiness.md#capability-matrix) for current implementation, local verification, live sandbox verification, and external acceptance status across all subsystems (including migrations `001`–`012`, native WhatsApp Cloud API adapter `backend/whatsapp.py`, bearer RBAC in `AUTH_MODE=production`, receipt-based contact metrics, and inbound browser Web Speech vs. unimplemented outbound PSTN calling).
+See the **single canonical capability matrix** in [docs/ProductionReadiness.md](docs/ProductionReadiness.md#capability-matrix) for current implementation, local verification, live sandbox verification, and external acceptance status across all subsystems (including migrations `001`–`012`, native WhatsApp Cloud API adapter `backend/whatsapp.py`, bearer RBAC in `AUTH_MODE=production`, receipt-based contact metrics, inbound browser Web Speech, and the gated outbound voice follow-up pipeline `backend/voice.py` with simulated `local_fake` adapter — live PSTN carrier dialing remains unimplemented).
 
 ## Live validation
 

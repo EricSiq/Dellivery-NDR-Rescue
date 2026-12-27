@@ -987,6 +987,7 @@ async def dispatch_outbound_batch(
             select(OutboundMessage.id)
             .where(
                 OutboundMessage.status == "QUEUED",
+                OutboundMessage.channel != "voice",
                 or_(OutboundMessage.next_attempt_at.is_(None), OutboundMessage.next_attempt_at <= now),
             )
             .order_by(OutboundMessage.created_at.asc(), OutboundMessage.id.asc())

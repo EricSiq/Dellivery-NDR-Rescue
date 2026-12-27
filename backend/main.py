@@ -43,6 +43,8 @@ def validate_hosted_configuration(config):
         elif config.channel_provider != "local_fake" or config.auth_mode.strip().lower() == "production":
             raise RuntimeError("Production outbound requires a live channel adapter")
     validate_auth_configuration(config)
+    from backend.voice import validate_voice_configuration
+    validate_voice_configuration(config)
     native_webhook = (config.channel_provider == "whatsapp" and config.whatsapp_phone_id
                       and config.whatsapp_app_secret and config.whatsapp_verify_token)
     if (config.messaging_webhooks_enabled and not native_webhook
