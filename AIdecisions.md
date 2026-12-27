@@ -1,5 +1,15 @@
 # AI decisions
 
+## Concurrent frontend integration review
+
+Reviewed commit `643ad9f` with the inspector race guard from `f3d2652`.
+RTO formatting matches the actual confirmed-return reason. Sign-out clears
+search text, state and claim filters and cancels the pending search timer.
+The simulator's 503 recovery guidance now matches both pending and waiting
+reconciliation responses, preserving input and avoiding any automatic resend.
+Browser regressions verify the actual waiting response, a single HTTP attempt,
+retained input, RTO text and sign-out cleanup in the full workflow.
+
 ## Final client-facing release fixes
 
 Use existing tenant-scoped queue data for scenario shortcuts rather than

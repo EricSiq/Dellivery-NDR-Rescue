@@ -83,6 +83,9 @@ def run():
                       if (demoShipment(rows, 'ADDRESS_ISSUE')?.awb !== 'TENANT-AWB-42'
                           || demoShipment(rows, 'COD_NOT_READY'))
                         throw new Error('Demo guide must use eligible tenant shipments only');
+                      if (formatChatMessage('Confirm: {"reason":"Customer confirmed return"}')
+                          !== 'Confirm: Return to origin (RTO)')
+                        throw new Error('RTO confirmation must format the actual TMS reason');
                     }""")
                     page.evaluate("""async () => {
                       const original = refreshWorkspace;
@@ -235,11 +238,35 @@ def run():
                     expect(page.locator("#chat")).to_contain_text("Please contact the delivery desk.")
                     page.get_by_role("button", name="Hand back to automation").click()
                     expect(page.locator("#status")).to_contain_text("Handback complete")
+                    uncertain_requests = []
+
+                    def pending_reconciliation(route):
+                        uncertain_requests.append(route.request.url)
+                        route.fulfill(status=503, content_type="application/json",
+                                      body='{"detail":"TMS write is waiting for reconciliation"}')
+
+                    page.route("**/api/ops/simulator/*/messages", pending_reconciliation)
+                    page.locator("#message").fill("Synthetic uncertain write check")
+                    page.get_by_role("button", name="Send", exact=True).click()
+                    expect(page.locator("#status")).to_contain_text("Recover pending writes")
+                    expect(page.locator("#message")).to_have_value("Synthetic uncertain write check")
+                    assert len(uncertain_requests) == 1, "Uncertain writes must not be retried by the UI"
+                    page.unroute("**/api/ops/simulator/*/messages", pending_reconciliation)
                     page.evaluate("""async () => {
                       const pending = refreshWorkspace();
+                      document.getElementById('queue-search').value = 'sensitive-search';
+                      document.getElementById('queue-state').value = 'HUMAN_TAKEOVER';
+                      document.getElementById('queue-claim-only').checked = true;
+                      window.cancelledSearchRan = false;
+                      queueSearchTimer = setTimeout(() => { window.cancelledSearchRan = true; }, 0);
                       signOutBtn.click();
                       await pending;
+                      await new Promise(resolve => setTimeout(resolve, 10));
+                      if (window.cancelledSearchRan) throw new Error('Sign-out did not cancel pending search');
                     }""")
+                    expect(page.locator("#queue-search")).to_have_value("")
+                    expect(page.locator("#queue-state")).to_have_value("")
+                    expect(page.locator("#queue-claim-only")).not_to_be_checked()
                     expect(page.locator("#detail")).to_be_empty()
                     expect(page.locator("#metrics")).to_be_empty()
                     expect(page.locator("#kpi-grid")).to_be_empty()

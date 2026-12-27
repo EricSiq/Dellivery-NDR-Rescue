@@ -1310,7 +1310,7 @@ document.getElementById("send").onsubmit = async (event) => {
       refreshAndReselect(selectedConversationId, wasExplained).catch(() => {});
     }
   } catch (error) {
-    if (error.status === 503 && String(error.message).includes("pending reconciliation")) {
+    if (error.status === 503 && String(error.message).includes("reconciliation")) {
       setStatus(error.message + " Click Recover pending writes to reconcile.", "warn");
       if (authorization) {
         const wasExplained = Boolean(document.querySelector("#detail .explain-wrap")?.childNodes.length);
