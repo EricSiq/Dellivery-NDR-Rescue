@@ -1,43 +1,41 @@
-# Production readiness
+# Production readiness & canonical capability matrix
 
-Status categories distinguish **foundations** from **runtime-integrated & verified** code and **unverified external gates**. Nothing is approved for live production traffic until staging, provider, security-review, and owner gates are signed off.
+This document holds the **single canonical capability matrix** for the repository. [README.md](../README.md), [TechnicalDecisions.md](TechnicalDecisions.md), and [handover.md](../handover.md) link here instead of maintaining separate status summaries.
 
-## Readiness matrix
+Statuses separate **code implementation** from **local verification**, **live sandbox verification**, and **external production acceptance**. Nothing is approved for live production traffic until provider, bilingual review, security review, staging DR, and owner sign-offs are closed.
 
-| Phase / Capability | Status | Locally tested | PG-Docker verified | Staging verified | Approved for production |
-| --- | --- | :---: | :---: | :---: | :---: |
-| Phase 0 — Baseline & threat model | **Documented** | Yes | N/A | Pending | Pending |
-| Phase 1 — Versioned migrations (`001`–`007`, `backend/migrations.py`, incl. `006_inbound_leases` & `007_inbound_receipts`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 1 — Production bearer auth & RBAC (`backend/auth.py`, `AUTH_MODE=production`) | **Runtime-integrated** (requires PG + DB coordinator) | Yes | Yes | Pending | Pending |
-| Phase 1 — Tenant-scoped encrypted TMS credentials (`backend/tenants.py`) | **Runtime-integrated** (external IdP pending) | Yes | Yes | Pending | Pending |
-| Phase 1 — Redacted JSON logging & `X-Correlation-ID` (`backend/logging_config.py`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 1 — `MultiFernet` key rotation (`backend/crypto.py`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 2 — Outbox/sync leases, fencing tokens, `SKIP LOCKED`, `lock_shipment_xact` (`backend/coordination.py`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 2 — Shared DB rolling TMS rate limiter (`DatabaseRateLimiter` via `get_limiter()`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 2 — Single-tx atomic fenced recovery (`recovery.recover_one_fenced()`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 2 — `conversations.version` CAS on every turn, proposal, confirm, takeover, handback, STOP, discrepancy & reminder | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 2 — Operation-bound timeline corroboration (`tms.effect_landed` with `pre_timeline_count`/`key`) | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 3 — Signed webhook, atomic receipt persistence, sender binding, fenced/receipted inbound processor, outbound worker & local fake (`backend/messaging.py`) | **Runtime-integrated (local fake)** | Yes | Yes | Pending | Pending |
-| Phase 3 — WhatsApp Cloud API adapter and native signed webhook | **Runtime-integrated** (disabled by default) | Yes | Yes | Pending | Pending |
-| Phase 4 — Data inventory, legal holds, retention scheduler, deletion audit (`backend/retention.py`) | **Runtime-integrated** (policy approval pending) | Yes | Yes | Pending | Pending |
-| Phase 5 — Tenant-scoped worker health (`GET /api/ops/health/workers`) & secret scan | **Runtime-integrated** | Yes | Yes | Pending | Pending |
-| Phase 5 — Independent security review & staging DR drill | **Not completed** | N/A | N/A | Pending | Pending |
-| Phase 6 — Canary rollout & kill switch (`OUTBOUND_MESSAGING_ENABLED=false`) | **Config ready** | Yes | Yes | Pending | Pending |
+## Capability matrix
 
-See [Sprint 5 acceptance](Sprint5Acceptance.md) for current integration evidence and remaining gates. The following snapshot records the earlier baseline.
+| Area / Capability | Implemented | Locally verified | Live sandbox verified | Awaiting external acceptance |
+| --- | --- | --- | --- | --- |
+| **Versioned DB schema & migrations (`001`–`012`, incl. `012_provider_latency`)** | Yes (`backend/migrations.py`) | Yes (SQLite + PostgreSQL 16 concurrent upgrades) | Render PostgreSQL running forward-only schema | Production backup/rollback & retention-owner policy |
+| **TMS reads, pagination & 5 confirmed mutations** | Yes (`backend/tms.py`, `backend/eval_api.py`) | Yes (mock fault matrix) | Yes (disposable sandbox 20-case suite & 5-action smoke) | Target production TMS contract & courier app display |
+| **Idempotency, lost-ACK recovery & timeline corroboration** | Yes (`backend/recovery.py`, `tms.effect_landed`) | Yes (timeout/5xx/crash/reconcile tests) | Yes (injected lost ACK in disposable sandbox; local fault demo) | Confirm operation-key timeline evidence in target prod TMS |
+| **Distributed coordination (`SKIP LOCKED`, leases, fencing, shared rate limiter, CAS)** | Yes (`backend/coordination.py`, `COORDINATOR_MODE=database`) | Yes (multi-worker PostgreSQL 16 race & crash tests) | No (Render demo runs single combined service) | Separate hosted web + worker staging soak & failover drill |
+| **Production bearer auth, RBAC & tenant-scoped TMS credentials** | Yes (`backend/auth.py`, `backend/tenants.py`, `AUTH_MODE=production`) | Yes (role, tenant isolation, startup guard tests) | No (public demo uses `AUTH_MODE=demo` Basic Auth) | External IdP/SSO, token issuance & credential rotation |
+| **Multilingual extraction, deterministic templates & guardrails** | Yes (`backend/agent.py`, `backend/rules.py`, `backend/llm.py`, `backend/policy.py`) | Yes (unit tests + clean 300-case local-rules replay; **not** model accuracy) | Yes (hosted Gemini spot checks + `fca0ab0` paired study; Groq mocked only) | Qualified bilingual human fluency review; Groq Enterprise check |
+| **Conversation memory ledger (`conversation_memory`)** | Yes (`backend/memory.py`, 7-day default TTL, delete endpoint) | Yes (data-minimization, TTL, tenant isolation, delete tests) | Yes (paired synthetic studies at `2c65ad7d` & `fca0ab0`) | No statistically reliable hallucination reduction shown yet |
+| **Ops console, queue filters, takeover/handback, XAI & eval snapshot** | Yes (`frontend/`, `backend/ops.py`, `backend/explain.py`) | Yes (Playwright Chromium smoke + XSS/auth/eval-summary tests) | Yes (deployed Chrome smoke on Render; simulator only) | Real 40-person desk usability & accessibility review |
+| **Reminders & silence handoff** | Yes (`backend/reminders.py`, atomic version-guarded + optional enqueue) | Yes (timer, dedup, STOP cancellation, split-worker tests) | Simulated clock & manual trigger only | Live channel reminder delivery & quiet-hours compliance |
+| **Native WhatsApp Cloud API adapter & signed webhook** | Yes (`backend/whatsapp.py`, disabled by default) | Yes (signature, challenge, routing, template, receipt, snapshot tests) | No (flags off in public demo) | Approved Meta templates, dedicated WABA phone, consenting handset delivery & STOP |
+| **Normalized gateway webhook, outbound queue & receipts** | Yes (`backend/messaging.py`, disabled by default) | Yes (atomic receipts, sender binding, fenced inbound/outbound, `503` retry) | No (flags off in public demo) | Live BSP/SMS provider agreement, webhook secret rotation |
+| **Browser voice demo (inbound Web Speech, NOT outbound PSTN)** | Yes (`frontend/app.js`, consent- & state-gated) | Yes (synthetic `SpeechRecognition` in headless smoke) | Yes (headless Chrome speech synthesis events on public URL) | Real microphone consent/recognition; **outbound PSTN calling not implemented** |
+| **Metrics, receipt-based contact SLA & COD cohorts** | Yes (`backend/metrics.py`, `010_pilot_cohorts`) | Yes (unit tests for receipt vs. generated contact, denominators, cost reasons) | Partial (sandbox UI displays metrics; no real provider receipts or invoices) | Real channel/voice invoices & mature 4-week COD cohort outcomes |
+| **Retention, legal holds, deletion audit & `MultiFernet` rotation** | Yes (`backend/retention.py`, `backend/crypto.py`, `RETENTION_ENABLED=false`) | Yes (legal hold, linked deletion, rotation, local PG restore drill) | No (destructive retention disabled on demo) | Owner-approved retention schedule, independent deletion ledger & staging DR drill |
+| **Observability, secret scan & CI/CD** | Yes (`backend/logging_config.py`, `GET /api/ops/health/{workers,operations}`, CI) | Yes (redacted logs, Ruff, secret scan, Docker/split smokes) | `/health/ready` & Ops reads verified on Render | External alerting, on-call ownership, independent security review |
+| **Canary rollout & kill switch** | Config ready (`OUTBOUND_MESSAGING_ENABLED=false`, etc.) | Yes (startup guard tests) | N/A | Owner canary sign-off & staging acceptance |
 
-## Verification snapshot (26 December 2026)
+## Verification snapshot
 
-- Real PostgreSQL 16 Docker run (`TEST_POSTGRES_URL=... uv run pytest -q`): **222 passed, 0 skipped, 1 Starlette deprecation warning** in 40.76s (including concurrent two-worker `SKIP LOCKED`, advisory-lock STOP-vs-confirmation race, atomic fenced recovery, sync checkpoint first-insert races, ordinary-turn CAS races during extraction, atomic webhook receipt persistence/retry, inbound `InboundReceipt` crash recovery, stale-lease rollback, confirming `503` retry backoff, Ops CAS/versioning, worker heartbeats, atomic reminders, tenant credentials, and end-to-end local messaging lifecycle).
-- `node --check frontend/app.js` → passed.
-- `uv run python -m scripts.check_secrets --history` → **0 potential issues**.
-- Demo contracts (`AUTH_MODE=demo`, `ENABLE_EVAL_HOOKS=true`, Basic Auth 403 login behavior) remain preserved. All external/destructive flags default to `false` (`OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, `RETENTION_ENABLED=false`).
+- **Test & verification counts:** Local verification passed **267 passed, 6 skipped** (PostgreSQL tests skipped without `TEST_POSTGRES_URL`; prior PG16 run passed 273 tests — see [Sprint5Acceptance.md](Sprint5Acceptance.md)), `ruff check` passed, `check_secrets --history` reported 0 issues, `node --check frontend/app.js` passed, and headless Chrome `browser_tests.smoke` passed.
+- **Demo isolation defaults:** `AUTH_MODE=demo` and `ENABLE_EVAL_HOOKS=true` apply only to the isolated sandbox deployment. All external/destructive flags default to `false` (`OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, `RETENTION_ENABLED=false`).
+- **Evaluation provenance:** Check `evals/results/latest_summary.json` for `revision`, `revision_sha`, `working_tree_dirty`, `fixture_sha256`, `serviceability_fixture_sha256`, `configuration`, and `environment`. The 300-case replay uses **local rules + simulated TMS** and must not be cited as live LLM accuracy or native fluency.
 
 ## Operational runbooks
 
 ### Kill switch & incident response
 1. Set `OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, and `RETENTION_ENABLED=false` immediately to halt external messaging and automated scrubbing without dropping audit data or active suppression records.
-2. Inspect `GET /api/ops/health/workers` (tenant-scoped) for `stale_workers`, `outbox_needs_review`, `outbox_dead_letter`, and `outbound_failed_or_unknown`.
+2. Inspect `GET /api/ops/health/workers` and `GET /api/ops/health/operations` (tenant-scoped) for `stale_workers`, `outbox_needs_review`, `outbox_dead_letter`, and `outbound_failed_or_unknown`.
 3. Never delete `tms_outbox` rows or replay ambiguous writes under a new `Idempotency-Key`. Always reconcile against TMS state first.
 
 ### Key rotation (`MultiFernet`)
@@ -47,19 +45,20 @@ See [Sprint 5 acceptance](Sprint5Acceptance.md) for current integration evidence
 4. Remove the old key from `ENCRYPTION_PREVIOUS_KEYS` only after confirming decryption works across all active rows and documented backup expiry policy is satisfied.
 
 ### Backup, restore & deletion non-resurrection
-1. Export `deletion_requests` before restoring an older snapshot (or maintain an independent deletion ledger).
-2. After restoring a backup in staging/production, replay `POST /api/ops/deletions` for every `COMPLETED` target ID from the deletion ledger before re-enabling customer traffic.
+1. Export `deletion_requests` and suppression keys before restoring an older snapshot (or maintain an independent deletion ledger).
+2. After restoring a backup in staging/production, replay deletions and suppressions from the ledger before re-enabling customer traffic.
 3. Never lower backup expiry below the legal-hold window; pause `RETENTION_ENABLED=false` during an active incident.
 
 ### Rollback
-1. Revert the application image to the previous known-good revision. Migrations `001`–`007` are strictly additive/forward-compatible so older code continues running without destructive down-migrations.
+1. Verify schema compatibility before reverting the application image. Migrations `001`–`012` are forward-only; preserve a database backup before rollout.
 2. Run `POST /api/ops/recover` or allow fenced recovery workers to reconcile in-flight operations using their original idempotency keys.
 
 ## Decisions still required from owners
 
-- Select the messaging provider (WABA/BSP/SMS), approved templates, consent rules, spend limits, and webhook secret rotation schedule.
+- Approve Meta WhatsApp templates, dedicated pilot phone, consent policy, spend limits, and webhook secret rotation schedule.
 - Select production identity provider / token issuance & rotation process for `PRODUCTION_PRINCIPALS_JSON` and tenant TMS credential provisioning.
 - Approve per-category retention periods (`DATA_INVENTORY`), deletion exceptions, legal holds, backup expiry, and data-owner sign-off.
-- Assign on-call ownership, alert thresholds, staging environment access, independent security review, and canary rollout approval.
+- Complete qualified bilingual human review (`docs/bilingual-review.csv`) and confirm courier app display on the target TMS.
+- Assign on-call ownership, alert thresholds, separate staging web/worker infrastructure, independent security review, and canary rollout approval.
 
 Keep outbound integrations and destructive retention disabled until these gates are signed off.

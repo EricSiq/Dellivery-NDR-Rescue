@@ -1,37 +1,35 @@
-# Technical decisions and implementation status
+# Technical decisions and implementation rationale
 
-Status legend: **Implemented** (active in code & tested), **Partially implemented** (implemented behind a config flag or awaiting an external provider/approval), **Historical** (superseded by the actual build), **Planned** (not yet built). See [ARCHITECTURE.md](../ARCHITECTURE.md), [ProductionReadiness.md](ProductionReadiness.md), and [handover.md](../handover.md) for verified evidence.
+For current implementation status, local verification, live sandbox verification, and remaining external acceptance gates, see the **single canonical capability matrix** in [ProductionReadiness.md](ProductionReadiness.md#capability-matrix). This document preserves **why** each architectural decision was made and notes historical choices that were superseded during implementation.
 
-## Status matrix
-
-| # | Decision | Status | Actual implementation / remaining gap |
+| # | Decision | Status pointer | Key rationale / note |
 | --- | --- | --- | --- |
-| 1 | Delivery order | **Implemented** | Pincode checks, native HI/TA replies, and browser Web Speech demo shipped. Outbound PSTN calling is not implemented. |
-| 2 | Contract | **Implemented** | Exact anonymous eval routes behind `ENABLE_EVAL_HOOKS=true` (forced off in `AUTH_MODE=production`). Demo Basic Auth on Ops in demo mode; RBAC bearer auth in production mode. |
-| 3 | Technology | **Historical** | Original note suggested React. The shipped console is zero-build static HTML/CSS/JS mounted at `/ui/` by FastAPI (see `docs/UIUXDesign.md`). |
-| 4 | Sandbox contract | **Implemented** | Verified against disposable sandbox tenant (`docs/References.md`). |
-| 5 | Ingestion | **Implemented** | On-demand **Sync NDRs** (50/page, `next_page`, persisted checkpoints). Optional 60s poller off by default. |
-| 6 | Quota | **Implemented** | `RateLimiter` (demo/local) and `DatabaseRateLimiter` (`COORDINATOR_MODE=database`, `pg_advisory_xact_lock`, 25 RPM with 5 reserved interactive slots). All TMS callers in `eval_api.py`, `ops.py`, and `recovery.py` route through `get_limiter()`. |
-| 7 | Writes | **Implemented** | Outbox entry persisted atomically with `Idempotency-Key` and Fernet-sealed payload before POST. |
-| 8 | Lost acknowledgments | **Implemented** | GET-before-retry, same key/payload up to 4 POSTs. Uncertain writes require matching shipment state and an operation-keyed timeline event for `SUCCEEDED_RECONCILED`; insufficient evidence requires review. |
-| 9 | Workers | **Implemented** | Durable outbox leasing with `FOR UPDATE SKIP LOCKED` on PostgreSQL, fencing tokens, lease expiry reclaim, and no DB tx held across HTTP in `recovery.recover_one_fenced()` (`COORDINATOR_MODE=database`). |
-| 10 | State ownership | **Implemented** | Deterministic state machine, `STOP` precedence, and `conversations.version` CAS (`transition_conversation_cas()`) enforced on confirmation, `take_over_locked`, `handback`, and `reminders.advance()`. |
-| 11 | Outcome policy | **Implemented** | Explicit confirmation, IST `today..+3` excluding Sunday, rechecked at dispatch. |
-| 12 | Address and payment | **Implemented** | 6-digit + `valid` + `serviceable` check, shipment `address.city` fallback, and **explicit known city conflict check** (`has_city_conflict()`) returning `city_conflict` clarification when pincode response carries a conflicting city. |
-| 13 | Language and extraction | **Implemented** | Script hints + structured JSON (`classification-v2`), Gemini → Groq → local rules. Template-only replies. Live Groq Enterprise access remains unverified. |
-| 14 | Opt-out and reminders | **Partially implemented** | `STOP` suppression persisted immediately across all states. `reminders.advance()` uses atomic `version`-guarded conditional updates (safe across workers) and conditionally enqueues to `outbound_messages` when `OUTBOUND_MESSAGING_ENABLED=true`. Real WABA/SMS BSP delivery and approval remain pending. |
-| 15 | PII and guardrails | **Implemented** | `PRIVATE{n}TOKEN` masking, promise filters, `MultiFernet` key rotation (`backend/crypto.py`), and data-minimized `conversation_memory`. Legal/data-owner sign-off for real customer data remains pending. |
-| 16 | Access | **Partially implemented** | Demo Basic Auth in `AUTH_MODE=demo`; tenant-scoped bearer RBAC (`viewer`, `operator`, `admin`, `service`) in `AUTH_MODE=production`. External IdP/SSO integration remains pending. |
-| 17 | Metrics | **Implemented** | Distinct AWB metrics, terminal delivery rate denominators, SLA and estimated cost bases (`backend/metrics.py`). Pilot RTO requires full COD denominator. |
-| 18 | Observability | **Implemented** | Redacted JSON logging + `X-Correlation-ID` (`backend/logging_config.py`) and tenant-scoped `GET /api/ops/health/workers`. External alerting/on-call wiring remains pending. |
+| 1 | Delivery order | See [capability matrix](ProductionReadiness.md#capability-matrix) | Pincode checks, native HI/TA replies, and inbound browser Web Speech demo shipped. Outbound PSTN calling is not implemented. |
+| 2 | Contract | See [capability matrix](ProductionReadiness.md#capability-matrix) | Exact anonymous eval routes behind `ENABLE_EVAL_HOOKS=true` (forced off in `AUTH_MODE=production`). Demo Basic Auth in demo mode; RBAC bearer auth in production mode. |
+| 3 | Technology | **Historical** | Original note suggested React. Shipped console is zero-build static HTML/CSS/JS mounted at `/ui/` by FastAPI (`docs/UIUXDesign.md`). |
+| 4 | Sandbox contract | See [capability matrix](ProductionReadiness.md#capability-matrix) | Disposable sandbox tenant contract documented in `docs/References.md`. |
+| 5 | Ingestion | See [capability matrix](ProductionReadiness.md#capability-matrix) | On-demand **Sync NDRs** (50/page, `next_page`, persisted checkpoints). Optional 60s poller off by default. |
+| 6 | Quota | See [capability matrix](ProductionReadiness.md#capability-matrix) | `RateLimiter` (local) and `DatabaseRateLimiter` (`COORDINATOR_MODE=database`, `pg_advisory_xact_lock`, 25 RPM with 5 reserved interactive slots). |
+| 7 | Writes | See [capability matrix](ProductionReadiness.md#capability-matrix) | Outbox entry persisted atomically with `Idempotency-Key` and Fernet-sealed payload before POST. |
+| 8 | Lost acknowledgments | See [capability matrix](ProductionReadiness.md#capability-matrix) | GET-before-retry, same key/payload up to 4 POSTs. Uncertain writes require matching state and operation-keyed timeline event for `SUCCEEDED_RECONCILED`. |
+| 9 | Workers | See [capability matrix](ProductionReadiness.md#capability-matrix) | Durable outbox leasing with `FOR UPDATE SKIP LOCKED` on PostgreSQL, fencing tokens, lease expiry reclaim, no DB tx across HTTP. |
+| 10 | State ownership | See [capability matrix](ProductionReadiness.md#capability-matrix) | Deterministic state machine, `STOP` precedence, `conversations.version` CAS (`transition_conversation_cas()`). |
+| 11 | Outcome policy | See [capability matrix](ProductionReadiness.md#capability-matrix) | Explicit confirmation (plus `CONFIRM <code>` on live WhatsApp), IST `today..+3` excluding Sunday, rechecked at dispatch. |
+| 12 | Address and payment | See [capability matrix](ProductionReadiness.md#capability-matrix) | 6-digit + `valid` + `serviceable` check, shipment `address.city` fallback, explicit `has_city_conflict()` clarification. |
+| 13 | Language and extraction | See [capability matrix](ProductionReadiness.md#capability-matrix) | Script hints + structured JSON (`classification-v2`), Gemini → Groq → local rules. Template-only replies. See [ModelCard.md](ModelCard.md). |
+| 14 | Opt-out and reminders | See [capability matrix](ProductionReadiness.md#capability-matrix) | Immediate `STOP` suppression across all states (normalized phone keys in `008`/`011`). Native WhatsApp adapter (`backend/whatsapp.py`) is implemented behind flags; approved templates and handset delivery await external acceptance. |
+| 15 | PII and guardrails | See [capability matrix](ProductionReadiness.md#capability-matrix) | `PRIVATE{n}TOKEN` masking, promise filters, `MultiFernet` rotation (`backend/crypto.py`), data-minimized `conversation_memory`. |
+| 16 | Access | See [capability matrix](ProductionReadiness.md#capability-matrix) | Demo Basic Auth in `AUTH_MODE=demo`; tenant-scoped bearer RBAC (`viewer`, `operator`, `admin`, `service`) in `AUTH_MODE=production`. External IdP/SSO remains pending. |
+| 17 | Metrics | See [capability matrix](ProductionReadiness.md#capability-matrix) | Distinct AWB metrics separating generated openings from receipt-confirmed contacts, terminal delivery rate denominators, and explicit missing-input cost reasons (`backend/metrics.py`). |
+| 18 | Observability | See [capability matrix](ProductionReadiness.md#capability-matrix) | Redacted JSON logging + `X-Correlation-ID` (`backend/logging_config.py`), worker and operational health endpoints. External alerting pending. |
 | 19 | Infrastructure | **Historical** | Render free tier is already deployed (`docs/Deployment.md`). Cold start ~28s, warm ~109 ms. Free PostgreSQL expires after 30 days. |
-| 20 | Acceptance | **Partially implemented** | 200+ local & real PostgreSQL 16 tests, 300-case deterministic replay, 20-case sandbox integration, and secret scan pass. Staging DR drill, live BSP trial, and independent security review remain pending. |
+| 20 | Acceptance | See [capability matrix](ProductionReadiness.md#capability-matrix) | Tracked with clean-checkout evaluation provenance (`evals/results/latest_summary.json`) and separate live-model studies (`docs/Sprint5Acceptance.md`, `docs/memory-evaluation.md`). |
 
 ---
 
 ## Original pre-implementation rationale (reference)
 
-The notes below preserve the original design intent before implementation. Refer to the status matrix above and [ARCHITECTURE.md](../ARCHITECTURE.md) for current behavior.
+The notes below preserve the original design intent before implementation.
 
 ### Priority and scope
 
@@ -63,4 +61,4 @@ The notes below preserve the original design intent before implementation. Refer
 17. **Metrics.** Keep explicit denominators and separate scheduled reattempts from confirmed deliveries.
 18. **Observability.** Structured metadata, correlation IDs, redacted logs, worker health, and zero raw PII/credentials in telemetry.
 19. **Infrastructure.** Render is deployed for the sandbox demo; keep poller off by default.
-20. **Acceptance.** Track implemented, locally tested, PG-verified, staging-verified, and production-approved gates separately in [ProductionReadiness.md](ProductionReadiness.md).
+20. **Acceptance.** Track implemented, locally tested, live-sandbox-verified, and externally-accepted gates separately in the [canonical capability matrix](ProductionReadiness.md#capability-matrix).

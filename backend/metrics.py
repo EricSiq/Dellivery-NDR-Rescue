@@ -127,6 +127,21 @@ def calculate(session, tenant):
     total = None
     if not unpriced and not uncertain_messages and settings.chat_message_cost_inr is not None and settings.pilot_fixed_cost_inr is not None:
         total = model_cost + message_count * settings.chat_message_cost_inr + settings.pilot_fixed_cost_inr
+    cost_per_rescue = total / len(delivered) if total is not None and delivered else None
+    cost_reason = None
+    if cost_per_rescue is None:
+        missing = []
+        if unpriced:
+            missing.append("unpriced model turns")
+        if uncertain_messages:
+            missing.append("unknown send status")
+        if settings.chat_message_cost_inr is None:
+            missing.append("missing chat rate")
+        if settings.pilot_fixed_cost_inr is None:
+            missing.append("missing fixed cost")
+        if not delivered:
+            missing.append("no observed delivered rescues")
+        cost_reason = "; ".join(missing) or "missing cost inputs"
     return {
         "cod_cohorts": cohorts,
         "receipt_contacted_shipments": len(delivered_contacts),
@@ -150,7 +165,8 @@ def calculate(session, tenant):
         "median_resolution_minutes": median(elapsed) if elapsed else None,
         "estimated_model_inr": None if unpriced else model_cost,
         "estimated_total_inr": total,
-        "estimated_inr_per_delivered_rescue": total / len(delivered) if total is not None and delivered else None,
+        "estimated_inr_per_delivered_rescue": cost_per_rescue,
+        "delivered_rescue_cost_reason": cost_reason,
         "provider_breakdown": provider_counts,
         "fallback_rate": fallback_turns / scored_turns if scored_turns else None,
         "guardrail_overrides": guardrail_counts,

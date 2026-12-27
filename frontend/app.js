@@ -21,7 +21,7 @@ const loadQueueBtn = document.getElementById("load-queue-btn");
 
 const EVENT_LABELS = {
   ndr_ingested: "NDR ingested",
-  opening: "Opening sent",
+  opening: "Opening generated",
   turn: "Customer turn",
   action_proposed: "Action proposed",
   policy_outcome: "Policy check",
@@ -224,22 +224,32 @@ function renderMetrics(data) {
   const rate = data.observed_scheduled_delivery_rate === null || data.observed_scheduled_delivery_rate === undefined
     ? "—" : (data.observed_scheduled_delivery_rate * 100).toFixed(0) + "%";
   const contactHint = data.first_contact_samples
-    ? `${data.first_contact_under_2min} <2m · ${data.first_contact_under_30min} <30m`
-    : "No SLA samples";
+    ? `Simulator/queue only · ${data.first_contact_under_2min} <2m · ${data.first_contact_under_30min} <30m`
+    : "Simulator/queue only · no samples";
+  const receiptHint = data.receipt_contacted_shipments
+    ? `${data.receipt_contact_under_30min ?? 0} <30m · median ${data.receipt_contact_median_minutes === null || data.receipt_contact_median_minutes === undefined ? "—" : fmtNumber(data.receipt_contact_median_minutes, 1) + "m"}`
+    : "No provider delivery receipts";
   const costVal = data.estimated_model_inr === null || data.estimated_model_inr === undefined
     ? "unpriced" : "₹" + fmtNumber(data.estimated_model_inr, 2);
+  const rescueCostMissing = data.estimated_inr_per_delivered_rescue === null || data.estimated_inr_per_delivered_rescue === undefined;
+  const rescueCostVal = rescueCostMissing ? "unavailable" : "₹" + fmtNumber(data.estimated_inr_per_delivered_rescue, 2);
+  const rescueCostHint = rescueCostMissing
+    ? (data.delivered_rescue_cost_reason || "Missing outcome or cost inputs")
+    : "Observed delivered rescues (excl. voice)";
 
   const cards = [
-    ["Contacted", fmtNumber(data.contacted), "Distinct AWBs"],
+    ["Opening generated", fmtNumber(data.contacted), "Distinct AWBs · not receipt"],
+    ["Receipt-confirmed contact", fmtNumber(data.receipt_contacted_shipments ?? 0), receiptHint],
     ["Resolved", fmtNumber(data.resolved), "Workflow closed"],
     ["Scheduled", fmtNumber(data.scheduled), "Reattempt verified"],
     ["Observed delivered", fmtNumber(data.observed_delivered_rescues), "TMS DELIVERED"],
     ["RTO confirmed", fmtNumber(data.observed_rto_confirmed), "TMS RTO_CONFIRMED"],
     ["Delivery rate", rate, `${data.scheduled_with_terminal_outcome ?? 0} terminal outcomes`],
-    ["Median 1st contact", data.median_first_contact_minutes === null ? "—" : fmtNumber(data.median_first_contact_minutes, 1) + "m", contactHint],
+    ["Median opening time", data.median_first_contact_minutes === null ? "—" : fmtNumber(data.median_first_contact_minutes, 1) + "m", contactHint],
     ["Median resolve time", data.median_resolution_minutes === null ? "—" : fmtNumber(data.median_resolution_minutes, 1) + "m", "Minutes to RESOLVED"],
     ["Opted out", fmtNumber(data.opted_out), "STOP suppressed"],
-    ["Est. model cost", costVal, "INR estimated"],
+    ["Est. model cost", costVal, "Model tokens only (excl. chat/voice)"],
+    ["Est. ₹ / delivered rescue", rescueCostVal, rescueCostHint],
   ];
 
   grid.replaceChildren(...cards.map(([label, value, hint]) => {

@@ -126,7 +126,8 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
     message_count = 0
     language_confusion = Counter()
     if not settings.gemini_api_key and not settings.groq_api_key:
-        counts["warning"] = "No model credentials configured. Results are a pipeline smoke check."
+        counts["warning"] = ("No model credentials configured: local rules replay against simulated TMS. "
+                             "Does not measure live model accuracy or native-language fluency.")
     original_eval_hooks, original_encryption_key = settings.enable_eval_hooks, settings.encryption_key
     settings.enable_eval_hooks = True
     settings.encryption_key = Fernet.generate_key().decode()
@@ -228,13 +229,18 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
         eval_api.limiter = original_limiter
         settings.enable_eval_hooks = original_eval_hooks
         settings.encryption_key = original_encryption_key
+    import platform
+    import re
     import subprocess
+    import sys
     from backend.explain import POLICY_VERSION
     from backend.llm import PROMPT_VERSION
     try:
         revision = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+        revision_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     except (OSError, subprocess.SubprocessError):
         revision = "unknown"
+        revision_sha = "unknown"
     counts["fixture_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     counts["serviceability_fixture_sha256"] = hashlib.sha256(serviceability_path.read_bytes()).hexdigest()
     try:
@@ -243,11 +249,27 @@ async def run_at_fixed_date(path: Path, limit: int | None, stratified: int | Non
     except (OSError, subprocess.SubprocessError):
         counts["working_tree_dirty"] = None
     image_digest = os.environ.get("RELEASE_IMAGE_DIGEST", "")
-    import re
     counts["image_digest"] = image_digest if re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest) else None
+    counts["environment"] = {
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "model_configured": bool(settings.gemini_api_key or (settings.groq_api_key and settings.groq_model)),
+    }
+    counts["configuration"] = {
+        "eval_mode": "local_mock_tms",
+        "coordinator_mode": settings.coordinator_mode,
+        "memory_enabled": settings.memory_enabled,
+        "memory_retention_days": settings.memory_retention_days,
+        "llm_timeout_seconds": settings.llm_timeout_seconds,
+        "gemini_rpm": settings.gemini_rpm,
+        "groq_rpm": settings.groq_rpm,
+        "chat_message_cost_inr": settings.chat_message_cost_inr,
+        "pilot_fixed_cost_inr": settings.pilot_fixed_cost_inr,
+    }
     counts["reference_clock"] = "2026-12-21 IST"
     counts["eval_version"] = "eval-v2"
     counts["revision"] = revision
+    counts["revision_sha"] = revision_sha
     counts["policy_version"] = POLICY_VERSION
     counts["prompt_version"] = PROMPT_VERSION
     counts["model"] = (settings.gemini_model if settings.gemini_api_key
@@ -275,12 +297,15 @@ if __name__ == "__main__":
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--limit", type=int)
     selection.add_argument("--stratified", type=int, help="Select a repeatable language/action slice")
+    parser.add_argument("--suite", type=str, default=None, help="Optional suite label recorded in JSON summary")
     parser.add_argument("--output", type=Path, help="Optional path to save sanitized JSON summary")
     parser.add_argument("--require-all-verified", action="store_true", help="Exit nonzero if any case fails or errors")
     args = parser.parse_args()
     if (args.limit is not None and args.limit < 1) or (args.stratified is not None and args.stratified < 1):
         parser.error("Selection size must be positive")
     result = asyncio.run(run(args.fixtures, args.limit, args.stratified))
+    if args.suite:
+        result["suite"] = args.suite
     output = json.dumps(result, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

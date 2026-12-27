@@ -1,6 +1,8 @@
 # Conversation memory evaluation
 
-## Expanded multilingual study
+> **Latest study & model summary:** See the newer hosted multilingual study at `fca0ab0` in [Sprint5Acceptance.md](Sprint5Acceptance.md#live-multilingual-study-at-fca0ab0) (`evals/results/release_fca0ab0_multilingual.json` and `evals/results/release_fca0ab0_actions.json`) and the consolidated [Model Management Card](ModelCard.md). **Neither the earlier `2c65ad7d` run below nor the newer `fca0ab0` study establishes a reliable reduction in hallucinations from the memory ledger.**
+
+## Expanded multilingual study (historical `2c65ad7d`, 25 December 2026)
 
 The expanded study uses 64 synthetic two-turn scenarios, balanced across English,
 Hinglish, Devanagari Hindi and Tamil. Each language has ten scheduling scenarios

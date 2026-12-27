@@ -10,7 +10,7 @@ The [production implementation prompt](docs/ProductionImplementationPrompt.md)
 and [readiness assessment](docs/ProductionReadiness.md) define the phased build
 and remaining owner decisions.
 
-The [Sprint 5 acceptance guide](docs/Sprint5Acceptance.md) covers native WhatsApp setup, verification and release gates.
+The [Sprint 5 acceptance guide](docs/Sprint5Acceptance.md) covers native WhatsApp setup, verification and release gates. The [model management card](docs/ModelCard.md) summarizes model versions, masking boundary, evaluation results, limitations, and rollback.
 
 ## Run locally
 
@@ -37,7 +37,7 @@ Set `DEMO_LOCAL_TMS=false` and use a disposable sandbox `DEMO_TMS_KEY` for Ops. 
 
 Set `GEMINI_API_KEY` and optionally `GROQ_API_KEY` and `GROQ_MODEL` for model-assisted extraction. The default Groq model is Llama 3.3 70B, which requires account access to the Enterprise offering. Verify the selected models and quotas on the actual accounts. Without credentials the application uses conservative local rules. The model receives a tokenized prompt, and confirmed address values are restored locally. Configure provider RPM, concurrency, timeout and cooldown through the variables in `.env.example`. Optional INR-per-million input/output rates enable estimated model-cost reporting. The eval report also uses configured chat and fixed cost allocations to estimate INR per scheduled reattempt. Confirm provider terms before using any non-synthetic data.
 
-Use **Refresh delivery outcomes** to read up to 50 shipments with successful interventions from TMS on demand. Metrics count distinct AWBs and only count observed `DELIVERED` shipments as delivered rescues. The scheduled delivery rate excludes pending outcomes. First-contact SLA uses the generated opening and the TMS `attempted_at` timestamp, when available. Configure `CHAT_MESSAGE_COST_INR` and `PILOT_FIXED_COST_INR` for an estimated cost calculation. The estimate excludes untracked voice costs and remains unavailable when model prices are missing. A pilot-wide RTO rate requires the full COD shipment denominator.
+Use **Refresh delivery outcomes** to read up to 50 shipments with successful interventions from TMS on demand. Metrics count distinct AWBs and only count observed `DELIVERED` shipments as delivered rescues. The scheduled delivery rate excludes pending outcomes. **Opening generated** and **Median opening time** measure simulator/queue generation time only; **Receipt-confirmed contact** requires provider delivery receipts (`DELIVERED`/`READ`). Configure `CHAT_MESSAGE_COST_INR` and `PILOT_FIXED_COST_INR` for an estimated cost calculation. **Est. ₹ / delivered rescue** remains `unavailable` (with the missing-input reason) when model prices, sends, chat/fixed rates, or observed `DELIVERED` outcomes are missing. A pilot-wide RTO rate requires the full COD shipment denominator.
 
 The queue shows a masked timeline. Select a conversation and choose **Reveal transcript** to view its encrypted messages in the authenticated demo console. Access is recorded and the response is not cached. Use synthetic data and define retention and deletion controls before handling real customer messages.
 
@@ -67,7 +67,7 @@ The opt-in command `uv run python -m evals.live_integration --execute-live` crea
 
 ## Deployment
 
-Build the included Dockerfile or run `uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1`. Configure secrets through the host. Check `/health/live` and `/health/ready`, then measure cold and warm eval latency on the actual host. The single-replica demo uses local coordination by default (`COORDINATOR_MODE=local`); production multi-replica deployments require PostgreSQL and `COORDINATOR_MODE=database` (migrations `001`–`007`, advisory locks, leases, and fencing tokens).
+Build the included Dockerfile or run `uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 1`. Configure secrets through the host. Check `/health/live` and `/health/ready`, then measure cold and warm eval latency on the actual host. The single-replica demo uses local coordination by default (`COORDINATOR_MODE=local`); production multi-replica deployments require PostgreSQL and `COORDINATOR_MODE=database` (forward-only migrations `001`–`012`, advisory locks, leases, and fencing tokens).
 
 For a local image smoke, run `docker build -t dellivery-ndr-rescue:local-check .` followed by `uv run python -m evals.container_smoke`. The test starts and removes its own synthetic container.
 
@@ -79,16 +79,7 @@ An optional [Render Blueprint](render.yaml) is included for an isolated sandbox 
 
 ## Feature status
 
-| Feature | Status |
-| --- | --- |
-| TMS reads, pagination and confirmed writes | Implemented and tested against disposable sandbox |
-| Idempotency and lost-ACK reconciliation | Implemented with persistent attempt counts and recovery |
-| English, Hinglish, Hindi and Tamil | Local rules and templates implemented; paced synthetic Gemini checks passed for all four languages |
-| Ops queue, takeover, handback, policy editor (tone/actions/languages) and inspector | Implemented with brand/reason/claim filters, `Load more` pagination, chat-bubble transcripts, and explainability |
-| Reminder and silence handoff | Timed local events across `AWAITING_CUSTOMER`, `COLLECTING_DETAILS`, and `AWAITING_CONFIRMATION` (atomic transactional enqueue when `OUTBOUND_MESSAGING_ENABLED=true`; live BSP provider adapter remains unimplemented) |
-| Browser voice (NOT outbound PSTN) | Consent- and state-gated **inbound browser Web Speech** input and optional speech synthesis in the simulator; automated outbound PSTN/SIP calling for silent non-responders is **not implemented** |
-| Cost tracking | On-demand delivery observations, `Median resolve time`, `RTO confirmed`, and estimated cost with configured rates; excludes untracked voice costs |
-| Public hosting | Render console and readiness verified; disposable-tenant public write-back and STOP smoke passed |
+See the **single canonical capability matrix** in [docs/ProductionReadiness.md](docs/ProductionReadiness.md#capability-matrix) for current implementation, local verification, live sandbox verification, and external acceptance status across all subsystems (including migrations `001`–`012`, native WhatsApp Cloud API adapter `backend/whatsapp.py`, bearer RBAC in `AUTH_MODE=production`, receipt-based contact metrics, and inbound browser Web Speech vs. unimplemented outbound PSTN calling).
 
 ## Live validation
 
@@ -106,12 +97,16 @@ After 20 minutes without application requests, the first readiness response on r
 
 Run `uv run python -m evals.live_models --provider gemini --execute-live --delay-seconds 7` with the provider key in the environment. The checks use synthetic messages. The live cost harness is `uv run python -m evals.live_cost --execute-live` and requires explicit INR token rates and messaging and fixed-cost allocations.
 
-### Unit economics: model-only vs. all-in pilot range
+### Unit economics: separate denominators and unvalidated ceilings
 
-| Basis | Value | Notes |
+| Metric / Basis | Value | Denominator & Evidence Status |
 | --- | --- | --- |
-| Measured model-only sample (25 Dec 2026) | **₹0.02273** / scheduled reattempt | 4 synthetic Gemini 3.5 Flash-Lite reattempts ($0.30/M input, $2.50/M output at ₹92.75/USD). Messaging, voice & fixed costs set to ₹0. See [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and [reference FX](https://currencyrate.live/usd-inr). |
-| Illustrative all-in target range (pilot brief) | **₹1.50 – ₹3.00** / rescued shipment | Budget target adding WhatsApp BSP session fees (~₹0.80–₹1.20), retry/template overhead, and optional voice fallback — vs. **₹150–₹200** saved per avoided RTO. Actual invoices will vary. |
+| Historical model-only sample (25 Dec 2026) | **₹0.02273** / *scheduled reattempt* | Synthetic sample of 4 Gemini 3.5 Flash-Lite reattempts ($0.30/M input, $2.50/M output at ₹92.75/USD; messaging, voice, and fixed costs = ₹0). **Not** a delivered rescue and **not** an invoice. See [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and [reference FX](https://currencyrate.live/usd-inr). |
+| All-in cost per *observed delivered rescue* | **Unavailable** | Requires live channel/BSP invoices, voice/fixed cost allocations, and mature TMS `DELIVERED` observations. Exposed on the console via `estimated_inr_per_delivered_rescue` with an explicit missing-input reason. |
+| Internal scoping assumption (not client target) | ₹1.50 – ₹3.00 / rescued shipment | Earlier illustrative estimate adding assumed WhatsApp session fees and retry/voice overhead. **Unvalidated** against actual invoices. |
+| Client escalation ceiling / RTO freight cost | < ₹10 ceiling; ₹150–₹200 RTO freight | Stated in the client brief/transcript as pilot targets/benchmarks. Neither the < ₹10 all-in ceiling nor avoided-RTO savings have been validated in a live pilot cohort. |
+
+A **scheduled reattempt** is not an **observed delivered rescue**. Do not compare ₹0.02273 directly against ₹1.50–₹3.00 or ₹10 without matching denominators and including all channel, voice, and fixed costs.
 
 ## Walkthrough
 
@@ -122,8 +117,8 @@ Run `uv run python -m evals.live_models --provider gemini --execute-live --delay
 | Interview prompt | Key talking points |
 | --- | --- |
 | **Wrong reschedule (Ops head role-play)** | Show the immutable audit timeline (`action_proposed` → `customer_confirmation` → `write_discrepancy` with expected vs. observed slot), explain why automation paused into `HUMAN_TAKEOVER` rather than double-booking, verify the TMS correction, and preserve the original discrepancy event. |
-| **Scoping trade-offs** | Single-worker FastAPI + process-local locks/rate limiter kept the 5-day pilot deployable on Render free tier; browser Web Speech demonstrates voice UX while deferring outbound PSTN/WABA BSP/SSO/Alembic migrations to Phase 2. |
-| **Week-1 rollout metrics** | Contacted NDRs, resolved count, median 1st contact (`< 2 min` automated), median time to resolve (`< 2 hr`), observed `DELIVERED` rate among terminal scheduled outcomes, confirmed RTO rate, and ₹ per delivered rescue with explicit denominators. |
+| **Scoping trade-offs** | Sandbox demo runs single-worker FastAPI on Render free tier with `AUTH_MODE=demo` and `OUTBOUND_MESSAGING_ENABLED=false`; production RBAC, PostgreSQL coordination, migrations `001`–`012`, and the native WhatsApp adapter (`backend/whatsapp.py`) are implemented behind flags while outbound PSTN, approved templates, IdP/SSO, and live pilot acceptance remain open. |
+| **Week-1 rollout metrics** | Opening generated vs. receipt-confirmed contact (`< 30 min` client target), resolved count, median resolution time (`< 2 hr` target), observed `DELIVERED` rate among terminal scheduled outcomes, confirmed RTO rate, and ₹ per **observed delivered rescue** (unavailable until invoices and mature outcomes exist). |
 
 ## AI usage log
 

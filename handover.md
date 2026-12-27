@@ -1,5 +1,13 @@
 # Handover
 
+For current implementation, local verification, live sandbox verification, and remaining external acceptance status across all subsystems, use the **single canonical capability matrix** in [docs/ProductionReadiness.md](docs/ProductionReadiness.md#capability-matrix). For model governance, masking, evaluation limits, and rollback, see [docs/ModelCard.md](docs/ModelCard.md).
+
+## Client-facing presentation tightening — 27 December 2026
+
+- **Dashboard metrics & economics (`backend/metrics.py`, `frontend/`):** Renamed `Contacted` → `Opening generated`, `Median 1st contact` → `Median opening time` (`Simulator/queue only`), and `EVENT_LABELS.opening` → `Opening generated`; added dedicated `Receipt-confirmed contact` card (requiring provider `DELIVERED`/`READ` receipts) and `Est. ₹ / delivered rescue` card (displaying `unavailable` with explicit `delivered_rescue_cost_reason` when rates, sends, or observed `DELIVERED` outcomes are missing).
+- **Documentation reconciliation:** Corrected unsupported claims in [docs/discovery.md](docs/discovery.md) (2,000 events vs. brands, unestablished baselines, ₹1.50–₹3.00 as internal assumption, Sunday rejection vs. auto-skip), reconciled [README.md](README.md) (native `backend/whatsapp.py`, migrations `001`–`012`, separate unit-economics denominators), linked [docs/TechnicalDecisions.md](docs/TechnicalDecisions.md) to the canonical matrix, added [docs/ModelCard.md](docs/ModelCard.md), linked the newer `fca0ab0` study prominently from [docs/memory-evaluation.md](docs/memory-evaluation.md), and expanded [docs/JudgeWalkthrough.md](docs/JudgeWalkthrough.md) with fresh synthetic AWBs and four distinct evidence layers.
+- **Evaluation provenance:** Upgraded `evals/run_eval.py` to record `revision_sha`, `environment`, `configuration`, `--suite`, and explicit local-rules warning without secrets. Re-run from a clean committed checkout to keep `working_tree_dirty: false`.
+
 ## Current submission candidate
 
 The candidate `a6bc748` is deployed and verified through HTTPS readiness.

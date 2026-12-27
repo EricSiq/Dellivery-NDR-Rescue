@@ -252,21 +252,23 @@
         <div class="section-head">
           <div>
             <h2>Pilot outcomes</h2>
-            <p class="muted-note">Observed TMS status only. Scheduled reattempts are never counted as delivered.</p>
+            <p class="muted-note">Observed TMS status only. Scheduled reattempts are never counted as delivered. Generated openings are separate from provider delivery receipts.</p>
           </div>
           <span class="mono-label" id="metrics-updated">AWAITING LOAD</span>
         </div>
         <div class="kpi-grid" id="kpi-grid">
-          <div class="kpi-card"><span class="kpi-label">Contacted</span><strong class="kpi-value">—</strong><span class="kpi-hint">Distinct AWBs</span></div>
+          <div class="kpi-card"><span class="kpi-label">Opening generated</span><strong class="kpi-value">—</strong><span class="kpi-hint">Distinct AWBs · not receipt</span></div>
+          <div class="kpi-card"><span class="kpi-label">Receipt-confirmed contact</span><strong class="kpi-value">—</strong><span class="kpi-hint">Provider delivery receipts</span></div>
           <div class="kpi-card"><span class="kpi-label">Resolved</span><strong class="kpi-value">—</strong><span class="kpi-hint">Workflow closed</span></div>
           <div class="kpi-card"><span class="kpi-label">Scheduled</span><strong class="kpi-value">—</strong><span class="kpi-hint">Reattempt verified</span></div>
           <div class="kpi-card"><span class="kpi-label">Observed delivered</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS DELIVERED</span></div>
           <div class="kpi-card"><span class="kpi-label">RTO confirmed</span><strong class="kpi-value">—</strong><span class="kpi-hint">TMS RTO_CONFIRMED</span></div>
           <div class="kpi-card"><span class="kpi-label">Delivery rate</span><strong class="kpi-value">—</strong><span class="kpi-hint">Terminal outcomes</span></div>
-          <div class="kpi-card"><span class="kpi-label">Median 1st contact</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes from NDR</span></div>
+          <div class="kpi-card"><span class="kpi-label">Median opening time</span><strong class="kpi-value">—</strong><span class="kpi-hint">Simulator/queue only</span></div>
           <div class="kpi-card"><span class="kpi-label">Median resolve time</span><strong class="kpi-value">—</strong><span class="kpi-hint">Minutes to RESOLVED</span></div>
           <div class="kpi-card"><span class="kpi-label">Opted out</span><strong class="kpi-value">—</strong><span class="kpi-hint">STOP suppressed</span></div>
-          <div class="kpi-card"><span class="kpi-label">Est. model cost</span><strong class="kpi-value">—</strong><span class="kpi-hint">INR estimated</span></div>
+          <div class="kpi-card"><span class="kpi-label">Est. model cost</span><strong class="kpi-value">—</strong><span class="kpi-hint">Model tokens only</span></div>
+          <div class="kpi-card"><span class="kpi-label">Est. ₹ / delivered rescue</span><strong class="kpi-value">—</strong><span class="kpi-hint">Requires outcome &amp; cost inputs</span></div>
         </div>
         <details class="subtle-details">
           <summary>Metric basis &amp; raw JSON</summary>

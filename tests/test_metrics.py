@@ -28,12 +28,14 @@ def test_delivered_cost_requires_observed_status_and_prices(monkeypatch):
         result = calculate(session, "t")
         assert result["scheduled"] == 1
         assert result["estimated_inr_per_delivered_rescue"] is None
+        assert "no observed delivered rescues" in result["delivered_rescue_cost_reason"]
     with sessions.begin() as session:
         session.add(ShipmentObservation(tenant_id="t", awb="a", status="DELIVERED"))
     with sessions() as session:
         result = calculate(session, "t")
         assert result["observed_delivered_rescues"] == 1
         assert result["estimated_inr_per_delivered_rescue"] == 3.0
+        assert result["delivered_rescue_cost_reason"] is None
         assert calculate(session, "other")["contacted"] == 0
     engine.dispose()
 
