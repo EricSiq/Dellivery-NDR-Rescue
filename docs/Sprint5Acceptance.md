@@ -1,5 +1,16 @@
 # Sprint 5 integration and release evidence
 
+## Final integrated runtime candidate 047a352
+
+Render `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a` passed exact-revision
+readiness and the full live Chrome workflow: twelve KPI cards, tenant-aware
+shortcuts, Gemini provenance, confirmed TMS reattempt, takeover silence,
+operator reply, handback, STOP, post-STOP silence and sign-out. This supersedes
+older deployment claims below. PostgreSQL 16 passed 278 tests with no skips;
+local Chrome passed the integrated frontend regressions. The clean replay
+passed 300/300 at this source revision with local rules and simulated TMS.
+See [handover](../handover.md) for evidence scope and outstanding external gates.
+
 ## Historical submission candidate verification at a6bc748
 
 Render revision `a6bc7489d4929ce45bf340c42338f5b2cfce8565` passed the live

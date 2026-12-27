@@ -1,22 +1,43 @@
 # Handover
 
-## Final submission candidate validation
+## Final integrated release acceptance — 27 December 2026
 
-The final UI includes tenant-aware, no-send scenario shortcuts. They select
-only unsuppressed QUEUED or AWAITING_CUSTOMER rows from the loaded tenant
-queue; absent matches produce guidance without inventing an AWB. Browser
-regressions cover signed-out use, hosted-style identifiers and exclusion of
-suppressed, resolved and pending-confirmation rows.
+Runtime candidate `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a` is deployed on
+Render as `dep-dcoej2bbc2fs7389quhg`. HTTPS readiness confirmed the exact SHA.
+Both GitHub main and sprint-5-production-readiness contain the integrated
+frontend, including concurrent commit `643ad9f` and inspector guard `f3d2652`.
+This evidence update changes documentation and the evaluation artifact only.
+
+The full live Chrome workflow passed login, tenant queue and inspection,
+twelve KPI cards, tenant-aware no-send scenario shortcuts, negated timing
+clarification, actual Gemini model/prompt provenance, explicit confirmation,
+verified TMS reattempt, takeover silence, operator reply visibility, handback,
+STOP, post-STOP silence and sign-out. A direct shipment read confirmed
+opted_out and the original morning slot. The prior candidate's inspector
+failure was fixed with selection/authentication/generation guards and did not
+recur in this run. These checks establish simulator and sandbox behavior.
 
 The full disposable PostgreSQL 16 suite passed 278 tests with no skips in
-39.44 seconds, with one Starlette/httpx deprecation warning. Full local Chrome
-workflow smoke passed. Ruff, JavaScript syntax and history secret scan passed.
-The queue is state-prioritized within loaded rows, not globally deadline-sorted.
-Configured rescue cost excludes untracked costs and is distinct from actuals.
-The first live candidate reached takeover but failed to retain operator controls
-after a concurrent simulator refresh. A selection/authentication/generation guard
-and deterministic browser race regressions were added before the final rerun.
-Deployment and final live acceptance will be recorded after rollout.
+40.42 seconds and one Starlette/httpx deprecation warning. Full local Chrome
+smoke passed, including deferred inspector races, hosted-style AWB selection,
+RTO display, sign-out timer/filter cleanup and injected waiting-reconciliation
+503 handling. The UI preserves input, gives recovery guidance and makes one
+HTTP attempt, without retrying an uncertain write automatically. Fourteen
+metrics/explainability tests passed again after evaluation-artifact refresh.
+Ruff, JavaScript syntax and history secret scan passed (zero potential issues).
+
+The clean-checkout 300-case replay at `047a352` passed 300/300 with zero errors.
+The published summary records working_tree_dirty=false, local rules, simulated
+TMS and fixture digests; image_digest remains null. This is deterministic
+pipeline evidence, not live-model accuracy or native fluency acceptance.
+
+Queue priority applies to loaded rows by workflow state rather than global
+SLA order. Configured rescue cost excludes untracked costs and remains an
+estimate. Real handset delivery, courier display, qualified bilingual review,
+invoice-backed economics and independent hosted worker recovery remain
+external acceptance gates. Browser microphone verification remains deferred.
+Keep real messaging and destructive retention disabled pending owner approval.
+Older entries below are historical checkpoints.
 
 ## Historical release acceptance — 27 December 2026
 

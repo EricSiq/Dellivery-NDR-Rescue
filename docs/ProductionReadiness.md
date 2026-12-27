@@ -27,8 +27,8 @@ Statuses separate **code implementation** from **local verification**, **live sa
 
 ## Verification snapshot
 
-- **Test & verification counts:** Historical runtime candidate `914901c` passed **277 passed, 0 skipped, 1 warning** against disposable **PostgreSQL 16** (Docker) in 34.19s, plus `ruff check`, `check_secrets --history` (0 issues), `node --check frontend/app.js`, and headless Chrome `browser_tests.smoke`.
-- **Deployment status:** Render revision `03c3090` was verified live after the prior release. For the final UI candidate and its exact tested/deployed revisions, use the newest entry in [handover.md](../handover.md). Older deployment records are historical.
+- **Test & verification counts:** The integrated frontend candidate passed **278 PostgreSQL 16 tests, zero skips, one dependency warning** in 40.42s, full local Chrome smoke, Ruff, JavaScript syntax and history secret scan. Fourteen metrics/explainability tests passed again after the clean evaluation artifact was refreshed.
+- **Deployment status:** Runtime candidate `047a352` passed exact-revision readiness and the complete live Gemini/TMS/takeover/reply/handback/STOP browser workflow, including tenant-aware scenario shortcuts. See the newest [handover entry](../handover.md) for deployment identifiers and limits. Historical records below and in the acceptance guide retain their original revisions.
 - **Demo isolation defaults:** `AUTH_MODE=demo` and `ENABLE_EVAL_HOOKS=true` apply only to the isolated sandbox deployment. All external/destructive flags default to `false` (`OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, `RETENTION_ENABLED=false`).
 - **Evaluation provenance:** Check `evals/results/latest_summary.json` for `revision`, `revision_sha`, `working_tree_dirty`, `fixture_sha256`, `serviceability_fixture_sha256`, `configuration`, and `environment`. The 300-case replay uses **local rules + simulated TMS** and must not be cited as live LLM accuracy or native fluency.
 

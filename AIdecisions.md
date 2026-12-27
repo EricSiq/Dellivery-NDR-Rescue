@@ -10,6 +10,12 @@ reconciliation responses, preserving input and avoiding any automatic resend.
 Browser regressions verify the actual waiting response, a single HTTP attempt,
 retained input, RTO text and sign-out cleanup in the full workflow.
 
+Integrated runtime `047a352` passed the complete live Gemini/TMS/operator/STOP
+workflow on Render. The full PostgreSQL suite passed 278 tests without skips,
+and the clean deterministic replay passed 300/300. The first failing candidate
+is retained as historical evidence; only the successful integrated candidate
+is the current acceptance basis. See handover.md for external limitations.
+
 ## Final client-facing release fixes
 
 Use existing tenant-scoped queue data for scenario shortcuts rather than
