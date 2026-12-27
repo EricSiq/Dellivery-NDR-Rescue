@@ -118,7 +118,7 @@ function formatChatMessage(text) {
         return prefix + ": " + [obj.line1, obj.landmark, obj.city, obj.pincode].filter(Boolean).join(", ");
       }
       if (obj.mode === "prepaid") return prefix + ": Switch COD to Prepaid";
-      if (obj.action === "rto" || obj.reason === "Customer requested return") return prefix + ": Return to origin (RTO)";
+      if (obj.action === "rto" || obj.reason === "Customer confirmed return") return prefix + ": Return to origin (RTO)";
     }
   } catch { /* Keep raw text if suffix is not valid JSON */ }
   return s;
@@ -989,6 +989,7 @@ function setConnectedUi(connected, username = "") {
 signOutBtn.onclick = () => {
   ++authEpoch;
   ++workspaceGeneration;
+  clearTimeout(queueSearchTimer);
   authorization = "";
   pendingOperatorSubmissions.clear();
   loadedRows = [];
@@ -1011,7 +1012,9 @@ signOutBtn.onclick = () => {
   if (evalDetails) evalDetails.open = false;
   document.getElementById("metrics-updated").textContent = "AWAITING LOAD";
   document.getElementById("outbox-count").textContent = "0 OPS";
-  for (const id of ["awb", "message"]) document.getElementById(id).value = "";
+  for (const id of ["awb", "message", "queue-search"]) document.getElementById(id).value = "";
+  document.getElementById("queue-state").selectedIndex = 0;
+  document.getElementById("queue-claim-only").checked = false;
   for (const id of ["queue-brand", "queue-reason"]) {
     const select = document.getElementById(id);
     while (select && select.options.length > 1) select.remove(1);
@@ -1306,7 +1309,17 @@ document.getElementById("send").onsubmit = async (event) => {
       const wasExplained = Boolean(document.querySelector("#detail .explain-wrap")?.childNodes.length);
       refreshAndReselect(selectedConversationId, wasExplained).catch(() => {});
     }
-  } catch (error) { setStatus(error.message, "error"); }
+  } catch (error) {
+    if (error.status === 503 && String(error.message).includes("pending reconciliation")) {
+      setStatus(error.message + " Click Recover pending writes to reconcile.", "warn");
+      if (authorization) {
+        const wasExplained = Boolean(document.querySelector("#detail .explain-wrap")?.childNodes.length);
+        refreshAndReselect(selectedConversationId, wasExplained).catch(() => {});
+      }
+      return;
+    }
+    setStatus(error.message, "error");
+  }
 };
 
 /* --- Voice Demo (consent & continuous eligibility gated) --- */
