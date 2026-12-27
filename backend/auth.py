@@ -59,10 +59,18 @@ def parse_production_principals(raw_json: str) -> list[dict]:
     return principals
 
 
+def is_demo_auto_login_enabled(config=None) -> bool:
+    """True only when explicitly opted in for an isolated AUTH_MODE=demo sandbox."""
+    config = config or get_settings()
+    return bool(config.demo_auto_login) and (config.auth_mode or "demo").strip().lower() == "demo"
+
+
 def validate_auth_configuration(config) -> None:
     mode = (config.auth_mode or "demo").strip().lower()
     if mode not in {"demo", "production"}:
         raise RuntimeError("AUTH_MODE must be 'demo' or 'production'")
+    if config.demo_auto_login and mode != "demo":
+        raise RuntimeError("DEMO_AUTO_LOGIN requires AUTH_MODE=demo")
     if mode == "production":
         if config.enable_eval_hooks:
             raise RuntimeError("ENABLE_EVAL_HOOKS must be false when AUTH_MODE=production")
@@ -132,6 +140,14 @@ def authenticate_request(request: Request) -> Principal:
         )
 
     # Demo mode preserves the existing HTTP Basic contract (403 without browser WWW-Authenticate prompt).
+    if not header and is_demo_auto_login_enabled(settings):
+        tenant = hashlib.sha256(settings.demo_tms_key.encode("utf-8")).hexdigest() if settings.demo_tms_key else ""
+        return Principal(
+            actor_id=settings.ops_username or "demo",
+            tenant_id=tenant,
+            role="admin",
+            auth_mode="demo_auto",
+        )
     parsed = _parse_basic_header(header)
     if parsed is None:
         raise HTTPException(401, "Not authenticated")

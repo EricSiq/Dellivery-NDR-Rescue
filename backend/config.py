@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     tms_base_url: str = "https://d2fx6o52qv8n2b.cloudfront.net"
     demo_tms_key: str = ""
     demo_local_tms: bool = False
+    demo_auto_login: bool = False
     enable_ndr_poller: bool = False
     enable_eval_hooks: bool = False
     ops_username: str = "demo"

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from sqlalchemy import select, update
 from pydantic import BaseModel, Field
 
-from backend.auth import Principal, require_role, resolve_tenant
+from backend.auth import Principal, is_demo_auto_login_enabled, require_role, resolve_tenant
 from backend.config import get_settings
 from backend.coordination import (
     claim_sync_checkpoint,
@@ -65,6 +65,16 @@ require_admin = require_role("admin")
 
 class ChannelIdentityUpdate(BaseModel):
     enabled: bool = True
+
+
+@router.get("/ui-mode")
+def ui_mode():
+    settings = get_settings()
+    mode = (settings.auth_mode or "demo").strip().lower()
+    return {
+        "auth_mode": "production" if mode == "production" else "demo",
+        "auto_login": is_demo_auto_login_enabled(settings),
+    }
 
 
 @router.put("/messaging/whatsapp/identity/{phone_id}")

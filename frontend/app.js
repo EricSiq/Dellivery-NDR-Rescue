@@ -1,5 +1,12 @@
 /* Dellivery NDR Rescue Console — zero-dependency, XSS-safe (textContent only) UI. */
+const AUTO_LOGIN = "__local_auto__";
 let authorization = "";
+
+function authHeaders(extra = {}) {
+  return authorization && authorization !== AUTO_LOGIN
+    ? { ...extra, Authorization: authorization }
+    : { ...extra };
+}
 let authEpoch = 0;
 let loadedRows = [];
 let lastPageCount = 0;
@@ -221,7 +228,7 @@ function requireAuth() {
 async function load(path) {
   requireAuth();
   const epoch = authEpoch;
-  const response = await timedFetch(path, { headers: { Authorization: authorization } });
+  const response = await timedFetch(path, { headers: authHeaders() });
   if (!response.ok) throw new Error(await formatHttpError(response));
   const data = await response.json();
   if (epoch !== authEpoch) throw new Error("Session changed.");
@@ -233,7 +240,7 @@ async function post(path, body) {
   const epoch = authEpoch;
   const response = await timedFetch(path, {
     method: "POST",
-    headers: { Authorization: authorization, "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
   if (!response.ok) {
@@ -738,7 +745,7 @@ function renderInspector(row) {
     try {
       requireAuth();
       const response = await timedFetch("/api/ops/conversations/" + row.id + "/memory", {
-        method: "DELETE", headers: { Authorization: authorization },
+        method: "DELETE", headers: authHeaders(),
       });
       if (!response.ok) throw new Error(await formatHttpError(response));
       const result = await response.json();
@@ -767,7 +774,7 @@ function renderInspector(row) {
       requireAuth();
       const wasExplained = Boolean(explanationWrap.childNodes.length);
       const response = await timedFetch("/api/ops/conversations/" + row.id + "/takeover", {
-        method: "POST", headers: { Authorization: authorization },
+        method: "POST", headers: authHeaders(),
       });
       if (!response.ok) throw new Error(await formatHttpError(response));
       await refreshAndReselect(row.id, wasExplained);
@@ -1284,7 +1291,7 @@ document.getElementById("load-brands").onclick = async () => {
           requireAuth();
           const response = await timedFetch("/api/ops/brands/" + encodeURIComponent(policy.brand), {
             method: "PUT",
-            headers: { Authorization: authorization, "Content-Type": "application/json" },
+            headers: authHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({
               tone: tone.value,
               allowed_actions: checks.filter(([, c]) => c.checked).map(([a]) => a),
@@ -1550,3 +1557,23 @@ if ("IntersectionObserver" in window) {
     if (node) observer.observe(node);
   });
 }
+
+(async function initUiMode() {
+  try {
+    const response = await fetch("/api/ops/ui-mode");
+    if (!response.ok) return;
+    const mode = await response.json();
+    if (!mode || !mode.auto_login || authorization) return;
+    const epoch = ++authEpoch;
+    authorization = AUTO_LOGIN;
+    const rows = await refreshWorkspace();
+    if (epoch !== authEpoch) return;
+    setConnectedUi(true, "sandbox demo");
+    setStatus(rows.length + " conversations loaded", "ok");
+  } catch (error) {
+    if (authorization === AUTO_LOGIN) {
+      authorization = "";
+      setConnectedUi(false);
+    }
+  }
+})();
