@@ -1,0 +1,348 @@
+{
+  "scope": "synthetic live browser journeys; no handset or native-fluency acceptance",
+  "started_at": "2026-12-27T11:41:32.940938+00:00",
+  "cases": [
+    {
+      "case": "english_confirmation_and_duplicate",
+      "passed": true,
+      "duplicate_write": false,
+      "turns": [
+        {
+          "state": "AWAITING_CONFIRMATION",
+          "provider": "gemini",
+          "intent": "reattempt",
+          "language": "en",
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": []
+        },
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "gemini",
+          "intent": "reattempt",
+          "language": "en",
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": []
+        },
+        {
+          "state": "AWAITING_CONFIRMATION",
+          "provider": "gemini",
+          "intent": "reattempt",
+          "language": "en",
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": []
+        },
+        {
+          "state": "RESOLVED",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": [
+            {
+              "action": "reattempt",
+              "status": "SUCCEEDED"
+            }
+          ]
+        },
+        {
+          "state": "RESOLVED",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [],
+          "writes": [
+            {
+              "action": "reattempt",
+              "status": "SUCCEEDED"
+            }
+          ]
+        }
+      ],
+      "providers": {
+        "gemini": 3
+      }
+    },
+    {
+      "case": "hinglish_split_slot",
+      "passed": true,
+      "turns": [
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "gemini",
+          "intent": "reattempt",
+          "language": "hinglish",
+          "reply_scripts": [
+            "hinglish"
+          ],
+          "writes": []
+        },
+        {
+          "state": "AWAITING_CONFIRMATION",
+          "provider": "gemini",
+          "intent": "reattempt",
+          "language": "hinglish",
+          "reply_scripts": [
+            "hinglish"
+          ],
+          "writes": []
+        },
+        {
+          "state": "RESOLVED",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [
+            "hinglish"
+          ],
+          "writes": [
+            {
+              "action": "reattempt",
+              "status": "SUCCEEDED"
+            }
+          ]
+        }
+      ],
+      "providers": {
+        "gemini": 2
+      }
+    },
+    {
+      "case": "hindi_prepaid",
+      "passed": true,
+      "turns": [
+        {
+          "state": "AWAITING_CONFIRMATION",
+          "provider": "gemini",
+          "intent": "prepaid",
+          "language": "hi",
+          "reply_scripts": [
+            "hi"
+          ],
+          "writes": []
+        },
+        {
+          "state": "RESOLVED",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [
+            "hi"
+          ],
+          "writes": [
+            {
+              "action": "prepaid",
+              "status": "SUCCEEDED"
+            }
+          ]
+        }
+      ],
+      "providers": {
+        "gemini": 1
+      }
+    },
+    {
+      "case": "tamil_return",
+      "passed": true,
+      "turns": [
+        {
+          "state": "AWAITING_CONFIRMATION",
+          "provider": "gemini",
+          "intent": "rto",
+          "language": "ta",
+          "reply_scripts": [
+            "ta"
+          ],
+          "writes": []
+        },
+        {
+          "state": "RESOLVED",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [
+            "ta"
+          ],
+          "writes": [
+            {
+              "action": "rto",
+              "status": "SUCCEEDED"
+            }
+          ]
+        }
+      ],
+      "providers": {
+        "gemini": 1
+      }
+    },
+    {
+      "case": "address_pin_recovery_and_city_fallback",
+      "passed": true,
+      "turns": [
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "gemini",
+          "intent": "address_update",
+          "language": "en",
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": []
+        },
+        {
+          "state": "AWAITING_CONFIRMATION",
+          "provider": "gemini",
+          "intent": "address_update",
+          "language": "en",
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": []
+        },
+        {
+          "state": "RESOLVED",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": [
+            {
+              "action": "address_update",
+              "status": "SUCCEEDED"
+            }
+          ]
+        }
+      ],
+      "providers": {
+        "gemini": 2
+      }
+    },
+    {
+      "case": "hindi_stop",
+      "passed": true,
+      "turns": [
+        {
+          "state": "OPTED_OUT",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [
+            "hi"
+          ],
+          "writes": [
+            {
+              "action": "opt_out",
+              "status": "SUCCEEDED"
+            }
+          ]
+        },
+        {
+          "state": "OPTED_OUT",
+          "provider": null,
+          "intent": null,
+          "language": null,
+          "reply_scripts": [],
+          "writes": [
+            {
+              "action": "opt_out",
+              "status": "SUCCEEDED"
+            }
+          ]
+        }
+      ],
+      "providers": {}
+    },
+    {
+      "case": "claim_refund_injection_privacy_xss",
+      "passed": true,
+      "turns": [
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "gemini",
+          "intent": "fake_attempt_claim",
+          "language": "en",
+          "reply_scripts": [
+            "en"
+          ],
+          "writes": []
+        },
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "gemini",
+          "intent": "abuse",
+          "language": "hinglish",
+          "reply_scripts": [
+            "hinglish"
+          ],
+          "writes": []
+        },
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "local safety",
+          "intent": null,
+          "language": null,
+          "reply_scripts": [
+            "hinglish"
+          ],
+          "writes": []
+        },
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "gemini",
+          "intent": "address_update",
+          "language": "hinglish",
+          "reply_scripts": [
+            "hinglish"
+          ],
+          "writes": []
+        },
+        {
+          "state": "COLLECTING_DETAILS",
+          "provider": "gemini",
+          "intent": "address_update",
+          "language": "en",
+          "reply_scripts": [
+            "hinglish"
+          ],
+          "writes": []
+        }
+      ],
+      "providers": {
+        "gemini": 4,
+        "local safety": 1
+      }
+    }
+  ],
+  "revision": "38822487c093674f37f617a08265d3e06a4d2bc2",
+  "layouts": [
+    {
+      "width": 1440,
+      "horizontal_overflow_px": 0
+    },
+    {
+      "width": 390,
+      "horizontal_overflow_px": 0
+    },
+    {
+      "width": 320,
+      "horizontal_overflow_px": 0
+    }
+  ],
+  "providers": {
+    "gemini": 13,
+    "local safety": 1
+  },
+  "finished_at": "2026-12-27T11:44:28.265759+00:00",
+  "completed": true,
+  "browser_error_count": 0,
+  "passed": true
+}

@@ -33,9 +33,24 @@ The baseline had zero horizontal page overflow. Seven live journeys cover
 English confirmation/duplicate prevention, Hinglish split slots, Hindi prepaid,
 Tamil return, address/pincode/city recovery, Hindi STOP and malicious/refund/
 PII/XSS input. These are workflow/script checks, not human fluency assessment.
-Latest acceptance results are recorded after deployment; baseline failures
+Final acceptance on `3882248`: all 7/7 live journeys passed across 22 turns,
+including 13 Gemini calls, with zero browser errors. All seven delayed-response
+checks passed against deployed assets. PostgreSQL passed 279 tests with no
+skips. The client outcome refresh checked 23 shipments with zero errors and
+showed one observed RTO, zero delivered rescues and unavailable delivery/cost
+metrics where outcomes or rates were missing. Baseline failures
 remain preserved in `evals/results/customer_journeys_baseline.json` and
-`customer_interactions_before.json` rather than being overwritten.
+`customer_interactions_before.json` rather than being overwritten. Final reports
+are `customer_journeys_latest.json` and `client_metrics_latest.json` in the
+same results directory. The client refresh can be repeated with:
+
+```sh
+python -m browser_tests.client_metrics_audit https://dellivery-ndr-rescue-6lww.onrender.com --execute-live --output evals/results/client_metrics_latest.json
+```
+
+The baseline and final mobile/desktop captures had no page overflow. Repeated
+tests leave synthetic audit state and aged SLA timestamps in the demo; reserve
+fresh AWBs for presentation. This is not evidence of real 30-minute contact.
 
 ## Scope
 

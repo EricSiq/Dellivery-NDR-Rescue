@@ -24,6 +24,12 @@ masked. No new model chains or deterministic authorization shortcuts were added.
 Removed a duplicate takeover cancellation SQL statement. See the customer
 workflow validation note and sanitized results for rollout evidence.
 
+Source 3882248 passed all seven live journeys (22 turns, 13 Gemini calls,
+zero browser errors), the full operator/TMS/STOP smoke and seven deployed
+interaction checks. Client outcome refresh read 23 shipments without errors
+and displayed the observed return and missing-cost basis honestly. PostgreSQL
+passed 279 tests without skips; the clean local replay passed 300/300.
+
 ## Submission package and revision labels
 
 Added SUBMISSION.md with public links, exact tested source and audited deployed

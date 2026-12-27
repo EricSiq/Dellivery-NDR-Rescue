@@ -1,0 +1,20 @@
+{
+  "scope": "on-demand observed-outcome refresh; no shipment writes or model calls",
+  "revision": "38822487c093674f37f617a08265d3e06a4d2bc2",
+  "refresh": {
+    "state": "complete",
+    "checked": 23,
+    "errors": 0
+  },
+  "metrics": {
+    "scheduled": 18,
+    "observed_rto_confirmed": 1,
+    "observed_delivered_rescues": 0,
+    "scheduled_with_terminal_outcome": 0,
+    "receipt_contacted_shipments": 0,
+    "estimated_inr_per_delivered_rescue": null,
+    "delivered_rescue_cost_reason": "unpriced model turns; missing chat rate; missing fixed cost; no observed delivered rescues"
+  },
+  "passed": true,
+  "browser_error_count": 0
+}

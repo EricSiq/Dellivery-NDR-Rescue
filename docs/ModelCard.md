@@ -48,7 +48,7 @@ Before calling Gemini or Groq, `backend/agent.py:private_prompt()` strips invisi
 
 ## 4. Evaluation Summary (Per-Language, Fallbacks & Exclusions)
 
-**Keep these three evidence types strictly separate:**
+**Keep these evidence types strictly separate:**
 
 ### A. Clean 300-case deterministic replay (local rules + simulated TMS)
 - Recorded in [evals/results/latest_summary.json](../evals/results/latest_summary.json) (generated from a clean committed checkout with `--suite pilot-300-local-rules`).
@@ -71,6 +71,19 @@ Full report: [memory-evaluation.md](memory-evaluation.md).
 - **Plain statement:** The memory studies **do not yet establish a reliable reduction in hallucinations**. Sample sizes are small, failed calls are excluded from matched pairs, redacted address fields cannot be scored as raw model facts, and deterministic guards mask some model errors before replies reach customers.
 
 ---
+
+### D. Real-browser customer/client workflow audit (`3882248`)
+
+Seven live journeys passed across all four supported languages: 22 customer
+turns, 13 Gemini calls and one local injection interception, with no provider
+fallback or browser errors. A baseline Tamil cancellation failed because its
+delivery words were all masked; a narrow vocabulary change and privacy test
+corrected it. The final audit verified actual confirmed TMS effects, malformed
+pincode recovery, city fallback, STOP, privacy and adversarial inputs. These
+are a small synthetic workflow sample, not a multilingual accuracy benchmark
+or a paired memory experiment. Human fluency and memory-effect claims remain
+unchanged. See [customer validation](CustomerWorkflowValidation.md) and
+[results](../evals/results/customer_journeys_latest.json).
 
 ## 5. Known Limitations
 

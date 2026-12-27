@@ -1,6 +1,52 @@
 # Handover
 
-## Final integrated release acceptance — 27 December 2026
+## Latest customer/client audit acceptance — 27 December 2026
+
+Tested application and audited runtime source:
+`38822487c093674f37f617a08265d3e06a4d2bc2`.
+Render deployment: `dep-dcofi9eq1p3s73d124cg`. Exact-revision readiness passed.
+This evidence update adds documentation, sanitized results and a client-metrics
+audit runner; application code is unchanged from the tested source.
+
+Reproduced and fixed six UI failures: duplicate starts/sends, stale customer
+and operator responses crossing chat boundaries, incorrect opening AWB labels
+and unsent operator drafts lost on refresh. Seven controlled delayed-response
+checks also cover preserving a newer draft when an earlier reply is accepted.
+Text, focus and caret survive inspector refresh; sign-out clears in-memory drafts.
+The deployed smoke passed the real operator/TMS/STOP flow and all seven checks
+against deployed assets. No automatic retry of an uncertain POST was added.
+
+The live baseline passed 6/7 journeys. Tamil cancellation was over-masked and
+Gemini returned unknown. Narrow native delivery vocabulary and its privacy
+regression corrected it. On the new source, all 7/7 live journeys passed:
+22 customer turns, 13 Gemini calls, one deterministic injection interception,
+zero browser errors and no model-unavailable fallback. Coverage includes
+English ambiguous/repeated confirmation, Hinglish split slots, Hindi prepaid,
+Tamil return, malformed pincode recovery with city fallback, Hindi STOP,
+unverified rider claim, invisible refund demand, injection, PII masking and XSS.
+
+The client's outcome-refresh button checked 23 shipments with zero errors.
+The UI showed one observed confirmed return, zero delivered rescues and zero
+terminal scheduled outcomes. Delivery rate remained unavailable; rescue cost
+remained unavailable with explicit missing-input reasons. Scheduled shipments
+were not counted as deliveries. Desktop 1440px and mobile 390px/320px had zero
+horizontal page overflow; private local screenshots were visually inspected.
+
+Full PostgreSQL 16 suite: 279 passed, zero skipped, one dependency deprecation
+warning, 36.59 seconds. Full local Chrome workflow, Ruff, JavaScript syntax,
+secret scan and the clean 300/300 deterministic replay passed. The replay
+records source 3882248 and working_tree_dirty=false. Baseline and final sanitized
+reports are preserved in evals/results/customer_*.json and client_metrics_latest.json.
+See docs/CustomerWorkflowValidation.md for reproduction commands and boundaries.
+
+No real handset, microphone, courier display or production failover was tested.
+Bilingual human acceptance, mature cohort economics and production security
+approval remain external gates. Sandbox timestamps are aged; contact timing is
+not a real receipt SLA. Anonymous GitHub access last returned 404, so the owner
+must ensure judge access; repository visibility was not changed.
+All earlier entries below preserve historical evidence revisions.
+
+## Historical integrated release acceptance — 27 December 2026
 
 Tested application source: `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a`
 (initial successful deployment `dep-dcoej2bbc2fs7389quhg`). Audited deployed

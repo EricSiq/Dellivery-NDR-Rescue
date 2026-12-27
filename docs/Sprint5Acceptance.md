@@ -1,6 +1,20 @@
 # Sprint 5 integration and release evidence
 
-## Final integrated source and audited deployment
+## Latest in-depth customer/client acceptance at 3882248
+
+Application source `38822487c093674f37f617a08265d3e06a4d2bc2` passed exact
+Render readiness, full operator/TMS/STOP smoke, seven delayed-response checks
+and all seven multilingual customer journeys. The baseline was 6/7; Tamil
+cancellation masking was corrected. Final run: 22 turns, 13 Gemini calls,
+one local safety interception, zero browser errors and no provider fallback.
+The client refreshed 23 TMS outcomes with no errors; observed RTO appeared and
+pending schedules were not presented as deliveries. PostgreSQL passed 279
+checks without skips; local Chrome and the clean 300/300 replay passed.
+See [customer workflow validation](CustomerWorkflowValidation.md), [handover](../handover.md)
+and the sanitized results for exact evidence and external acceptance limits.
+The application code in subsequent documentation-only releases is unchanged.
+
+## Historical integrated source and audited deployment
 
 Tested source is `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a`. The audited
 deployment is `a79448c72da3c97c8c30aea60db461fc974082b2`, whose application

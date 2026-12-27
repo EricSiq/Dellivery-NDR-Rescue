@@ -11,10 +11,10 @@
 
 | Identifier | Exact revision | Meaning |
 | --- | --- | --- |
-| Tested application source | `047a3521bb14d2f69a6e3a8a4ed44113429f9c0a` | Integrated frontend and backend used for the clean evaluation and successful full live workflow |
-| Audited deployed release | `a79448c72da3c97c8c30aea60db461fc974082b2` | Same application code, with final documentation and evaluation evidence; full live workflow passed again on this revision |
+| Tested application source | `38822487c093674f37f617a08265d3e06a4d2bc2` | Integrated frontend and backend used for the clean evaluation and successful full live workflow |
+| Audited deployed release | `38822487c093674f37f617a08265d3e06a4d2bc2` | Application source deployed for the customer/client audit, seven multilingual journeys and operator/TMS/STOP checks |
 
-This submission-package commit changes documentation only. Its Git commit is
+This evidence commit adds documentation, sanitized results and a client-metrics test runner; it does not change application code. Its Git commit is
 the package revision, distinct from the application-source and audited-deployment
 revisions above. Render automatically deploys commits pushed to main, so a later
 documentation-only deployment can report a newer SHA at `/health/ready` without
@@ -35,11 +35,13 @@ status, observed outcomes and cost estimates with explicit denominators.
 
 | Verification | Result and scope |
 | --- | --- |
-| Full PostgreSQL 16 suite | **278 passed, zero skipped**, one Starlette/httpx dependency deprecation warning; disposable database, 40.42 seconds |
+| Full PostgreSQL 16 suite | **279 passed, zero skipped**, one Starlette/httpx dependency deprecation warning; disposable database, 36.59 seconds |
 | Full local Chrome workflow | Passed, including inspector refresh races, tenant-aware shortcuts, RTO formatting, sign-out cleanup, discrepancy recovery and injected 503 reconciliation guidance |
-| Clean deterministic pilot replay | **300/300 verified**, zero errors; local rules, simulated TMS, fixed IST reference date, clean source `047a352` |
+| Clean deterministic pilot replay | **300/300 verified**, zero errors; local rules, simulated TMS, fixed IST reference date, clean source `3882248` |
 | Post-evaluation regression checks | 14 metrics/explainability tests passed |
 | Live browser workflow | Passed on the audited deployment: Gemini provenance, confirmation, TMS reattempt, takeover silence, operator reply, handback, STOP, opt-out verification and post-STOP silence |
+| In-depth live customer audit | **7/7 journeys passed**, 22 turns, 13 Gemini calls; Tamil cancellation fixed from failing baseline; seven delayed-response checks passed on deployed assets |
+| Client observed-outcome refresh | 23 shipments checked, zero errors; one observed RTO, zero delivered rescues, honest pending-rate and cost reporting |
 | Dashboard and access | Twelve KPI cards and tenant-aware shortcuts passed; anonymous Ops access rejected; sign-out cleared sensitive views |
 | Repository checks | Ruff and JavaScript syntax passed; history secret scan found zero potential issues; checked relative documentation links resolved |
 
@@ -47,6 +49,8 @@ The replay comprises English 94/94, Hinglish 88/88, Hindi 69/69 and Tamil 49/49.
 It includes 21 non-response cases. The 279 responding cases passed template
 script matching. These are deterministic pipeline checks, not live-model
 accuracy or qualified native-language fluency assessments.
+
+Baseline 6/7 and corrected 7/7 results are preserved in [customer workflow validation](docs/CustomerWorkflowValidation.md). The current suite additionally covers double-submit, delayed shipment switches and operator drafts.
 
 Evidence: [evaluation artifact](evals/results/latest_summary.json),
 [handover](handover.md), [release acceptance](docs/Sprint5Acceptance.md),
@@ -84,6 +88,7 @@ wait 30 minutes on stage for a reminder or assume hosted fault injection exists.
 ## Submission checklist
 
 - [ ] Paste the live console and repository links into the submission form.
+- [ ] Confirm judges can access the repository; the last anonymous link check returned 404. Visibility was not changed.
 - [ ] Supply the disposable Ops login through the private submission channel and verify it in an incognito window.
 - [ ] Record the package commit, tested source and audited-deployment revisions separately; inspect live readiness before presenting.
 - [ ] Reserve separate fresh synthetic shipments and choose presentation-day-valid dates.
