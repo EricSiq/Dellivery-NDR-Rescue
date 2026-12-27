@@ -30,7 +30,7 @@ All reattempt dates must fall within **`today..today+3` in IST (`Asia/Kolkata`)*
 2. Scroll to **Pilot outcomes** briefly to point out the honest metric labels:
    - **Opening generated** vs. **Receipt-confirmed contact** (currently `0` without live provider receipts).
    - **Median opening time** (labelled `Simulator/queue only`, distinct from the client's `< 30 min` receipt-confirmed SLA).
-   - **Est. ₹ / delivered rescue** (shows `unavailable` with the explicit missing-input reason until real invoices and `DELIVERED` observations exist).
+   - **Est. ₹ / delivered rescue** (shows `unavailable` with the explicit missing-input reason whenever configured token/chat/fixed rates, priced sends, or observed `DELIVERED` outcomes are missing; once configured rates and observed deliveries exist, the dashboard displays an **estimate**, while actual invoices are required separately for finance validation).
    - Open **AI evaluation breakdown & guardrails** to note the checked-in `pilot-300-local-rules` replay is **local rules + simulated TMS**, separate from live-model studies (`docs/ModelCard.md`).
 
 ### 1. Happy-path reattempt (`DEMO0001`, `CUSTOMER_NOT_REACHABLE`)
@@ -111,5 +111,5 @@ The supplied pack contains `client_brief.md` and `kickoff_transcript.md` (no sep
 | One reminder → silence handoff | Step 4 (`DEMO0005`) | Atomic timer + handoff verified locally; live channel delivery pending |
 | No unauthorized promises / injection defense | Step 5 (`DEMO0009`) | Guardrail overrides + `safe_reply` + zero writes |
 | Desk takeover, reply, handback & `STOP` | Step 6 (`DEMO0011`) | Verified in simulator & TMS; handset delivery pending |
-| Economics (`< ₹10` ceiling) | Step 0 (`Pilot outcomes`) | Shows `unavailable` until invoices + observed `DELIVERED` outcomes exist |
+| Economics (`< ₹10` ceiling) | Step 0 (`Pilot outcomes`) | Shows `unavailable` when configured rates, sends, or `DELIVERED` outcomes are missing; configured estimates are distinct from invoice-backed actuals |
 | Bonus voice UI | Browser voice drawer | Consent-gated inbound Web Speech demo; **outbound PSTN not implemented** |

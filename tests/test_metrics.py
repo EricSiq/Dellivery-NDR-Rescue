@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -37,6 +38,40 @@ def test_delivered_cost_requires_observed_status_and_prices(monkeypatch):
         assert result["estimated_inr_per_delivered_rescue"] == 3.0
         assert result["delivered_rescue_cost_reason"] is None
         assert calculate(session, "other")["contacted"] == 0
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "chat_rate,fixed_cost,usage,send_status,expected_reason",
+    [
+        (None, 2.0, {}, "ACCEPTED", "missing chat rate"),
+        (1.0, None, {}, "ACCEPTED", "missing fixed cost"),
+        (1.0, 2.0, {"provider": "gemini", "estimated_inr": None}, "ACCEPTED", "unpriced model turns"),
+        (1.0, 2.0, {}, "UNKNOWN_NEEDS_REVIEW", "unknown send status"),
+    ],
+)
+def test_delivered_cost_unavailable_reasons(monkeypatch, chat_rate, fixed_cost, usage, send_status, expected_reason):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "chat_message_cost_inr", chat_rate)
+    monkeypatch.setattr(settings, "pilot_fixed_cost_inr", fixed_cost)
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+    events = [{"type": "opening"}]
+    if usage:
+        events.append({"type": "turn", "usage": usage})
+    with sessions.begin() as session:
+        session.add(Conversation(id="c", awb="a", ndr_id="n", credential="encrypted", tenant_id="t",
+                                 state="RESOLVED", events=events))
+        session.add(Outbox(key="k", conversation_id="c", action="reattempt", payload={}, status="SUCCEEDED"))
+        session.add(OutboundMessage(id="m", idempotency_key="m", tenant_id="t", conversation_id="c",
+                                    channel="whatsapp", kind="opening", template_name="ndr_opening",
+                                    payload={}, status=send_status))
+        session.add(ShipmentObservation(tenant_id="t", awb="a", status="DELIVERED"))
+    with sessions() as session:
+        result = calculate(session, "t")
+        assert result["estimated_inr_per_delivered_rescue"] is None
+        assert expected_reason in result["delivered_rescue_cost_reason"]
     engine.dispose()
 
 

@@ -27,7 +27,8 @@ Statuses separate **code implementation** from **local verification**, **live sa
 
 ## Verification snapshot
 
-- **Test & verification counts:** Local verification passed **267 passed, 6 skipped** (PostgreSQL tests skipped without `TEST_POSTGRES_URL`; prior PG16 run passed 273 tests — see [Sprint5Acceptance.md](Sprint5Acceptance.md)), `ruff check` passed, `check_secrets --history` reported 0 issues, `node --check frontend/app.js` passed, and headless Chrome `browser_tests.smoke` passed.
+- **Test & verification counts:** Current revision passed **277 passed, 0 skipped, 1 warning** against disposable **PostgreSQL 16** (Docker) in 34.19s, plus `ruff check`, `check_secrets --history` (0 issues), `node --check frontend/app.js`, and headless Chrome `browser_tests.smoke`.
+- **Deployment status:** These local commits are **not yet pushed or deployed**; the last recorded deployed Render candidate remains `a6bc748` (see [Sprint5Acceptance.md](Sprint5Acceptance.md)). Push, redeploy, and re-verify on Render/live model before claiming these dashboard and documentation changes are live.
 - **Demo isolation defaults:** `AUTH_MODE=demo` and `ENABLE_EVAL_HOOKS=true` apply only to the isolated sandbox deployment. All external/destructive flags default to `false` (`OUTBOUND_MESSAGING_ENABLED=false`, `MESSAGING_WEBHOOKS_ENABLED=false`, `RETENTION_ENABLED=false`).
 - **Evaluation provenance:** Check `evals/results/latest_summary.json` for `revision`, `revision_sha`, `working_tree_dirty`, `fixture_sha256`, `serviceability_fixture_sha256`, `configuration`, and `environment`. The 300-case replay uses **local rules + simulated TMS** and must not be cited as live LLM accuracy or native fluency.
 

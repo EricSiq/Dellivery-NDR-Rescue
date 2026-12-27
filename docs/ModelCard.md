@@ -16,14 +16,14 @@ Concise operational summary for engineering, operations, and governance review. 
 | Rate / concurrency / timeout guards | `GEMINI_RPM=12`, `GROQ_RPM=12`, `GEMINI_TPM=30000`, `GROQ_TPM=12000`, `LLM_CONCURRENCY=4`, `LLM_TIMEOUT_SECONDS=8`, `LLM_COOLDOWN_SECONDS=60` |
 | Conversation memory ledger | `MEMORY_ENABLED=true`, `MEMORY_RETENTION_DAYS=7` (max 100 snapshots/conversation) |
 
-**Exact runtime fallback order (per customer turn):**
+**Exact runtime fallback order (one bounded provider call per turn):**
 1. **`STOP` / opt-out check** (`backend/agent.py:is_stop`) → immediate suppression, never calls a model.
 2. **Explicit confirmation check** → deterministic confirmation flow (plus `CONFIRM <code>` on live WhatsApp), never calls a model.
 3. **Instruction-attack check** (`is_instruction_attack`) → `fallback_reason="local_safety"`, skips model, records `guardrail_override`.
 4. **No model keys configured** → deterministic `backend/rules.py:classify()`, `fallback_reason="no_key"`.
-5. **Primary provider (`gemini`)** → on HTTP 429/5xx or transport error, sets provider cooldown (`60s`) and tries secondary.
-6. **Secondary provider (`groq`)** → if configured, not in cooldown, and within RPM/TPM.
-7. **Model unavailable / schema error** → `backend/rules.py:classify()`, `fallback_reason="model_unavailable"`. Schema errors do **not** trigger a provider-wide cooldown.
+5. **Single provider selection (`backend/llm.py:choose_provider`)** → selects the first configured provider not in cooldown and within RPM/TPM: `gemini` first, else `groq`. At most **one** provider HTTP call is made per turn.
+6. **Provider failure / schema error (same turn)** → on HTTP 429/5xx or transport error, sets a `60s` cooldown for that provider; **that turn** falls back directly to deterministic `backend/rules.py:classify()` (`fallback_reason="model_unavailable"`). It does **not** retry Groq on the same turn. Schema errors do **not** trigger a provider-wide cooldown.
+7. **Subsequent turns during cooldown** → while `gemini` is cooling down (or over RPM/TPM), `choose_provider()` may select `groq` if configured, not in cooldown, and within limits.
 
 ---
 
