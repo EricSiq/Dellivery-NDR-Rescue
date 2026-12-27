@@ -1,5 +1,32 @@
 # Handover
 
+## Latest release acceptance — 27 December 2026
+
+Runtime candidate `914901cf959ff047c8b999480969b45db5a6ab5e` was pushed to
+GitHub main and deployed successfully as Render `dep-dco916om7kps7395j7ug`.
+HTTPS readiness confirmed the exact SHA. First observed readiness took
+13,219 ms and the next took 94 ms; this is not an idle cold-start measurement.
+
+The live Chrome workflow passed login, queue, inspection, all twelve KPI
+cards and revised labels, negated timing clarification, actual Gemini model
+and prompt provenance, explicit confirmation, successful TMS reattempt,
+takeover silence, operator reply visibility, handback, STOP opt-out, subsequent
+silence and sign-out clearing. A direct TMS read confirmed opted_out and the
+original morning slot. Authenticated metrics exposed a missing-cost reason.
+These are simulator and sandbox checks, not handset or courier acceptance.
+
+Disposable PostgreSQL 16 verification passed 277 tests with no skips and one
+Starlette/httpx deprecation warning. The six metrics tests passed again after
+stronger assertions. Ruff, JavaScript syntax and history secret scan passed.
+A clean-checkout replay at `914901c` passed 300/300 with zero errors, using
+local rules and simulated TMS. The checked-in summary preserves that source
+revision and explicitly disclaims live-model accuracy and native fluency.
+
+This evidence update changes documentation and evaluation artifacts only.
+Real handset delivery, courier display, bilingual human review, invoice-backed
+economics and independent hosted worker recovery remain external gates.
+Older deployment and test entries below are historical checkpoints.
+
 For current implementation, local verification, live sandbox verification, and remaining external acceptance status across all subsystems, use the **single canonical capability matrix** in [docs/ProductionReadiness.md](docs/ProductionReadiness.md#capability-matrix). For model governance, masking, evaluation limits, and rollback, see [docs/ModelCard.md](docs/ModelCard.md).
 
 ## Client-facing presentation tightening — 27 December 2026
@@ -8,7 +35,7 @@ For current implementation, local verification, live sandbox verification, and r
 - **Documentation reconciliation:** Corrected unsupported claims in [docs/discovery.md](docs/discovery.md) (2,000 events vs. brands, unestablished baselines, ₹1.50–₹3.00 as internal assumption, Sunday rejection vs. auto-skip), reconciled [README.md](README.md) (native `backend/whatsapp.py`, migrations `001`–`012`, separate unit-economics denominators), linked [docs/TechnicalDecisions.md](docs/TechnicalDecisions.md) to the canonical matrix, added [docs/ModelCard.md](docs/ModelCard.md), linked the newer `fca0ab0` study prominently from [docs/memory-evaluation.md](docs/memory-evaluation.md), and expanded [docs/JudgeWalkthrough.md](docs/JudgeWalkthrough.md) with fresh synthetic AWBs and four distinct evidence layers.
 - **Evaluation provenance & PG16 verification:** Upgraded `evals/run_eval.py` to record `revision_sha`, `environment`, `configuration`, `--suite`, and explicit local-rules warning without secrets (`latest_summary.json` generated from clean commit `8dcc286` with `working_tree_dirty: false`). Follow-up corrections fixed `ModelCard.md` single-call fallback order, separated configured estimates from invoice-backed actuals, added parameterized `delivered_rescue_cost_reason` tests, and passed **277 passed, 0 skipped** against disposable PostgreSQL 16. **Not yet pushed/deployed:** the recorded deployed Render candidate remains `a6bc748`.
 
-## Current submission candidate
+## Historical submission candidate at a6bc748
 
 The candidate `a6bc748` is deployed and verified through HTTPS readiness.
 The live browser smoke rejected negated timing, then passed Gemini proposal,

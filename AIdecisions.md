@@ -14,6 +14,13 @@ dependency deprecation warning. The six metrics tests passed again after
 strengthening assertions. Live acceptance also checks the twelve KPI cards
 and the revised labels. Deployment results are recorded in handover.md.
 
+Render `914901c` passed the full live Chrome workflow with actual Gemini
+provenance, verified TMS reattempt and opt-out, operator takeover/reply,
+handback and post-STOP silence. The new KPI labels and cost-reason API were
+verified on the deployed application. The clean-checkout 300-case summary
+was regenerated at this revision; model and provider acceptance remain
+separate from deterministic replay evidence.
+
 ## Submission audit closure
 
 The deployed candidate `a6bc748` passed the strengthened browser smoke
