@@ -1,6 +1,6 @@
 {
   "scope": "synthetic live browser journeys; no handset or native-fluency acceptance",
-  "started_at": "2026-12-27T11:41:32.940938+00:00",
+  "started_at": "2026-12-27T16:50:39.808563+00:00",
   "cases": [
     {
       "case": "english_confirmation_and_duplicate",
@@ -120,7 +120,7 @@
       "turns": [
         {
           "state": "AWAITING_CONFIRMATION",
-          "provider": "gemini",
+          "provider": "local rules after model unavailable",
           "intent": "prepaid",
           "language": "hi",
           "reply_scripts": [
@@ -145,7 +145,7 @@
         }
       ],
       "providers": {
-        "gemini": 1
+        "local rules after model unavailable": 1
       }
     },
     {
@@ -154,7 +154,7 @@
       "turns": [
         {
           "state": "AWAITING_CONFIRMATION",
-          "provider": "gemini",
+          "provider": "local rules after model unavailable",
           "intent": "rto",
           "language": "ta",
           "reply_scripts": [
@@ -179,7 +179,7 @@
         }
       ],
       "providers": {
-        "gemini": 1
+        "local rules after model unavailable": 1
       }
     },
     {
@@ -188,7 +188,7 @@
       "turns": [
         {
           "state": "COLLECTING_DETAILS",
-          "provider": "gemini",
+          "provider": "local rules after model unavailable",
           "intent": "address_update",
           "language": "en",
           "reply_scripts": [
@@ -198,7 +198,7 @@
         },
         {
           "state": "AWAITING_CONFIRMATION",
-          "provider": "gemini",
+          "provider": "local rules after model unavailable",
           "intent": "address_update",
           "language": "en",
           "reply_scripts": [
@@ -223,7 +223,7 @@
         }
       ],
       "providers": {
-        "gemini": 2
+        "local rules after model unavailable": 2
       }
     },
     {
@@ -297,9 +297,9 @@
         },
         {
           "state": "COLLECTING_DETAILS",
-          "provider": "gemini",
+          "provider": "local rules after model unavailable",
           "intent": "address_update",
-          "language": "hinglish",
+          "language": "en",
           "reply_scripts": [
             "hinglish"
           ],
@@ -309,7 +309,7 @@
           "state": "COLLECTING_DETAILS",
           "provider": "gemini",
           "intent": "address_update",
-          "language": "en",
+          "language": "hinglish",
           "reply_scripts": [
             "hinglish"
           ],
@@ -317,12 +317,13 @@
         }
       ],
       "providers": {
-        "gemini": 4,
+        "gemini": 3,
+        "local rules after model unavailable": 1,
         "local safety": 1
       }
     }
   ],
-  "revision": "38822487c093674f37f617a08265d3e06a4d2bc2",
+  "revision": "416b2b1c6321ca2d391200709afe0b5271582f20",
   "layouts": [
     {
       "width": 1440,
@@ -338,10 +339,11 @@
     }
   ],
   "providers": {
-    "gemini": 13,
+    "gemini": 8,
+    "local rules after model unavailable": 5,
     "local safety": 1
   },
-  "finished_at": "2026-12-27T11:44:28.265759+00:00",
+  "finished_at": "2026-12-27T16:53:39.163182+00:00",
   "completed": true,
   "browser_error_count": 0,
   "passed": true

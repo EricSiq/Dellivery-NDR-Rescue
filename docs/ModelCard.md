@@ -96,17 +96,22 @@ are not current acceptance evidence. Deterministic grounding can block model
 errors before they reach customers; redacted address values cannot be scored
 as raw model facts. See [the evaluation method](memory-evaluation.md).
 
-### D. Real-browser customer/client workflow audit (`3882248`)
+### D. Real-browser customer/client workflow audit (`416b2b1`)
 
 Seven live journeys passed across all four supported languages: 22 customer
-turns, 13 Gemini calls and one local injection interception, with no provider
-fallback or browser errors. A baseline Tamil cancellation failed because its
-delivery words were all masked; a narrow vocabulary change and privacy test
-corrected it. The final audit verified actual confirmed TMS effects, malformed
-pincode recovery, city fallback, STOP, privacy and adversarial inputs. These
-are a small synthetic workflow sample, not a multilingual accuracy benchmark
-or a paired memory experiment. Human fluency and memory-effect claims remain
-unchanged. See [customer validation](CustomerWorkflowValidation.md) and
+turns, 8 Gemini extractions, 5 local-rules fallbacks after model unavailability and 1 local safety interception. Browser errors and horizontal overflow were zero.
+A separate strict smoke verified actual Gemini provenance, confirmed TMS effects,
+operator takeover/reply and STOP. The larger run demonstrates the integrated
+fallback path as well as model-backed extraction; it must not be described as
+an all-model accuracy score or uninterrupted provider availability.
+
+A historical baseline Tamil cancellation failed because its delivery words
+were all masked; a narrow vocabulary change and privacy test corrected it.
+The current audit verified confirmed TMS effects, malformed pincode recovery,
+city fallback, STOP, privacy and adversarial inputs. This is a small synthetic
+workflow sample, not a multilingual accuracy benchmark or paired memory study.
+Human fluency and memory-effect claims remain unchanged. See
+[customer validation](CustomerWorkflowValidation.md) and
 [results](../evals/results/customer_journeys_latest.json).
 
 ## 5. Known Limitations

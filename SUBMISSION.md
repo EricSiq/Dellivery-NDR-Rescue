@@ -11,10 +11,10 @@
 
 | Identifier | Exact revision | Meaning |
 | --- | --- | --- |
-| Tested application source | `38822487c093674f37f617a08265d3e06a4d2bc2` | Integrated frontend and backend used for the clean evaluation and successful full live workflow |
-| Audited deployed release | `38822487c093674f37f617a08265d3e06a4d2bc2` | Application source deployed for the customer/client audit, seven multilingual journeys and operator/TMS/STOP checks |
+| Tested application source | `416b2b1c6321ca2d391200709afe0b5271582f20` | Reviewed repository cleanup, bounded metrics aggregation and integrated frontend polish; clean deterministic replay |
+| Audited deployed release | `416b2b1c6321ca2d391200709afe0b5271582f20` | Render source used for the current Gemini/TMS/operator/STOP browser acceptance |
 
-This evidence commit adds documentation, sanitized results and a client-metrics test runner; it does not change application code. Its Git commit is
+This evidence update adds documentation, sanitized results and browser-test assertions; it does not change application code. Its Git commit is
 the package revision, distinct from the application-source and audited-deployment
 revisions above. Render automatically deploys commits pushed to main, so a later
 documentation-only deployment can report a newer SHA at `/health/ready` without
@@ -35,13 +35,13 @@ status, observed outcomes and cost estimates with explicit denominators.
 
 | Verification | Result and scope |
 | --- | --- |
-| Full PostgreSQL 16 suite | **279 passed, zero skipped**, one Starlette/httpx dependency deprecation warning; disposable database, 36.59 seconds |
+| Full PostgreSQL 16 suite | **285 passed, zero skipped**, one Starlette/httpx dependency deprecation warning; 38.20 seconds. Backend and test hashes match the final source; subsequent frontend-only polish passed Chrome and container checks |
 | Full local Chrome workflow | Passed, including inspector refresh races, tenant-aware shortcuts, RTO formatting, sign-out cleanup, discrepancy recovery and injected 503 reconciliation guidance |
-| Clean deterministic pilot replay | **300/300 verified**, zero errors; local rules, simulated TMS, fixed IST reference date, clean source `3882248` |
-| Post-evaluation regression checks | 14 metrics/explainability tests passed |
+| Clean deterministic pilot replay | **300/300 verified**, zero errors; local rules, simulated TMS, fixed IST reference date, clean source `416b2b1` |
+| Resource and packaging regressions | Metrics allocation bound, auth-cache revocation, off-loop heartbeats and timestamp normalization passed; rebuilt container passed UI/write-back, PostgreSQL restart and split-worker recovery |
 | Live browser workflow | Passed on the audited deployment: Gemini provenance, confirmation, TMS reattempt, takeover silence, operator reply, handback, STOP, opt-out verification and post-STOP silence |
-| In-depth live customer audit | **7/7 journeys passed**, 22 turns, 13 Gemini calls; Tamil cancellation fixed from failing baseline; seven delayed-response checks passed on deployed assets |
-| Client observed-outcome refresh | 23 shipments checked, zero errors; one observed RTO, zero delivered rescues, honest pending-rate and cost reporting |
+| In-depth live customer audit | **7/7 journeys passed**, 22 turns; 8 Gemini extractions, 5 local-rules fallbacks after model unavailability and 1 local safety interception. Seven delayed-response checks passed on deployed assets |
+| Client observed-outcome refresh | 31 shipments checked, zero errors; 2 observed RTOs, 0 delivered rescues; pending rates and all-in rescue costs remain explicitly unavailable |
 | Dashboard and access | Twelve KPI cards and tenant-aware shortcuts passed; anonymous Ops access rejected; sign-out cleared sensitive views |
 | Repository checks | Ruff and JavaScript syntax passed; history secret scan found zero potential issues; checked relative documentation links resolved |
 

@@ -32,7 +32,38 @@ auth-cache role changes/revocation, worker heartbeat threading and UTC-normalize
 resolution times with negative intervals excluded. The final Docker image passed UI/Ops/confirmed-write,
 PostgreSQL restart persistence and split web/worker recovery smokes. Exact
 measurements are in [resource cleanup evidence](../evals/results/resource_cleanup.json).
-Live cleanup-candidate acceptance is recorded after deployment below.
+### Current release acceptance
+
+Application source `416b2b1c6321ca2d391200709afe0b5271582f20` is live on Render. A clean detached checkout
+passed 300/300 local-rules pilot cases with zero errors and recorded
+`working_tree_dirty: false`. No backend or test files changed after the
+285-test PostgreSQL snapshot; the final frontend separately passed the complete
+Chrome workflow, rebuilt-container checks and deployed acceptance.
+
+The strict live smoke verified actual Gemini provenance, confirmation and TMS
+reattempt, takeover silence, operator reply, handback, STOP/TMS opt-out and
+post-STOP silence. Seven controlled delayed-response checks passed on the
+deployed assets. The broader live run passed all seven journeys across
+22 turns: 8 Gemini extractions, 5 local-rules fallbacks after model unavailability and 1 local safety interception.
+Browser errors and horizontal overflow were zero at 1440/390/320px.
+
+Model availability is still a demo risk: an earlier strict attempt encountered
+model unavailability before confirmation; its later rerun passed. The final
+broader run also exercised fallback. A passing customer workflow is therefore
+not a claim of uninterrupted provider access or measured live-model accuracy.
+No blind mutation retries or model retries were added.
+
+The final outcome refresh reported 31 shipments checked, zero errors; 2 observed RTOs, 0 delivered rescues. It correctly leaves
+receipt-confirmed contact at zero and delivered-rescue cost unavailable where
+rates or delivered outcomes are absent. Current sanitized sources are
+`customer_journeys_latest.json`, `client_metrics_latest.json` and
+`latest_summary.json` in `evals/results/`.
+
+Remaining external gates: consenting-handset/provider delivery, courier display,
+qualified bilingual review, invoice-backed all-in costs and hosted multi-worker
+recovery. No real messaging, microphone capture or destructive retention was
+enabled. Future documentation/test/evidence-only commits have separate package
+SHAs; the tested application source above remains the provenance anchor.
 
 ## In-depth console audit — 27 December 2026
 
@@ -66,16 +97,12 @@ The baseline had zero horizontal page overflow. Seven live journeys cover
 English confirmation/duplicate prevention, Hinglish split slots, Hindi prepaid,
 Tamil return, address/pincode/city recovery, Hindi STOP and malicious/refund/
 PII/XSS input. These are workflow/script checks, not human fluency assessment.
-Final acceptance on `3882248`: all 7/7 live journeys passed across 22 turns,
-including 13 Gemini calls, with zero browser errors. All seven delayed-response
-checks passed against deployed assets. PostgreSQL passed 279 tests with no
-skips. The client outcome refresh checked 23 shipments with zero errors and
-showed one observed RTO, zero delivered rescues and unavailable delivery/cost
-metrics where outcomes or rates were missing. Baseline failures
-remain preserved in `evals/results/customer_journeys_baseline.json` and
-`customer_interactions_before.json` rather than being overwritten. Final reports
-are `customer_journeys_latest.json` and `client_metrics_latest.json` in the
-same results directory. The client refresh can be repeated with:
+Historical source `3882248` passed 7/7 journeys with 13 Gemini calls and
+279 PostgreSQL tests. These are historical checkpoints; current results and
+provider fallback counts are in the release acceptance section above. Baseline
+failures remain preserved in `evals/results/customer_journeys_baseline.json`
+and `customer_interactions_before.json`. The latest reports replace current
+acceptance snapshots, without rewriting earlier Git history. The client refresh can be repeated with:
 
 ```sh
 python -m browser_tests.client_metrics_audit https://dellivery-ndr-rescue-6lww.onrender.com --execute-live --output evals/results/client_metrics_latest.json

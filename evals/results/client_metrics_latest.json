@@ -1,14 +1,14 @@
 {
   "scope": "on-demand observed-outcome refresh; no shipment writes or model calls",
-  "revision": "38822487c093674f37f617a08265d3e06a4d2bc2",
+  "revision": "416b2b1c6321ca2d391200709afe0b5271582f20",
   "refresh": {
     "state": "complete",
-    "checked": 23,
+    "checked": 31,
     "errors": 0
   },
   "metrics": {
-    "scheduled": 18,
-    "observed_rto_confirmed": 1,
+    "scheduled": 24,
+    "observed_rto_confirmed": 2,
     "observed_delivered_rescues": 0,
     "scheduled_with_terminal_outcome": 0,
     "receipt_contacted_shipments": 0,

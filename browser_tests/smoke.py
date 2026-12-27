@@ -71,6 +71,8 @@ def run():
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(url + "/ui/")
+                    expect(page.locator("#sync")).to_be_disabled()
+                    expect(page.locator("#awb")).to_be_disabled()
                     page.locator('.guide-card[data-demo-reason="ADDRESS_ISSUE"]').click()
                     expect(page.locator("#awb")).to_have_value("")
                     expect(page.locator("#status")).to_contain_text("Sign in and sync")
@@ -130,9 +132,12 @@ def run():
                     page.locator("#password").fill("wrong")
                     page.get_by_role("button", name="Load queue").click()
                     expect(page.locator("#status")).to_contain_text("403")
+                    expect(page.locator("#sync")).to_be_disabled()
                     page.locator("#password").fill("browser-demo-only")
                     page.get_by_role("button", name="Load queue").click()
                     expect(page.locator("#status")).to_contain_text("conversations")
+                    expect(page.locator("#sync")).to_be_enabled()
+                    expect(page.locator("#awb")).to_be_enabled()
                     page.get_by_role("button", name="Sync NDRs").click()
                     expect(page.locator("#status")).to_contain_text("Sync")
                     for _ in range(30):

@@ -61,7 +61,10 @@ def exercise_demo(page, origin):
         raise RuntimeError("Negated timing became confirmable")
     proposal = say("Deliver " + day + " morning", page.locator("#chat p").count() + 2)
     if proposal.get("inspector", {}).get("provider") != "gemini":
-        raise RuntimeError("Live model was not used for the proposal")
+        inspector = proposal.get("inspector", {})
+        diagnostic = inspector.get("model_error") or {}
+        safe_error = {key: diagnostic[key] for key in ("kind", "status", "error_type") if key in diagnostic}
+        raise RuntimeError(f"Live model was not used for the proposal: {inspector.get('provider')}; {safe_error}")
     usage = proposal["inspector"].get("structured_output", {}).get("usage", {})
     if not usage.get("model") or not usage.get("prompt_version"):
         raise RuntimeError("Model provenance missing")
@@ -130,7 +133,7 @@ def main():
             if candidate:
                 expect(page.locator("#awb")).to_have_value(candidate)
             else:
-                expect(page.locator("#status")).to_contain_text("Sign in and sync")
+                expect(page.locator("#status")).to_contain_text("Sync NDRs")
             queue = page.locator("#queue button")
             if queue.count():
                 queue.first.click()
