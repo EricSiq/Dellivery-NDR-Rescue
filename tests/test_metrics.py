@@ -70,8 +70,10 @@ def test_delivered_cost_unavailable_reasons(monkeypatch, chat_rate, fixed_cost, 
         session.add(ShipmentObservation(tenant_id="t", awb="a", status="DELIVERED"))
     with sessions() as session:
         result = calculate(session, "t")
+        assert result["observed_delivered_rescues"] == 1
+        assert result["estimated_total_inr"] is None
         assert result["estimated_inr_per_delivered_rescue"] is None
-        assert expected_reason in result["delivered_rescue_cost_reason"]
+        assert result["delivered_rescue_cost_reason"] == expected_reason
     engine.dispose()
 
 

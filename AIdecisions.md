@@ -1,5 +1,19 @@
 # AI decisions
 
+## Client-facing metrics release validation
+
+Keep provider selection bounded to one HTTP call per customer turn. Provider
+failures use local rules on that turn; a later turn may select Groq while Gemini
+is cooling down. Cost-per-delivered-rescue remains a configured estimate until
+reconciled against invoices. Four parameterized tests isolate missing chat and
+fixed rates, unpriced model usage and unknown send status, asserting that an
+observed delivery cannot make an incomplete cost calculation available.
+
+The disposable PostgreSQL 16 suite passed 277 tests with no skips and one
+dependency deprecation warning. The six metrics tests passed again after
+strengthening assertions. Live acceptance also checks the twelve KPI cards
+and the revised labels. Deployment results are recorded in handover.md.
+
 ## Submission audit closure
 
 The deployed candidate `a6bc748` passed the strengthened browser smoke

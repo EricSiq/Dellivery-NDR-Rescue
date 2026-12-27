@@ -95,7 +95,7 @@ All reattempt dates must fall within **`today..today+3` in IST (`Asia/Kolkata`)*
 
 - **Canonical status:** Refer to [ProductionReadiness.md](ProductionReadiness.md#capability-matrix) for what is implemented, locally verified, live-sandbox verified, and awaiting external acceptance.
 - **Model governance:** Refer to [ModelCard.md](ModelCard.md) for masking, fallback order, per-language results, known limitations, and how to disable model assistance.
-- **Week-1 pilot plan:** Agree the pilot COD cohort with Ritu, capture **receipt-confirmed** first-contact times (`< 30 min` target), mature `DELIVERED`/`RTO_CONFIRMED` outcomes (`> 70%` reattempt success, `< 24%` RTO over 4 weeks), median resolve time (`< 2 hr`), and actual channel/voice/model invoices before citing **₹ / delivered rescue**.
+- **Week-1 pilot plan:** Agree the pilot COD cohort with Ritu, capture **receipt-confirmed** first-contact times (`< 30 min` target), mature `DELIVERED`/`RTO_CONFIRMED` outcomes (`> 70%` reattempt success, `< 24%` RTO over 4 weeks), and median resolve time (`< 2 hr`). Label configured **₹ / delivered rescue** as an estimate; reconcile channel, voice, model and fixed costs against invoices before presenting finance-validated actuals.
 
 ## Acceptance mapping
 

@@ -119,6 +119,10 @@ def main():
             page.get_by_role("button", name="Load queue").click()
             expect(page.locator("#session-chip")).to_be_visible(timeout=120000)
             expect(page.locator("#metrics")).not_to_be_empty()
+            expect(page.locator("#kpi-grid .kpi-card")).to_have_count(12)
+            for label in ("Opening generated", "Receipt-confirmed contact", "Median opening time",
+                          "Est. ₹ / delivered rescue"):
+                expect(page.locator("#kpi-grid .kpi-label").get_by_text(label, exact=True)).to_be_visible()
             queue = page.locator("#queue button")
             if queue.count():
                 queue.first.click()
