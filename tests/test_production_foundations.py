@@ -122,6 +122,16 @@ def test_production_auth_validation_rejects_unsafe_modes():
         ))
 
 
+def test_production_principals_cache_reuses_parsed_tuple():
+    auth._parse_production_principals_cached.cache_clear()
+    principals_json, _ = _prod_principals()
+    first = auth._parse_production_principals_cached(principals_json)
+    second = auth._parse_production_principals_cached(principals_json)
+    assert first is second
+    assert isinstance(first, tuple)
+    assert auth._parse_production_principals_cached.cache_info().hits >= 1
+
+
 def test_production_rbac_and_tenant_isolation(tmp_path, monkeypatch):
     engine, sessions = _isolated_db(tmp_path, monkeypatch)
     key = Fernet.generate_key().decode()

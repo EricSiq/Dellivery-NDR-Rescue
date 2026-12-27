@@ -54,7 +54,7 @@ The model extracts classification and entities. Customer replies use templates. 
 
 The conversation ledger stores minimal, validated workflow snapshots and address-field presence flags. It does not store customer text, address values, pincodes, names, contact details or model responses. A bounded, tenant-scoped latest snapshot may be supplied to the model as untrusted context. The [memory design](docs/conversation-memory.md) documents retention, deletion, pseudonymous metadata and the limits of this approach.
 
-`store.py` defines SQLAlchemy tables for conversations, outbox operations and brand policy. Credentials, pending action payloads and full transcripts are encrypted with the configured Fernet key. The default timeline stores masked customer text, safe replies, proposals, confirmations, write outcomes, state changes and usage metadata. Address summaries contain field names only. An authenticated, tenant-scoped transcript view decrypts messages on request and records access. The initial schema is created on startup, with additive upgrades for earlier demo databases.
+`store.py` defines SQLAlchemy tables for conversations, outbox operations and brand policy. Credentials, pending action payloads and full transcripts are encrypted with the configured Fernet key. The default timeline stores masked customer text, safe replies, proposals, confirmations, write outcomes, state changes and usage metadata. Address summaries contain field names only. An authenticated, tenant-scoped transcript view decrypts messages on request and records access. The initial schema is managed through forward-only versioned migrations `001`–`012` in `backend/migrations.py` on startup.
 
 `recovery.py` checks incomplete outbox operations on startup and after transient failures. It reads the TMS before retrying, rechecks policy and date validity, and preserves the attempt budget. Exhausted or permanently rejected operations require operator review. The Ops console also provides a manual recovery action.
 
@@ -72,9 +72,9 @@ The UI in `frontend/` uses static HTML, CSS and JavaScript. Browser speech recog
 
 ## Limits
 
-Run one application process. Locks, TMS rate limits, provider quotas and scheduled tasks are process-local. Multiple replicas need shared coordination and leased outbox claims. A suspended host can delay reminders and recovery until wake-up. The synthetic local TMS is in memory and resets on restart.
+The free-tier demo runs one combined application process (`PROCESS_ROLE=combined`, `COORDINATOR_MODE=local`), where locks, TMS rate limits, provider quotas and scheduled tasks are process-local. For multi-replica deployments, `PROCESS_ROLE=web|worker` with `COORDINATOR_MODE=database` and PostgreSQL enables advisory locks, `SKIP LOCKED` leases, fencing tokens, shared rate limiting and CAS versioning (see `backend/coordination.py` and [production readiness](docs/ProductionReadiness.md)). A suspended host can delay reminders and recovery until wake-up. The synthetic local TMS is in memory and resets on restart.
 
-Use PostgreSQL and managed secrets for hosted persistence. The additive startup upgrades serve this demo schema. A production deployment needs reviewed versioned migrations, retention and access controls, a real messaging integration, and provider/data-owner approval.
+Use PostgreSQL and managed secrets for hosted persistence. Forward-only migrations `001`–`012` are implemented in `backend/migrations.py`. A production rollout still needs approved backup/rollback drills, retention and access controls, live messaging acceptance, and provider/data-owner approval.
 
 ## Verification
 
