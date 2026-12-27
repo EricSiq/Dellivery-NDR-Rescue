@@ -1,6 +1,21 @@
 # Handover
 
-## Latest release acceptance — 27 December 2026
+## Final submission candidate validation
+
+The final UI includes tenant-aware, no-send scenario shortcuts. They select
+only unsuppressed QUEUED or AWAITING_CUSTOMER rows from the loaded tenant
+queue; absent matches produce guidance without inventing an AWB. Browser
+regressions cover signed-out use, hosted-style identifiers and exclusion of
+suppressed, resolved and pending-confirmation rows.
+
+The full disposable PostgreSQL 16 suite passed 278 tests with no skips in
+39.44 seconds, with one Starlette/httpx deprecation warning. Full local Chrome
+workflow smoke passed. Ruff, JavaScript syntax and history secret scan passed.
+The queue is state-prioritized within loaded rows, not globally deadline-sorted.
+Configured rescue cost excludes untracked costs and is distinct from actuals.
+Deployment and final live acceptance will be recorded after rollout.
+
+## Historical release acceptance — 27 December 2026
 
 Runtime candidate `914901cf959ff047c8b999480969b45db5a6ab5e` was pushed to
 GitHub main and deployed successfully as Render `dep-dco916om7kps7395j7ug`.
@@ -31,13 +46,13 @@ For current implementation, local verification, live sandbox verification, and r
 
 ## Frontend UI/UX audit fixes & v2.2 polish — 27 December 2026
 
-Implemented all recommendations from the headless Chromium `/ponytail-audit` (documented in [docs/UIUXDesign.md](docs/UIUXDesign.md)): UTC-aware `contact_due_at` (`backend/ops.py` + regression test), global `[hidden]` rule, live Queue/Inspector/KPI refresh after simulator turns, full sign-out reset, unclipped KPI labels/hints with 2-tier accenting, clean confirmation chat bubbles (no raw JSON in UI), single pre-auth primary CTA, accurate scroll-spy, humanized Explainability tokens + Guardrail Override diff rows + vertical trace rail, urgency-sorted Queue with relative SLA pills and reason tags, clickable **Ready to triage** empty guide, and sticky mobile pane tabs.
+Implemented all recommendations from the headless Chromium `/ponytail-audit` (documented in [docs/UIUXDesign.md](docs/UIUXDesign.md)): UTC-aware `contact_due_at` (`backend/ops.py` + regression test), global `[hidden]` rule, live Queue/Inspector/KPI refresh after simulator turns, full sign-out reset, unclipped KPI labels/hints with 2-tier accenting, clean confirmation chat bubbles (no raw JSON in UI), single pre-auth primary CTA, accurate scroll-spy, humanized Explainability tokens + Guardrail Override diff rows + vertical trace rail, state-prioritized loaded Queue with relative SLA pills and reason tags, clickable **Ready to triage** empty guide, and sticky mobile pane tabs.
 
 ## Client-facing presentation tightening — 27 December 2026
 
 - **Dashboard metrics & economics (`backend/metrics.py`, `frontend/`):** Renamed `Contacted` → `Opening generated`, `Median 1st contact` → `Median opening time` (`Simulator/queue only`), and `EVENT_LABELS.opening` → `Opening generated`; added dedicated `Receipt-confirmed contact` card (requiring provider `DELIVERED`/`READ` receipts) and `Est. ₹ / delivered rescue` card (displaying `unavailable` with explicit `delivered_rescue_cost_reason` when rates, sends, or observed `DELIVERED` outcomes are missing).
 - **Documentation reconciliation:** Corrected unsupported claims in [docs/discovery.md](docs/discovery.md) (2,000 events vs. brands, unestablished baselines, ₹1.50–₹3.00 as internal assumption, Sunday rejection vs. auto-skip), reconciled [README.md](README.md) (native `backend/whatsapp.py`, migrations `001`–`012`, separate unit-economics denominators), linked [docs/TechnicalDecisions.md](docs/TechnicalDecisions.md) to the canonical matrix, added [docs/ModelCard.md](docs/ModelCard.md), linked the newer `fca0ab0` study prominently from [docs/memory-evaluation.md](docs/memory-evaluation.md), and expanded [docs/JudgeWalkthrough.md](docs/JudgeWalkthrough.md) with fresh synthetic AWBs and four distinct evidence layers.
-- **Evaluation provenance & PG16 verification:** Upgraded `evals/run_eval.py` to record `revision_sha`, `environment`, `configuration`, `--suite`, and explicit local-rules warning without secrets (`latest_summary.json` generated from clean commit `8dcc286` with `working_tree_dirty: false`). Follow-up corrections fixed `ModelCard.md` single-call fallback order, separated configured estimates from invoice-backed actuals, added parameterized `delivered_rescue_cost_reason` tests, and passed **277 passed, 0 skipped** against disposable PostgreSQL 16. **Not yet pushed/deployed:** the recorded deployed Render candidate remains `a6bc748`.
+- **Evaluation provenance & PG16 verification:** Upgraded `evals/run_eval.py` to record `revision_sha`, `environment`, `configuration`, `--suite`, and explicit local-rules warning without secrets (`latest_summary.json` generated from clean commit `8dcc286` with `working_tree_dirty: false`). Follow-up corrections fixed `ModelCard.md` single-call fallback order, separated configured estimates from invoice-backed actuals, added parameterized `delivered_rescue_cost_reason` tests, and passed **277 passed, 0 skipped** against disposable PostgreSQL 16. This was a pre-deployment checkpoint; subsequent releases and live evidence supersede it.
 
 ## Historical submission candidate at a6bc748
 

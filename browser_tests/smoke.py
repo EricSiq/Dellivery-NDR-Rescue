@@ -70,6 +70,20 @@ def run():
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(url + "/ui/")
+                    page.locator('.guide-card[data-demo-reason="ADDRESS_ISSUE"]').click()
+                    expect(page.locator("#awb")).to_have_value("")
+                    expect(page.locator("#status")).to_contain_text("Sign in and sync")
+                    page.evaluate("""() => {
+                      const rows = [
+                        {awb: 'suppressed', reason_code: 'ADDRESS_ISSUE', state: 'QUEUED', suppressed: true},
+                        {awb: 'resolved', reason_code: 'ADDRESS_ISSUE', state: 'RESOLVED'},
+                        {awb: 'pending', reason_code: 'ADDRESS_ISSUE', state: 'AWAITING_CONFIRMATION'},
+                        {awb: 'TENANT-AWB-42', reason_code: 'ADDRESS_ISSUE', state: 'QUEUED'},
+                      ];
+                      if (demoShipment(rows, 'ADDRESS_ISSUE')?.awb !== 'TENANT-AWB-42'
+                          || demoShipment(rows, 'COD_NOT_READY'))
+                        throw new Error('Demo guide must use eligible tenant shipments only');
+                    }""")
                     page.locator("#auth-method").select_option("bearer")
                     expect(page.locator("#username")).to_be_disabled()
                     page.locator("#password").fill("synthetic-token")

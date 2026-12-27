@@ -1370,10 +1370,20 @@ document.getElementById("listen").onclick = async () => {
   }
 };
 
-document.querySelectorAll(".guide-card[data-demo-awb]").forEach(btn => {
+function demoShipment(rows, reason) {
+  return rows.find(row => row.reason_code === reason && !row.suppressed
+    && ["QUEUED", "AWAITING_CUSTOMER"].includes(row.state));
+}
+
+document.querySelectorAll(".guide-card[data-demo-reason]").forEach(btn => {
   btn.onclick = () => {
+    const row = authorization && demoShipment(loadedRows, btn.dataset.demoReason);
+    if (!row) {
+      setStatus("Sign in and sync NDRs, then clear filters or load more to find an untouched shipment for this scenario.", "info");
+      return;
+    }
     const input = document.getElementById("awb");
-    input.value = btn.dataset.demoAwb;
+    input.value = row.awb;
     input.focus();
   };
 });

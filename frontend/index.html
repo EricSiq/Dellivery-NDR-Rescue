@@ -160,15 +160,15 @@
               <p class="empty-title">Ready to triage</p>
               <p class="empty-copy">Select an AWB from the queue to inspect its masked decision timeline, policy outcomes, memory ledger, or take over the thread.</p>
               <div class="guide-grid">
-                <button type="button" class="guide-card" data-demo-awb="DEMO0001">
+                <button type="button" class="guide-card" data-demo-reason="CUSTOMER_NOT_REACHABLE">
                   <strong>1 · Reschedule</strong>
                   <span>Happy-path slot confirmation &amp; outbox write</span>
                 </button>
-                <button type="button" class="guide-card" data-demo-awb="DEMO0002">
+                <button type="button" class="guide-card" data-demo-reason="ADDRESS_ISSUE">
                   <strong>2 · Address &amp; pincode</strong>
-                  <span>Reject 999999 → accept 411021 + Pune fallback</span>
+                  <span>Validate pincode and confirm the resolved address</span>
                 </button>
-                <button type="button" class="guide-card" data-demo-awb="DEMO0009">
+                <button type="button" class="guide-card" data-demo-reason="CUSTOMER_REFUSED">
                   <strong>3 · Safety guardrail</strong>
                   <span>Refund/injection refusal with zero writes</span>
                 </button>

@@ -2,6 +2,8 @@
 
 Use the [live console](https://dellivery-ndr-rescue-6lww.onrender.com/ui/) with the disposable demo login supplied in the submission form (keep credentials in the approved submission channel only). For repeatable local rehearsal or the wrong-slot fault exercise, run locally with `DEMO_LOCAL_TMS=true`.
 
+The Ready to triage shortcuts select eligible shipments from the authenticated, loaded tenant queue without sending messages. If no suitable row is loaded, sync NDRs, clear filters or load more. Local `DEMO...` identifiers below apply only to the local mock. Hosted walkthroughs must use actual sandbox AWBs. Queue priority applies to loaded rows by workflow state, not global deadline order.
+
 Always use **fresh, separate synthetic shipments** for each flow below so state changes and `STOP` suppression never bleed across scenarios.
 
 ## Evidence layers (do not conflate these)

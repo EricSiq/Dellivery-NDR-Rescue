@@ -123,6 +123,13 @@ def main():
             for label in ("Opening generated", "Receipt-confirmed contact", "Median opening time",
                           "Est. ₹ / delivered rescue"):
                 expect(page.locator("#kpi-grid .kpi-label").get_by_text(label, exact=True)).to_be_visible()
+            expect(page.locator(".guide-card[data-demo-awb]")).to_have_count(0)
+            candidate = page.evaluate("() => demoShipment(loadedRows, 'ADDRESS_ISSUE')?.awb || null")
+            page.locator('.guide-card[data-demo-reason="ADDRESS_ISSUE"]').click()
+            if candidate:
+                expect(page.locator("#awb")).to_have_value(candidate)
+            else:
+                expect(page.locator("#status")).to_contain_text("Sign in and sync")
             queue = page.locator("#queue button")
             if queue.count():
                 queue.first.click()

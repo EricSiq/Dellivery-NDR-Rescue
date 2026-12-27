@@ -102,7 +102,7 @@ Run `uv run python -m evals.live_models --provider gemini --execute-live --delay
 | Metric / Basis | Value | Denominator & Evidence Status |
 | --- | --- | --- |
 | Historical model-only sample (25 Dec 2026) | **₹0.02273** / *scheduled reattempt* | Synthetic sample of 4 Gemini 3.5 Flash-Lite reattempts ($0.30/M input, $2.50/M output at ₹92.75/USD; messaging, voice, and fixed costs = ₹0). **Not** a delivered rescue and **not** an invoice. See [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) and [reference FX](https://currencyrate.live/usd-inr). |
-| Est. all-in cost per *observed delivered rescue* | **Estimate only** (currently `unavailable`) | Displays a configured estimate via `estimated_inr_per_delivered_rescue` once model prices, priced sends, chat/fixed rates, and observed TMS `DELIVERED` outcomes exist (otherwise `unavailable` with the missing-input reason). Invoice-backed actuals are required separately for finance validation. |
+| Configured cost estimate per *observed delivered rescue* | **Estimate only** (currently `unavailable`) | Displays a configured estimate via `estimated_inr_per_delivered_rescue` once model prices, priced sends, chat/fixed rates, and observed TMS `DELIVERED` outcomes exist (otherwise `unavailable` with the missing-input reason). Invoice-backed actuals are required separately for finance validation. |
 | Internal scoping assumption (not client target) | ₹1.50 – ₹3.00 / rescued shipment | Earlier illustrative estimate adding assumed WhatsApp session fees and retry/voice overhead. **Unvalidated** against actual invoices. |
 | Client escalation ceiling / RTO freight cost | < ₹10 ceiling; ₹150–₹200 RTO freight | Stated in the client brief/transcript as pilot targets/benchmarks. Neither the < ₹10 all-in ceiling nor avoided-RTO savings have been validated in a live pilot cohort. |
 
@@ -118,7 +118,7 @@ A **scheduled reattempt** is not an **observed delivered rescue**. Do not compar
 | --- | --- |
 | **Wrong reschedule (Ops head role-play)** | Show the immutable audit timeline (`action_proposed` → `customer_confirmation` → `write_discrepancy` with expected vs. observed slot), explain why automation paused into `HUMAN_TAKEOVER` rather than double-booking, verify the TMS correction, and preserve the original discrepancy event. |
 | **Scoping trade-offs** | Sandbox demo runs single-worker FastAPI on Render free tier with `AUTH_MODE=demo` and `OUTBOUND_MESSAGING_ENABLED=false`; production RBAC, PostgreSQL coordination, migrations `001`–`012`, and the native WhatsApp adapter (`backend/whatsapp.py`) are implemented behind flags while outbound PSTN, approved templates, IdP/SSO, and live pilot acceptance remain open. |
-| **Week-1 rollout metrics** | Opening generated vs. receipt-confirmed contact (`< 30 min` client target), resolved count, median resolution time (`< 2 hr` target), observed `DELIVERED` rate among terminal scheduled outcomes, confirmed RTO rate, and ₹ per **observed delivered rescue** (unavailable until invoices and mature outcomes exist). |
+| **Week-1 rollout metrics** | Opening generated vs. receipt-confirmed contact (`< 30 min` client target), resolved count, median resolution time (`< 2 hr` target), observed `DELIVERED` rate among terminal scheduled outcomes, confirmed RTO rate, and ₹ per **observed delivered rescue** (requires configured cost inputs and observed deliveries; invoices validate actuals). |
 
 ## AI usage log
 

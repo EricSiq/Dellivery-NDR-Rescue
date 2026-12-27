@@ -1,6 +1,6 @@
 # Sprint 5 integration and release evidence
 
-## Submission candidate verification
+## Historical submission candidate verification at a6bc748
 
 Render revision `a6bc7489d4929ce45bf340c42338f5b2cfce8565` passed the live
 workflow including rejection of negated timing, Gemini provenance, confirmed

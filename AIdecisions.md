@@ -1,5 +1,18 @@
 # AI decisions
 
+## Final client-facing release fixes
+
+Use existing tenant-scoped queue data for scenario shortcuts rather than
+hardcoded local mock AWBs. No new provisioning API or automatic send is added.
+Restrict selection to unsuppressed initial states, and guide the operator when
+no suitable loaded row exists. Keep state-based loaded-page queue ordering and
+document its scope instead of adding a global scheduling system for the demo.
+
+The full PostgreSQL 16 suite passed 278 tests without skips, and the local
+Chrome workflow passed including shortcut boundary checks. Cost terminology,
+revision-specific test evidence and historical release status are reconciled.
+Live deployment evidence is maintained in handover.md.
+
 ## Client-facing metrics release validation
 
 Keep provider selection bounded to one HTTP call per customer turn. Provider
