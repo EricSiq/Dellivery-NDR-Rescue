@@ -37,12 +37,57 @@ def test_voice_scripts_are_safe_and_cover_all_four_languages():
 
 def test_voice_startup_validation_rejects_unimplemented_live_provider():
     voice.validate_voice_configuration(Settings(outbound_voice_enabled=False, voice_provider="sarvam"))
-    with pytest.raises(RuntimeError, match="No live PSTN voice adapter"):
+    with pytest.raises(RuntimeError, match="Unsupported VOICE_PROVIDER"):
         voice.validate_voice_configuration(Settings(outbound_voice_enabled=True, voice_provider="sarvam"))
+    with pytest.raises(RuntimeError, match="https://"):
+        voice.validate_voice_configuration(Settings(
+            outbound_voice_enabled=True, voice_provider="webhook",
+            voice_webhook_url="http://insecure.example/voice", voice_webhook_secret="sec",
+        ))
+    voice.validate_voice_configuration(Settings(
+        outbound_voice_enabled=True, voice_provider="webhook",
+        voice_webhook_url="https://carrier.example/voice", voice_webhook_secret="sec",
+    ))
     with pytest.raises(RuntimeError, match="Production outbound voice"):
         voice.validate_voice_configuration(
             Settings(outbound_voice_enabled=True, voice_provider="local_fake", auth_mode="production")
         )
+
+
+def test_webhook_voice_adapter_requires_consent_and_dnd_and_signs_request(monkeypatch):
+    import httpx
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["sig"] = request.headers.get("X-Voice-Signature", "")
+        captured["key"] = request.headers.get("Idempotency-Key", "")
+        return httpx.Response(200, json={"call_id": "carrier-123"})
+
+    engine, sessions = _make_sessions()
+    now = _seed(sessions, cid="w1", tenant="t1", lang="en", reminder_sent=True)
+    monkeypatch.setattr(get_settings(), "outbound_voice_enabled", True)
+    adapter = voice.WebhookVoiceAdapter(
+        "https://carrier.example/voice", "test-secret", transport=httpx.MockTransport(handler)
+    )
+
+    blocked = voice.trigger_voice_followup(sessions, "w1", "t1", now=now, adapter=adapter)
+    assert blocked["status"] == "blocked"
+    assert blocked["reason"] == "consent_or_dnd_unverified"
+    assert not captured
+
+    queued = voice.trigger_voice_followup(
+        sessions, "w1", "t1", now=now, adapter=adapter, consent_verified=True, dnd_checked=True
+    )
+    assert queued["status"] == "queued"
+    assert queued["provider_call_id"] == "carrier-123"
+    assert queued["simulated"] is False
+    assert captured["sig"].startswith("sha256=")
+    assert captured["key"] == "voice:w1"
+    dup = voice.trigger_voice_followup(
+        sessions, "w1", "t1", now=now, adapter=adapter, consent_verified=True, dnd_checked=True
+    )
+    assert dup["status"] == "already_placed"
+    engine.dispose()
 
 
 def test_voice_disabled_by_default_blocks_call(monkeypatch):

@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     outbound_messaging_enabled: bool = False
     outbound_voice_enabled: bool = False
     voice_provider: str = "local_fake"
+    voice_webhook_url: str = ""
+    voice_webhook_secret: str = ""
     messaging_webhook_secret: str = ""
     messaging_webhook_tolerance_seconds: int = 300
     quiet_hours_start_ist: int = 21

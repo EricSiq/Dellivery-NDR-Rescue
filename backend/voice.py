@@ -6,7 +6,12 @@ approved provider adapter, consent/DND review, and carrier credentials.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
+import hmac
+import json
 from zoneinfo import ZoneInfo
+
+import httpx
 
 from backend.config import get_settings
 from backend.coordination import lock_shipment_xact, transition_conversation_cas
@@ -59,14 +64,54 @@ class LocalFakeVoiceAdapter:
         )
 
 
+class WebhookVoiceAdapter:
+    """Signed HTTPS adapter for an approved external PSTN/IVR carrier gateway."""
+
+    name = "webhook"
+
+    def __init__(self, url: str, secret: str, transport=None):
+        self.url = url
+        self.secret = secret
+        self.transport = transport
+
+    def place_call(self, *, conversation_id: str, language: str, script: str, idempotency_key: str) -> VoiceCallResult:
+        payload = json.dumps({
+            "event_id": idempotency_key,
+            "conversation_id": conversation_id,
+            "language": language,
+            "script": script,
+            "idempotency_key": idempotency_key,
+        }, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        sig = "sha256=" + hmac.new(self.secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+        try:
+            with httpx.Client(transport=self.transport, timeout=15) as client:
+                response = client.post(
+                    self.url,
+                    content=payload,
+                    headers={"Content-Type": "application/json", "X-Voice-Signature": sig,
+                             "Idempotency-Key": idempotency_key},
+                )
+            if response.is_error:
+                return VoiceCallResult(status="failed", provider=self.name, reason=f"http_{response.status_code}")
+            body = response.json() if response.content else {}
+            call_id = body.get("call_id") if isinstance(body, dict) else None
+            return VoiceCallResult(status="queued", provider=self.name, provider_call_id=call_id)
+        except (httpx.HTTPError, ValueError):
+            return VoiceCallResult(status="failed", provider=self.name, reason="transport_error")
+
+
 def validate_voice_configuration(config) -> None:
     if not config.outbound_voice_enabled:
         return
     provider = (config.voice_provider or "").strip().lower()
+    if provider == "webhook":
+        if not config.voice_webhook_url.startswith("https://") or not config.voice_webhook_secret.strip():
+            raise RuntimeError("VOICE_PROVIDER=webhook requires an https:// VOICE_WEBHOOK_URL and VOICE_WEBHOOK_SECRET")
+        return
     if provider != "local_fake":
-        raise RuntimeError("No live PSTN voice adapter is implemented; set VOICE_PROVIDER=local_fake")
+        raise RuntimeError("Unsupported VOICE_PROVIDER; use 'local_fake' or 'webhook'")
     if (config.auth_mode or "demo").strip().lower() == "production":
-        raise RuntimeError("Production outbound voice requires an approved live PSTN carrier adapter")
+        raise RuntimeError("Production outbound voice requires VOICE_PROVIDER=webhook with an approved carrier gateway")
 
 
 def is_quiet_hours_ist(now: datetime, start_hour: int, end_hour: int) -> bool:
@@ -105,6 +150,8 @@ def trigger_voice_followup(
     *,
     now: datetime | None = None,
     adapter=None,
+    consent_verified: bool = False,
+    dnd_checked: bool = False,
 ) -> dict:
     """Attempt one idempotent, policy-gated outbound voice call for a non-responder."""
     settings = get_settings()
@@ -113,7 +160,10 @@ def trigger_voice_followup(
         now = now.replace(tzinfo=timezone.utc)
     if adapter is None:
         validate_voice_configuration(settings)
-        adapter = LocalFakeVoiceAdapter()
+        if (settings.voice_provider or "").strip().lower() == "webhook":
+            adapter = WebhookVoiceAdapter(settings.voice_webhook_url, settings.voice_webhook_secret)
+        else:
+            adapter = LocalFakeVoiceAdapter()
     idempotency_key = f"voice:{conversation_id}"
 
     with sessions.begin() as session:
@@ -124,13 +174,15 @@ def trigger_voice_followup(
         reason = voice_block_reason(row, now, settings)
         if reason is not None:
             return {"status": "blocked", "reason": reason, "simulated": adapter.name == "local_fake"}
-        if any(e.get("type") == "voice_call_simulated" and e.get("operation") == idempotency_key
+        if adapter.name != "local_fake" and not (consent_verified and dnd_checked):
+            return {"status": "blocked", "reason": "consent_or_dnd_unverified", "simulated": False}
+        if any(e.get("type") in {"voice_call_simulated", "voice_call_queued"} and e.get("operation") == idempotency_key
                for e in (row.events or ())):
             return {
                 "status": "already_placed",
                 "operation": idempotency_key,
-                "provider_call_id": f"sim-call:{idempotency_key}",
-                "simulated": True,
+                "provider_call_id": f"sim-call:{idempotency_key}" if adapter.name == "local_fake" else None,
+                "simulated": adapter.name == "local_fake",
             }
         language = _conversation_language(session, row)
         script = VOICE_SCRIPTS.get(language, VOICE_SCRIPTS["en"])

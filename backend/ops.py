@@ -678,12 +678,25 @@ def voice_eligibility(identifier: str, principal: Principal = Depends(require_vi
         return {"eligible": not row.suppressed and row.state == "AWAITING_CUSTOMER"}
 
 
+class VoiceCallRequest(BaseModel):
+    consent_verified: bool = False
+    dnd_checked: bool = False
+
+
 @router.post("/conversations/{identifier}/voice-call")
-def trigger_conversation_voice_call(identifier: str, principal: Principal = Depends(require_operator)):
+def trigger_conversation_voice_call(
+    identifier: str,
+    body: VoiceCallRequest = VoiceCallRequest(),
+    principal: Principal = Depends(require_operator),
+):
     from backend.voice import trigger_voice_followup
     tenant = resolve_tenant(principal)
     try:
-        return trigger_voice_followup(Session, identifier, tenant)
+        return trigger_voice_followup(
+            Session, identifier, tenant,
+            consent_verified=body.consent_verified,
+            dnd_checked=body.dnd_checked,
+        )
     except LookupError:
         raise HTTPException(404, "Conversation not found") from None
     except RuntimeError as error:
