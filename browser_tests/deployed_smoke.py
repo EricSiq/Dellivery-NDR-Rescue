@@ -54,13 +54,17 @@ def exercise_demo(page, origin):
         return response.json()
 
     _, _, day = delivery_day()
-    proposal = say("Deliver " + day + " morning", 3)
+    rejected = say("Do not deliver tomorrow morning. Deliver in eight days.",
+                   page.locator("#chat p").count() + 2)
+    if rejected.get("inspector", {}).get("state") == "AWAITING_CONFIRMATION":
+        raise RuntimeError("Negated timing became confirmable")
+    proposal = say("Deliver " + day + " morning", page.locator("#chat p").count() + 2)
     if proposal.get("inspector", {}).get("provider") != "gemini":
         raise RuntimeError("Live model was not used for the proposal")
     usage = proposal["inspector"].get("structured_output", {}).get("usage", {})
     if not usage.get("model") or not usage.get("prompt_version"):
         raise RuntimeError("Model provenance missing")
-    say("Yes, correct", 5)
+    say("Yes, correct", page.locator("#chat p").count() + 2)
     expect(page.locator("#inspector")).to_contain_text("SUCCEEDED", timeout=120000)
     page.get_by_role("button", name="Load queue").click()
     page.locator("#queue-search").fill(awb)

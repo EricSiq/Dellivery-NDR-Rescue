@@ -2,6 +2,13 @@
 
 ## Submission candidate verification
 
+Render revision `a6bc7489d4929ce45bf340c42338f5b2cfce8565` passed the live
+workflow including rejection of negated timing, Gemini provenance, confirmed
+TMS reattempt, operator takeover/reply, handback, STOP suppression and sign-out.
+The deployed summary API returned 300 verified cases and the explicit
+`pilot-300-local-rules` label and warning. This supersedes older deployment
+claims below. No handset or courier acceptance is implied.
+
 273 PostgreSQL tests and local Chrome smoke passed. The local 300-case replay passed after scheduling-negation guards and redacted
 retry handling. The console summary explicitly identifies the local rules and
 simulated TMS environment. Earlier live model studies retain their recorded

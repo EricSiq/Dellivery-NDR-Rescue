@@ -2,6 +2,10 @@
 
 ## Submission audit closure
 
+The deployed candidate `a6bc748` passed the strengthened browser smoke
+and the evaluation-summary contract check. The live test uses disposable
+sandbox shipments and requires actual Gemini extraction for a valid proposal.
+
 Negated scheduling expressions require clarification and clear pending timing.
 The guard is applied after model extraction so a proposed rejected slot cannot
 pass deterministic grounding. The customer must restate the complete timing.

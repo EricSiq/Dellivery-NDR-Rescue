@@ -2,6 +2,15 @@
 
 ## Current submission candidate
 
+The candidate `a6bc748` is deployed and verified through HTTPS readiness.
+The live browser smoke rejected negated timing, then passed Gemini proposal,
+confirmation, TMS write-back, takeover silence, operator reply, handback,
+STOP and sign-out. The deployed summary endpoint reports the labelled
+300/300 local rules suite with its simulation warning. Readiness probes
+measured 157 ms and 78 ms. These are observed requests, not an idle cold-start
+measurement. The sandbox demonstration is submission-ready. Real handset,
+courier display, bilingual review and production recovery remain external gates.
+
 Scheduling negation and redacted operator retry fixes are implemented. The PostgreSQL suite passed 273 tests and local Chrome smoke passed. The
 console summary is the full 300-case local rules replay, which passed 300/300.
 Review-sheet input validation rejects incompatible or incomplete captures.
