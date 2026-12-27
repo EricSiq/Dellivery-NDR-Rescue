@@ -16,6 +16,19 @@ flowchart LR
     G -->|"STOP"| S["Suppress + Cancel Sends + TMS Opt-Out"]
 ```
 
+## Submission quick check
+
+| Requirement | Where to verify |
+| --- | --- |
+| **Live console (incognito)** | [https://dellivery-ndr-rescue-6lww.onrender.com/ui/](https://dellivery-ndr-rescue-6lww.onrender.com/ui/) · [readiness](https://dellivery-ndr-rescue-6lww.onrender.com/health/ready) |
+| **Public repository** | [https://github.com/EricSiq/Dellivery-NDR-Rescue](https://github.com/EricSiq/Dellivery-NDR-Rescue) (HTTP 200 anonymously; 0 secrets in history) |
+| **Setup & `.env.example`** | [Run locally](#run-locally) · [`.env.example`](.env.example) |
+| **Test logins** | Local example: `demo` / `demo-only-change-me` (`DEMO_LOCAL_TMS=true`); hosted disposable Ops login supplied privately in the submission form |
+| **Feature status** | [Feature status](#feature-status) · [Canonical capability matrix](docs/ProductionReadiness.md#capability-matrix) |
+| **AI usage log** | [AI usage log](#ai-usage-log) |
+| **Architecture (diagram, data model, trade-offs)** | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| **Required eval endpoints** | `POST /api/eval/conversations` and `POST /api/eval/conversations/{conversation_id}/messages` (`ENABLE_EVAL_HOOKS=true`, [contract details](#live-sandbox-and-hosted-configuration)) |
+
 The [final submission package](SUBMISSION.md) contains the live links, exact tested and audited-deployment revisions, verification results, known limitations and six-minute walkthrough.
 
 The application also keeps a data-minimized conversation ledger in its configured database. Its snapshots contain workflow facts and address-field presence, without customer text or address values. The default retention is seven days. See the [conversation memory design](docs/conversation-memory.md) for access, deletion and privacy limits.

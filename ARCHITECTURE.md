@@ -107,7 +107,15 @@ The outcome refresh reads up to 50 resolved shipments per run and stores their l
 
 The UI in `frontend/` uses static HTML, CSS and JavaScript. Browser speech recognition is opt-in and sends a reviewed transcript through the same chat path. Speech availability and language support depend on the browser.
 
-## Limits
+## Trade-offs and limits
+
+| Choice | Alternative considered | Why this trade-off was chosen |
+| --- | --- | --- |
+| Zero-build static HTML/CSS/JS (`/ui/`) | React + bundler | Zero build step, zero external CDNs, fast Render deploys, easy auditability |
+| Structured LLM extraction + static multilingual templates | Free-text LLM replies | Eliminates unauthorized discount/refund promises and prompt-injection drift |
+| Single-call provider selection (Gemini or Groq → local rules) | Parallel/chained multi-LLM retries | Bounded latency/cost (8s timeout, 60s cooldown); predictable fallback behavior |
+| Combined free-tier demo (`COORDINATOR_MODE=local`) with DB-coordinated split mode implemented (`COORDINATOR_MODE=database`) | Always-on multi-service cluster | Keeps sandbox demo free while preserving PG16 advisory locks, `SKIP LOCKED` leases, fencing tokens, and CAS for production |
+| Reject Sundays / ambiguous dates and ask clarification | Auto-shift to next valid day | Avoids silently scheduling a delivery slot the customer did not confirm |
 
 The free-tier demo runs one combined application process (`PROCESS_ROLE=combined`, `COORDINATOR_MODE=local`), where locks, TMS rate limits, provider quotas and scheduled tasks are process-local. For multi-replica deployments, `PROCESS_ROLE=web|worker` with `COORDINATOR_MODE=database` and PostgreSQL enables advisory locks, `SKIP LOCKED` leases, fencing tokens, shared rate limiting and CAS versioning (see `backend/coordination.py` and [production readiness](docs/ProductionReadiness.md)). A suspended host can delay reminders and recovery until wake-up. The synthetic local TMS is in memory and resets on restart.
 
